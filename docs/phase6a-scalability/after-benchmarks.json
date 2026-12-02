@@ -1,0 +1,67 @@
+{
+  "phase": "after",
+  "capturedAt": "2026-12-02T05:45:00Z",
+  "viewport": {
+    "w": 1920,
+    "h": 1080
+  },
+  "dpr": 2,
+  "rendererPixelRatio": 2,
+  "worldBuildMs": 162.2,
+  "results": [
+    {
+      "name": "default_spawn",
+      "avgFps": 46.88,
+      "medianMs": 21.4,
+      "p95Ms": 28.2,
+      "avgMs": 21.33,
+      "calls": 751,
+      "triangles": 800014
+    },
+    {
+      "name": "building_heavy",
+      "avgFps": 49.6,
+      "medianMs": 21.5,
+      "p95Ms": 24.6,
+      "avgMs": 20.16,
+      "calls": 605,
+      "triangles": 699260
+    },
+    {
+      "name": "tree_heavy",
+      "avgFps": 49.87,
+      "medianMs": 20.9,
+      "p95Ms": 25.0,
+      "avgMs": 20.05,
+      "calls": 388,
+      "triangles": 435469
+    },
+    {
+      "name": "wide_overview",
+      "avgFps": 45.38,
+      "medianMs": 22.0,
+      "p95Ms": 28.8,
+      "avgMs": 22.03,
+      "calls": 891,
+      "triangles": 892708
+    },
+    {
+      "name": "first_person",
+      "avgFps": 48.92,
+      "medianMs": 21.4,
+      "p95Ms": 27.0,
+      "avgMs": 20.44,
+      "calls": 789,
+      "triangles": 801574
+    },
+    {
+      "name": "map_open",
+      "avgFps": 46.49,
+      "medianMs": 21.4,
+      "p95Ms": 25.0,
+      "avgMs": 21.51,
+      "calls": 751,
+      "triangles": 800014
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "defaultRegionId": "old-main-block",
+  "origin": {
+    "name": "Old Main lawn (near building centroid)",
+    "lat": 40.7965,
+    "lon": -77.8628,
+    "notes": "Chosen near Old Main per RESEARCH.md. Local meters are UTM Zone 18N offsets from this point."
+  },
+  "projection": {
+    "epsg": 32618,
+    "name": "WGS 84 / UTM zone 18N"
+  },
+  "height": {
+    "metersPerLevel": 3.4,
+    "defaultsByBuildingType": {
+      "university": 14.0,
+      "college": 14.0,
+      "dormitory": 12.0,
+      "apartments": 12.0,
+      "hotel": 12.0,
+      "office": 12.0,
+      "commercial": 10.0,
+      "retail": 8.0,
+      "house": 7.0,
+      "detached": 7.0,
+      "semidetached_house": 7.0,
+      "residential": 8.0,
+      "church": 12.0,
+      "cathedral": 18.0,
+      "garage": 3.5,
+      "garages": 3.5,
+      "shed": 3.5,
+      "roof": 3.5,
+      "hut": 3.0,
+      "greenhouse": 4.0,
+      "yes": 10.0
+    },
+    "fallbackDefaultMeters": 10.0
+  },
+  "pathWidthsMeters": {
+    "footway": 2.5,
+    "path": 2.0,
+    "steps": 2.0,
+    "pedestrian": 4.0,
+    "cycleway": 2.5,
+    "living_street": 5.0,
+    "service": 5.0,
+    "residential": 7.0,
+    "unclassified": 7.0,
+    "tertiary": 9.0,
+    "secondary": 10.0,
+    "primary": 12.0,
+    "primary_link": 6.0,
+    "trunk": 14.0,
+    "motorway": 16.0,
+    "default": 4.0
+  },
+  "simplify": {
+    "buildingToleranceMeters": 0.15,
+    "pathToleranceMeters": 0.25,
+    "areaToleranceMeters": 0.35
+  },
+  "landmarks": [
+    "Old Main",
+    "Schwab Auditorium",
+    "Willard Building",
+    "Hetzel Union Building",
+    "HUB-Robeson Center",
+    "HUB"
+  ],
+  "regions": {
+    "old-main-block": {
+      "label": "Old Main block (Phase 2)",
+      "south": 40.7945,
+      "west": -77.8685,
+      "north": 40.8015,
+      "east": -77.8585,
+      "spawn": {
+        "lat": 40.7962,
+        "lon": -77.8628,
+        "yawDegrees": 0,
+        "notes": "South lawn in front of Old Main, facing north toward the building."
+      }
+    },
+    "campus-core": {
+      "label": "Wider campus core (future expansion)",
+      "south": 40.788,
+      "west": -77.875,
+      "north": 40.815,
+      "east": -77.845,
+      "spawn": {
+        "lat": 40.7962,
+        "lon": -77.8628,
+        "yawDegrees": 0
+      }
+    }
+  }
+}

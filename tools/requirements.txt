@@ -1,0 +1,6 @@
+# Geographic pipeline (offline bake). Python 3.10+.
+pyproj>=3.6.1,<4
+shapely>=2.0.4,<3
+certifi>=2024.0.0
+numpy>=1.26,<3
+rasterio>=1.3,<2

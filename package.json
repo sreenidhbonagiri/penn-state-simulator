@@ -1,0 +1,35 @@
+{
+  "name": "penn-state-simulator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Browser-based Penn State University Park campus simulator",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "geo:fetch": "./tools/geo.sh fetch",
+    "geo:bake": "./tools/geo.sh bake --offline",
+    "geo:preview": "./tools/geo.sh preview",
+    "geo:all": "./tools/geo.sh all",
+    "test:geo": "if [ -x .venv/bin/python ]; then .venv/bin/python -m unittest tools.geo.test_height tools.geo.test_geometry tools.geo.test_terrain -v; else python3 -m unittest tools.geo.test_height tools.geo.test_geometry tools.geo.test_terrain -v; fi",
+    "geo:terrain-fetch": "./tools/geo.sh terrain-fetch",
+    "geo:terrain-bake": "./tools/geo.sh terrain-bake --offline"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vitest": "^3.2.4"
+  }
+}

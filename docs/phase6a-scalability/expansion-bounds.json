@@ -1,0 +1,14 @@
+{
+  "recommendedRegionId": "university-park-extended",
+  "originUnchanged": {
+    "lat": 40.7965,
+    "lon": -77.8628
+  },
+  "bbox": {
+    "south": 40.789,
+    "west": -77.8765,
+    "north": 40.8152,
+    "east": -77.851
+  },
+  "notes": "Research only \u2014 not downloaded or baked in Phase 6A. PASDA excluded pending redistribution clarification."
+}

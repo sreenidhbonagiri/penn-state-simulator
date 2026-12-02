@@ -1,0 +1,157 @@
+/** Baked campus dataset consumed by CampusWorld (Phase 3). */
+
+export const WORLD_DATA_SCHEMA_VERSION = 1;
+
+export type HeightSource = 'explicit' | 'levels' | 'building_type';
+export type WidthSource = 'tag' | 'highway_default' | 'default';
+
+export interface Vec2Tuple {
+  0: number;
+  1: number;
+}
+
+/** Closed ring of [x, z] points in local meters. */
+export type Ring2D = number[][];
+
+export interface RingPolygon {
+  outer: Ring2D;
+  /** Courtyard / inner rings; each entry is a Ring2D. */
+  holes: Ring2D[];
+}
+
+export interface WorldBuilding {
+  id: string;
+  osmType: 'way' | 'relation';
+  osmId: number;
+  name: string | null;
+  building: string | null | undefined;
+  height: number;
+  minHeight: number;
+  heightSource: HeightSource;
+  levels: number | null;
+  rawHeight: string | null;
+  rawLevels: string | null;
+  tags: Record<string, string>;
+  isPart: boolean;
+  parentId: string | null;
+  hasParts: boolean;
+  suppressExtrusion: boolean;
+  footprint: RingPolygon;
+}
+
+export interface WorldPathLike {
+  id: string;
+  osmType: 'way';
+  osmId: number;
+  kind: string;
+  highway: string;
+  name?: string | null;
+  width: number;
+  widthSource: string;
+  surface?: string | null;
+  tags: Record<string, string>;
+  centerline: number[][];
+  polygon: RingPolygon;
+}
+
+export interface WorldArea {
+  id: string;
+  osmType: 'way';
+  osmId: number;
+  kind: string;
+  name?: string | null;
+  tags: Record<string, string>;
+  polygon: RingPolygon;
+}
+
+export interface WorldTree {
+  id: string;
+  osmType: 'node';
+  osmId: number;
+  x: number;
+  z: number;
+  height: number;
+  heightSource: 'explicit' | 'default';
+  tags: Record<string, string>;
+}
+
+export interface WorldLandmark {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+}
+
+export interface WorldData {
+  version: number;
+  generatedAt: string;
+  region: {
+    id: string;
+    label: string;
+    bbox: {
+      south: number;
+      west: number;
+      north: number;
+      east: number;
+    };
+  };
+  origin: {
+    name: string;
+    lat: number;
+    lon: number;
+  };
+  projection: {
+    epsg: number;
+    name: string;
+    originEasting: number;
+    originNorthing: number;
+  };
+  coordinateConvention: {
+    unit: string;
+    x: string;
+    y: string;
+    negZ: string;
+    description: string;
+  };
+  attribution: {
+    text: string;
+    license: string;
+    url: string;
+    notice: string;
+  };
+  source: {
+    provider: string;
+    method?: string;
+    retrievedAt?: string;
+    cacheFile?: string;
+  };
+  spawn: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    lat: number;
+    lon: number;
+  };
+  stats: {
+    buildings: number;
+    buildingParts: number;
+    suppressedOutlines?: number;
+    roads: number;
+    paths: number;
+    areas: number;
+    trees: number;
+    landmarks: number;
+    heightSources: {
+      explicit: number;
+      levels: number;
+      building_type: number;
+    };
+  };
+  buildings: WorldBuilding[];
+  roads: WorldPathLike[];
+  paths: WorldPathLike[];
+  areas: WorldArea[];
+  trees: WorldTree[];
+  landmarks: WorldLandmark[];
+}

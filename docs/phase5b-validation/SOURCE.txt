@@ -1,0 +1,7 @@
+ts=20261202T041548Z
+vite=127.0.0.1:5173 (single process after killing 5173/5174 dual listeners)
+detailed=true windowCount≈25050
+FacadeGeneratorsha256prefix=d6bda22c1c07
+OldMainsha256prefix=90c3bcfdd338
+fps_capture_range=60-77
+phase5a-review_pngs=stale_2026-12-01_22:45

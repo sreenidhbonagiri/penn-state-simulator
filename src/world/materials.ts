@@ -1,0 +1,143 @@
+import * as THREE from 'three';
+
+export interface CampusMaterials {
+  ground: THREE.MeshStandardMaterial;
+  grass: THREE.MeshStandardMaterial;
+  garden: THREE.MeshStandardMaterial;
+  wood: THREE.MeshStandardMaterial;
+  pitch: THREE.MeshStandardMaterial;
+  water: THREE.MeshStandardMaterial;
+  road: THREE.MeshStandardMaterial;
+  path: THREE.MeshStandardMaterial;
+  buildingWall: THREE.MeshStandardMaterial;
+  buildingRoof: THREE.MeshStandardMaterial;
+  buildingAccent: THREE.MeshStandardMaterial;
+  trunk: THREE.MeshStandardMaterial;
+  foliage: THREE.MeshStandardMaterial;
+  dispose: () => void;
+}
+
+export function createCampusMaterials(): CampusMaterials {
+  const ground = new THREE.MeshStandardMaterial({
+    color: 0x62884e,
+    roughness: 0.97,
+    metalness: 0.0,
+  });
+  const grass = new THREE.MeshStandardMaterial({
+    color: 0x6f9a56,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  const garden = new THREE.MeshStandardMaterial({
+    color: 0x669e50,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const wood = new THREE.MeshStandardMaterial({
+    color: 0x427240,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const pitch = new THREE.MeshStandardMaterial({
+    color: 0x568c4c,
+    roughness: 0.91,
+    metalness: 0.0,
+  });
+  const water = new THREE.MeshStandardMaterial({
+    color: 0x5a8cb0,
+    roughness: 0.35,
+    metalness: 0.05,
+  });
+  const road = new THREE.MeshStandardMaterial({
+    color: 0x585552,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const path = new THREE.MeshStandardMaterial({
+    color: 0xc4bcb0,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  const buildingWall = new THREE.MeshStandardMaterial({
+    color: 0xd2c6b4,
+    roughness: 0.84,
+    metalness: 0.03,
+  });
+  const buildingRoof = new THREE.MeshStandardMaterial({
+    color: 0x5e5854,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  const buildingAccent = new THREE.MeshStandardMaterial({
+    color: 0xb8a890,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  const trunk = new THREE.MeshStandardMaterial({
+    color: 0x6a4e2c,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
+  const foliage = new THREE.MeshStandardMaterial({
+    color: 0x457840,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+
+  return {
+    ground,
+    grass,
+    garden,
+    wood,
+    pitch,
+    water,
+    road,
+    path,
+    buildingWall,
+    buildingRoof,
+    buildingAccent,
+    trunk,
+    foliage,
+    dispose() {
+      ground.dispose();
+      grass.dispose();
+      garden.dispose();
+      wood.dispose();
+      pitch.dispose();
+      water.dispose();
+      road.dispose();
+      path.dispose();
+      buildingWall.dispose();
+      buildingRoof.dispose();
+      buildingAccent.dispose();
+      trunk.dispose();
+      foliage.dispose();
+    },
+  };
+}
+
+/** Deterministic muted wall color from a stable id / building type. */
+export function wallColorForBuilding(
+  id: string,
+  buildingType: string | null | undefined,
+): number {
+  const palette = [
+    0xc2b6a4, // limestone
+    0xb7a790, // sandstone
+    0xa89882, // warmer stone
+    0xb0a69a, // grey stone
+    0x9e8f7c, // brick-tan
+    0xada497, // pale concrete
+  ];
+  if (buildingType === 'dormitory' || buildingType === 'apartments') {
+    return 0x9a7f6a;
+  }
+  if (buildingType === 'garage' || buildingType === 'shed' || buildingType === 'roof') {
+    return 0x8f8a84;
+  }
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 33 + id.charCodeAt(i)) >>> 0;
+  }
+  return palette[hash % palette.length]!;
+}

@@ -1,0 +1,308 @@
+import * as THREE from 'three';
+import type { WorldData } from '../data/WorldData';
+import { pointInSolid, ringToVec2, type PolygonFootprint } from './Collision';
+import { createCampusMaterials, type CampusMaterials } from './materials';
+import { generateBuildings } from './campus/BuildingGenerator';
+import { generateSurfaces } from './campus/SurfaceGenerator';
+import { generateVegetation } from './campus/VegetationGenerator';
+import type { TerrainGrid } from './terrain/TerrainData';
+import {
+  createChunkDebugOverlays,
+  createTerrainMesh,
+} from './terrain/TerrainGenerator';
+import { TerrainSampler } from './terrain/TerrainSampler';
+import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
+import { CollisionSpatialIndex } from './CollisionSpatialIndex';
+
+export interface CampusBuildStats {
+  buildingsRendered: number;
+  buildingsSkipped: Array<{ id: string; reason: string }>;
+  surfaces: {
+    ground: number;
+    grass: number;
+    garden: number;
+    wood: number;
+    pitch: number;
+    water: number;
+    roads: number;
+    paths: number;
+  };
+  surfacesSkipped: Array<{ id: string; reason: string }>;
+  treesRendered: number;
+  treesGeneratedExtra: number;
+  treesSkipped: Array<{ id: string; reason: string }>;
+  collisionFootprints: number;
+  triangleEstimate: number;
+  terrainTriangles: number;
+  terrainChunks: number;
+  windowCount: number;
+  detailedBuildings: boolean;
+  chunkSizeMeters: number;
+  landmarks: Array<{ name: string; x: number; z: number }>;
+  spawnNote: string;
+  terrain: {
+    width: number;
+    height: number;
+    spacingMeters: number;
+    localRange: { min: number; max: number };
+    referenceElevationMeters: number;
+  };
+}
+
+export interface CampusWorldResult {
+  group: THREE.Group;
+  footprints: PolygonFootprint[];
+  collisionIndex: CollisionSpatialIndex;
+  spawn: THREE.Vector3;
+  spawnYaw: number;
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  materials: CampusMaterials;
+  stats: CampusBuildStats;
+  attribution: WorldData['attribution'];
+  terrainAttribution: { text: string; url: string } | null;
+  terrainSampler: TerrainSampler;
+  setChunkDebugVisible: (visible: boolean) => void;
+  dispose: () => void;
+}
+
+export function findSafeSpawn(
+  data: WorldData,
+  footprints: readonly PolygonFootprint[],
+  terrain: TerrainSampler,
+  playerRadius = 0.35,
+): { position: THREE.Vector3; yaw: number; adjusted: boolean; note: string } {
+  // Prefer lawn viewpoints facing Old Main (yaw 0 looks north / −Z).
+  const candidates: Array<{ x: number; z: number; yaw: number; note: string }> = [];
+
+  const oldMain = data.landmarks.find((l) => l.name === 'Old Main');
+  if (oldMain) {
+    // yaw 0 = face −Z (north) toward Old Main; camera yaw 0 sits behind on +Z.
+    candidates.push(
+      {
+        x: oldMain.x + 12,
+        z: oldMain.z + 68,
+        yaw: 0,
+        note: 'Old Main lawn — clear facade view',
+      },
+      {
+        x: oldMain.x + 18,
+        z: oldMain.z + 78,
+        yaw: 0,
+        note: 'Old Main lawn — farther south',
+      },
+      {
+        x: oldMain.x - 8,
+        z: oldMain.z + 62,
+        yaw: 0,
+        note: 'Old Main lawn — slight west offset',
+      },
+      {
+        x: oldMain.x,
+        z: oldMain.z + 48,
+        yaw: 0,
+        note: 'Old Main lawn — mid distance',
+      },
+    );
+  }
+
+  candidates.push({
+    x: data.spawn.x,
+    z: data.spawn.z,
+    yaw: 0,
+    note: 'dataset spawn facing north',
+  });
+
+  for (const candidate of candidates) {
+    const point = { x: candidate.x, z: candidate.z };
+    const ring = [
+      point,
+      { x: point.x + playerRadius, z: point.z },
+      { x: point.x - playerRadius, z: point.z },
+      { x: point.x, z: point.z + playerRadius },
+      { x: point.x, z: point.z - playerRadius },
+    ];
+    if (ring.every((p) => !footprints.some((fp) => pointInSolid(p, fp)))) {
+      const y = terrain.sample(candidate.x, candidate.z);
+      return {
+        position: new THREE.Vector3(candidate.x, y, candidate.z),
+        yaw: candidate.yaw,
+        adjusted: candidate.note !== 'dataset spawn',
+        note: candidate.note,
+      };
+    }
+  }
+
+  const y = terrain.sample(data.spawn.x, data.spawn.z);
+  return {
+    position: new THREE.Vector3(data.spawn.x, y, data.spawn.z),
+    yaw: data.spawn.yaw,
+    adjusted: false,
+    note: 'fallback dataset spawn (no clear candidate)',
+  };
+}
+
+function pathRoadSolids(data: WorldData): PolygonFootprint[] {
+  const solids: PolygonFootprint[] = [];
+  for (const road of data.roads) {
+    solids.push({
+      id: road.id,
+      vertices: ringToVec2(road.polygon.outer),
+      holes: road.polygon.holes.map((h) => ringToVec2(h)),
+    });
+  }
+  for (const path of data.paths) {
+    solids.push({
+      id: path.id,
+      vertices: ringToVec2(path.polygon.outer),
+      holes: path.polygon.holes.map((h) => ringToVec2(h)),
+    });
+  }
+  return solids;
+}
+
+export interface CampusWorldOptions {
+  /** When false, use Phase-4 plain extrusions (?style=basic). Default true. */
+  detailedBuildings?: boolean;
+  /** Temporary magenta window instances (?debugWindows=1). */
+  debugWindows?: boolean;
+}
+
+/**
+ * Procedural University Park campus from baked world.json + terrain grid.
+ */
+export function createCampusWorld(
+  data: WorldData,
+  terrainGrid: TerrainGrid,
+  options: CampusWorldOptions = {},
+): CampusWorldResult {
+  const detailedBuildings = options.detailedBuildings !== false;
+  const debugWindows = options.debugWindows === true;
+  const materials = createCampusMaterials();
+  const root = new THREE.Group();
+  root.name = 'CampusWorld';
+
+  const terrainSampler = new TerrainSampler(terrainGrid);
+  const terrainMesh = createTerrainMesh(terrainSampler, materials.ground, {
+    chunkSizeMeters: DEFAULT_CHUNK_SIZE_METERS,
+  });
+  root.add(terrainMesh.group);
+
+  const buildings = generateBuildings(data, materials, terrainSampler, {
+    detailed: detailedBuildings,
+    debugWindows,
+  });
+  const surfaces = generateSurfaces(
+    data,
+    materials,
+    terrainSampler,
+    buildings.collisionFootprints,
+  );
+  const vegetation = generateVegetation(
+    data,
+    materials,
+    buildings.collisionFootprints,
+    terrainSampler,
+    pathRoadSolids(data),
+  );
+
+  root.add(surfaces.group);
+  root.add(buildings.group);
+  root.add(vegetation.group);
+
+  const collisionIndex = new CollisionSpatialIndex(buildings.collisionFootprints, {
+    cellSize: 32,
+  });
+
+  const chunkDebug = createChunkDebugOverlays(
+    terrainMesh.chunks,
+    DEFAULT_CHUNK_SIZE_METERS,
+    28,
+  );
+  chunkDebug.visible = false;
+  root.add(chunkDebug);
+
+  const spawnInfo = findSafeSpawn(data, buildings.collisionFootprints, terrainSampler);
+  const spawn = spawnInfo.position;
+
+  const stats: CampusBuildStats = {
+    buildingsRendered: buildings.renderedCount,
+    buildingsSkipped: buildings.skipped,
+    surfaces: surfaces.counts,
+    surfacesSkipped: surfaces.skipped,
+    treesRendered: vegetation.treeCount,
+    treesGeneratedExtra: vegetation.generatedExtra,
+    treesSkipped: vegetation.skipped,
+    collisionFootprints: buildings.collisionFootprints.length,
+    triangleEstimate: buildings.triangleEstimate + terrainMesh.triangleCount,
+    terrainTriangles: terrainMesh.triangleCount,
+    terrainChunks: terrainMesh.chunkCount,
+    windowCount: buildings.windowCount,
+    detailedBuildings: buildings.detailed,
+    chunkSizeMeters: DEFAULT_CHUNK_SIZE_METERS,
+    landmarks: data.landmarks.map((l) => ({ name: l.name, x: l.x, z: l.z })),
+    spawnNote: spawnInfo.note,
+    terrain: {
+      width: terrainGrid.meta.width,
+      height: terrainGrid.meta.height,
+      spacingMeters: terrainGrid.meta.spacingMeters,
+      localRange: terrainGrid.meta.localElevationRangeMeters,
+      referenceElevationMeters: terrainGrid.meta.referenceElevationMeters,
+    },
+  };
+
+  console.info('[CampusWorld]', {
+    spawn: { note: spawnInfo.note, x: spawn.x, y: spawn.y, z: spawn.z, yaw: spawnInfo.yaw },
+    terrain: stats.terrain,
+    detailedBuildings: stats.detailedBuildings,
+    stats: {
+      buildingsRendered: stats.buildingsRendered,
+      windowCount: stats.windowCount,
+      treesRendered: stats.treesRendered,
+      treesGeneratedExtra: stats.treesGeneratedExtra,
+      roads: stats.surfaces.roads,
+      paths: stats.surfaces.paths,
+      terrainTriangles: stats.terrainTriangles,
+      terrainChunks: stats.terrainChunks,
+      chunkSizeMeters: stats.chunkSizeMeters,
+      triangleEstimate: stats.triangleEstimate,
+      collisionCells: collisionIndex.cellCount(),
+    },
+  });
+
+  return {
+    group: root,
+    footprints: buildings.collisionFootprints,
+    collisionIndex,
+    spawn,
+    spawnYaw: spawnInfo.yaw,
+    bounds: surfaces.bounds,
+    materials,
+    stats,
+    attribution: data.attribution,
+    terrainAttribution: terrainGrid.meta.attribution
+      ? {
+          text: terrainGrid.meta.attribution.text,
+          url: terrainGrid.meta.attribution.url,
+        }
+      : { text: 'Elevation: USGS 3DEP', url: 'https://www.usgs.gov/3d-elevation-program' },
+    terrainSampler,
+    setChunkDebugVisible: (visible: boolean) => {
+      chunkDebug.visible = visible;
+    },
+    dispose: () => {
+      const disposeDebug = chunkDebug.userData.dispose as (() => void) | undefined;
+      disposeDebug?.();
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+          obj.geometry.dispose();
+        }
+      });
+      const disposeFoliage = vegetation.group.userData.disposeFoliageMats as
+        | (() => void)
+        | undefined;
+      disposeFoliage?.();
+      buildings.disposeExtras();
+      materials.dispose();
+    },
+  };
+}

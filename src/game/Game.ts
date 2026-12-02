@@ -1,0 +1,655 @@
+import * as THREE from 'three';
+import { InputManager } from './InputManager';
+import { Player } from './Player';
+import { ThirdPersonCamera } from './ThirdPersonCamera';
+import { World, type WorldEnvironment } from '../world/World';
+import { HUD, type GameScreen } from '../ui/HUD';
+import { loadWorldData } from '../data/loadWorldData';
+import type { WorldData } from '../data/WorldData';
+import { loadTerrainGrid, type TerrainGrid } from '../world/terrain/TerrainData';
+import { CampusMap } from '../ui/CampusMap';
+import {
+  loadSettings,
+  saveSettings,
+  type GameSettings,
+} from '../ui/Settings';
+import { DETAIL_BY_QUALITY } from '../world/chunk/ChunkGrid';
+
+export interface GameOptions {
+  canvas: HTMLCanvasElement;
+  uiRoot: HTMLElement;
+  environment?: WorldEnvironment;
+  worldData?: WorldData;
+  terrainGrid?: TerrainGrid;
+  topDown?: boolean;
+  detailedBuildings?: boolean;
+  debugWindows?: boolean;
+}
+
+function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+  });
+  const context = renderer.getContext();
+  if (!context) {
+    renderer.dispose();
+    throw new Error(
+      'WebGL is not available in this browser or the context could not be created.',
+    );
+  }
+  return renderer;
+}
+
+function resolveEnvironment(explicit?: WorldEnvironment): WorldEnvironment {
+  if (explicit) return explicit;
+  if (typeof window === 'undefined') return 'campus';
+  return new URLSearchParams(window.location.search).get('env') === 'sandbox'
+    ? 'sandbox'
+    : 'campus';
+}
+
+function resolveTopDown(explicit?: boolean): boolean {
+  if (explicit !== undefined) return explicit;
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('view') === 'top';
+}
+
+function resolveDetailedBuildings(explicit?: boolean): boolean {
+  if (explicit !== undefined) return explicit;
+  if (typeof window === 'undefined') return true;
+  return new URLSearchParams(window.location.search).get('style') !== 'basic';
+}
+
+function resolveDebugWindows(explicit?: boolean): boolean {
+  if (explicit !== undefined) return explicit;
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('debugWindows') === '1';
+}
+
+/**
+ * Top-level simulation loop. Campus is default; sandbox via ?env=sandbox.
+ */
+export class Game {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly world: World;
+  private readonly player: Player;
+  private readonly cameraRig: ThirdPersonCamera;
+  private readonly input: InputManager;
+  private readonly hud: HUD;
+  private readonly campusMap: CampusMap | null;
+  private settings: GameSettings;
+
+  private screen: GameScreen = 'title';
+  private previousScreen: GameScreen = 'title';
+  private animationFrame = 0;
+  private lastTimeMs: number | null = null;
+  private disposed = false;
+  private topDown = false;
+  private freeLook = false;
+  private mapOpen = false;
+  private readonly topDownCamera: THREE.PerspectiveCamera;
+  private readonly titleCamera: THREE.PerspectiveCamera;
+  private readonly worldData: WorldData | null;
+  private worldBuildMs = 0;
+  private detailTick = 0;
+
+  private readonly onResize = (): void => {
+    const width = Math.max(window.innerWidth, 1);
+    const height = Math.max(window.innerHeight, 1);
+    this.renderer.setSize(width, height, false);
+    this.cameraRig.setAspect(width / height);
+    this.topDownCamera.aspect = width / Math.max(height, 1);
+    this.topDownCamera.updateProjectionMatrix();
+    this.titleCamera.aspect = width / Math.max(height, 1);
+    this.titleCamera.updateProjectionMatrix();
+  };
+
+  private readonly onCanvasClick = (): void => {
+    if (this.screen !== 'playing' || this.topDown || this.mapOpen) return;
+    void this.input.requestPointerLock();
+  };
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyM' && (this.screen === 'playing' || this.mapOpen)) {
+      event.preventDefault();
+      this.toggleMap();
+      return;
+    }
+    if (this.screen !== 'playing' || this.mapOpen) return;
+    if (event.code === 'KeyR') {
+      this.player.reset();
+      this.cameraRig.setYaw(this.player.getYaw());
+      if (!this.topDown) {
+        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+      }
+    }
+    if (event.code === 'KeyV') {
+      const mode = this.cameraRig.toggleMode();
+      this.player.setFirstPersonVisible(mode === 'first');
+      this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+    }
+    if (event.code === 'KeyT') {
+      this.topDown = !this.topDown;
+      this.freeLook = false;
+      if (this.topDown) {
+        this.input.setEnabled(false);
+        document.exitPointerLock?.();
+        this.syncTopDownCamera();
+      } else {
+        this.input.setEnabled(true);
+        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+        void this.input.requestPointerLock();
+      }
+    }
+  };
+
+  static async create(options: GameOptions): Promise<Game> {
+    const environment = resolveEnvironment(options.environment);
+    const hudBootstrap = new HUD(options.uiRoot, {
+      onPlay: () => undefined,
+      onResume: () => undefined,
+      onReturnToTitle: () => undefined,
+      onOpenControls: () => undefined,
+      onOpenSettings: () => undefined,
+      onCloseOverlay: () => undefined,
+      onSettingsChanged: () => undefined,
+    });
+    hudBootstrap.setScreen('loading');
+
+    try {
+      let worldData = options.worldData;
+      let terrainGrid = options.terrainGrid;
+      if (environment === 'campus') {
+        hudBootstrap.setLoadingMessage('Fetching campus world + terrain…');
+        const started = performance.now();
+        const [world, terrain] = await Promise.all([
+          worldData ? Promise.resolve(worldData) : loadWorldData('/data/world.json'),
+          terrainGrid
+            ? Promise.resolve(terrainGrid)
+            : loadTerrainGrid('/data/terrain.json', '/data/terrain.bin'),
+        ]);
+        worldData = world;
+        terrainGrid = terrain;
+        const fetchMs = performance.now() - started;
+        hudBootstrap.setLoadingMessage(
+          `Building campus geometry… (${fetchMs.toFixed(0)} ms data load)`,
+        );
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
+      const next: GameOptions = { ...options, environment };
+      if (worldData) next.worldData = worldData;
+      if (terrainGrid) next.terrainGrid = terrainGrid;
+      return new Game(next);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load campus world data.';
+      hudBootstrap.setScreen('error', message);
+      throw error;
+    }
+  }
+
+  constructor(options: GameOptions) {
+    this.canvas = options.canvas;
+    this.settings = loadSettings();
+    this.renderer = createRenderer(this.canvas);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.setClearColor(0xa8c8e4);
+
+    const environment = resolveEnvironment(options.environment);
+    const detailedBuildings = resolveDetailedBuildings(options.detailedBuildings);
+    const debugWindows = resolveDebugWindows(options.debugWindows);
+    const buildStarted = performance.now();
+    const worldOptions: {
+      environment: WorldEnvironment;
+      worldData?: WorldData;
+      terrainGrid?: TerrainGrid;
+      detailedBuildings: boolean;
+      debugWindows: boolean;
+    } = { environment, detailedBuildings, debugWindows };
+    if (options.worldData) worldOptions.worldData = options.worldData;
+    if (options.terrainGrid) worldOptions.terrainGrid = options.terrainGrid;
+    this.world = new World(worldOptions);
+    this.worldData = options.worldData ?? null;
+    const buildMs = performance.now() - buildStarted;
+    this.worldBuildMs = buildMs;
+    console.info(
+      `[Game] world build ${buildMs.toFixed(0)} ms (${environment}, style=${detailedBuildings ? 'detailed' : 'basic'})`,
+    );
+
+    this.player = new Player(this.world.spawn, {}, {
+      spawnYaw: this.world.spawnYaw,
+      bounds: this.world.bounds,
+      groundSampler: (x, z) => this.world.sampleGround(x, z),
+    });
+    this.world.scene.add(this.player.object);
+
+    this.cameraRig = new ThirdPersonCamera(
+      window.innerWidth / Math.max(window.innerHeight, 1),
+      {
+        mouseSensitivity: this.settings.mouseSensitivity,
+        distance: this.settings.cameraDistance,
+      },
+    );
+    this.cameraRig.setGroundSampler((x, z) => this.world.sampleGround(x, z));
+    this.cameraRig.setYaw(this.world.spawnYaw);
+    this.topDownCamera = new THREE.PerspectiveCamera(
+      50,
+      window.innerWidth / Math.max(window.innerHeight, 1),
+      1,
+      2000,
+    );
+    this.titleCamera = new THREE.PerspectiveCamera(
+      48,
+      window.innerWidth / Math.max(window.innerHeight, 1),
+      0.5,
+      2000,
+    );
+    this.composeTitleCamera();
+    this.input = new InputManager(this.canvas);
+
+    this.hud = new HUD(options.uiRoot, {
+      onPlay: () => this.startPlaying(),
+      onResume: () => this.resume(),
+      onReturnToTitle: () => this.returnToTitle(),
+      onOpenControls: () => this.openControls(),
+      onOpenSettings: () => this.openSettings(),
+      onCloseOverlay: () => this.closeOverlay(),
+      onSettingsChanged: (settings) => this.applySettings(settings),
+    });
+    // Create map after HUD so uiRoot.innerHTML wipe does not remove the canvas.
+    this.campusMap =
+      environment === 'campus' && this.worldData
+        ? new CampusMap(this.worldData, options.uiRoot, {
+            onClose: () => {
+              if (this.mapOpen) this.toggleMap();
+            },
+          })
+        : null;
+    this.hud.setSettings(this.settings);
+    this.applyGraphicsQuality(this.settings.graphicsQuality);
+    this.hud.setEnvironmentCopy(environment);
+    if (this.world.attribution) {
+      const osm = this.world.attribution.text;
+      const elev = this.world.terrainAttribution?.text;
+      this.hud.setAttribution({
+        text: elev ? `${osm} · ${elev}` : osm,
+        url: this.world.attribution.url,
+      });
+    }
+    this.hud.setScreen('title');
+    this.topDown = resolveTopDown(options.topDown);
+    this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+    if (this.topDown) this.syncTopDownCamera();
+
+    this.onResize();
+    window.addEventListener('resize', this.onResize);
+    this.canvas.addEventListener('click', this.onCanvasClick);
+    window.addEventListener('keydown', this.onKeyDown);
+
+    this.tick = this.tick.bind(this);
+    this.animationFrame = requestAnimationFrame(this.tick);
+
+    (window as Window & { __pennStateDebug?: unknown }).__pennStateDebug = {
+      environment,
+      detailedBuildings,
+      debugWindows,
+      stats: this.world.campusStats,
+      worldBuildMs: this.worldBuildMs,
+      spawn: {
+        x: this.world.spawn.x,
+        y: this.world.spawn.y,
+        z: this.world.spawn.z,
+        yaw: this.world.spawnYaw,
+      },
+      settings: this.settings,
+      rendererInfo: this.renderer.info,
+      getFps: () => this.hud.getShownFps(),
+      sampleGround: (x: number, z: number) => this.world.sampleGround(x, z),
+      setCameraView: (opts: {
+        x: number;
+        y: number;
+        z: number;
+        lookX: number;
+        lookY: number;
+        lookZ: number;
+      }) => {
+        this.topDown = true;
+        this.freeLook = true;
+        this.input.setEnabled(false);
+        document.exitPointerLock?.();
+        this.topDownCamera.up.set(0, 1, 0);
+        this.topDownCamera.near = 0.5;
+        this.topDownCamera.far = 2000;
+        this.topDownCamera.fov = 55;
+        this.topDownCamera.updateProjectionMatrix();
+        this.topDownCamera.position.set(opts.x, opts.y, opts.z);
+        this.topDownCamera.lookAt(opts.lookX, opts.lookY, opts.lookZ);
+        this.topDownCamera.updateMatrixWorld(true);
+      },
+      setGameplayView: (opts: {
+        x: number;
+        z: number;
+        yaw?: number;
+        pitch?: number;
+      }) => {
+        this.screen = 'playing';
+        this.hud.setScreen('playing');
+        this.topDown = false;
+        this.freeLook = false;
+        this.input.setEnabled(false);
+        document.exitPointerLock?.();
+        const y = this.world.sampleGround(opts.x, opts.z);
+        this.player.teleport(opts.x, y, opts.z, opts.yaw);
+        this.cameraRig.setYaw(opts.yaw ?? this.player.getYaw());
+        if (opts.pitch !== undefined) this.cameraRig.setPitch(opts.pitch);
+        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+      },
+      getRenderStats: () => ({
+        fps: this.hud.getShownFps(),
+        calls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+        animState: this.player.getAnimatorState(),
+        pixelRatio: this.renderer.getPixelRatio(),
+        worldBuildMs: this.worldBuildMs,
+      }),
+      paintTerrain: (hex = 0xff00aa) => {
+        const chunks = this.world.scene.getObjectByName('TerrainChunks');
+        if (!chunks) return false;
+        chunks.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          const mat = obj.material as THREE.MeshStandardMaterial;
+          if (!mat?.color) return;
+          mat.color.setHex(hex);
+          mat.emissive?.setHex(0x330022);
+          mat.needsUpdate = true;
+        });
+        return true;
+      },
+      setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
+      setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
+        this.applySettings({ ...this.settings, graphicsQuality: q });
+      },
+      toggleMap: () => this.toggleMap(),
+      openMap: () => {
+        if (!this.campusMap) return false;
+        if (!this.mapOpen) this.toggleMap();
+        return this.mapOpen;
+      },
+      goTitle: () => this.returnToTitle(),
+      getCamera: () => ({
+        pitch: this.cameraRig.getPitch(),
+        yaw: this.cameraRig.getYaw(),
+        distance: this.cameraRig.getDistance(),
+        mode: this.cameraRig.getMode(),
+        pos: this.cameraRig.camera.position.toArray(),
+      }),
+    };
+  }
+
+  /** Attractive in-engine composition of Old Main + lawn for the title screen. */
+  private composeTitleCamera(): void {
+    const oldMain = this.world.campusStats?.landmarks.find((l) => l.name === 'Old Main');
+    const targetX = oldMain?.x ?? 0.75;
+    const targetZ = oldMain?.z ?? 3.88;
+    const ground = this.world.sampleGround(targetX + 10, targetZ + 75);
+    // Elevated lawn establishing shot: full facade + tower with surrounding green.
+    this.titleCamera.fov = 40;
+    this.titleCamera.updateProjectionMatrix();
+    this.titleCamera.position.set(targetX + 16, ground + 24, targetZ + 105);
+    this.titleCamera.up.set(0, 1, 0);
+    this.titleCamera.lookAt(targetX + 1, ground + 12, targetZ + 8);
+    this.titleCamera.updateMatrixWorld(true);
+  }
+
+  private applySettings(settings: GameSettings): void {
+    this.settings = { ...settings };
+    saveSettings(settings);
+    this.cameraRig.setMouseSensitivity(settings.mouseSensitivity);
+    this.cameraRig.setDistance(settings.cameraDistance);
+    this.applyGraphicsQuality(settings.graphicsQuality);
+    this.hud.setSettings(settings);
+  }
+
+  private applyGraphicsQuality(quality: GameSettings['graphicsQuality']): void {
+    const sun = this.world.getSun();
+    const distances = DETAIL_BY_QUALITY[quality];
+    if (quality === 'low') {
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      sun.castShadow = false;
+      sun.shadow.mapSize.set(512, 512);
+      sun.shadow.camera.left = -120;
+      sun.shadow.camera.right = 120;
+      sun.shadow.camera.top = 120;
+      sun.shadow.camera.bottom = -120;
+      sun.shadow.camera.far = 280;
+    } else if (quality === 'medium') {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      this.renderer.shadowMap.enabled = true;
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.camera.left = -180;
+      sun.shadow.camera.right = 180;
+      sun.shadow.camera.top = 180;
+      sun.shadow.camera.bottom = -180;
+      sun.shadow.camera.far = 400;
+    } else {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.renderer.shadowMap.enabled = true;
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.left = -220;
+      sun.shadow.camera.right = 220;
+      sun.shadow.camera.top = 220;
+      sun.shadow.camera.bottom = -220;
+      sun.shadow.camera.far = 500;
+    }
+    sun.shadow.camera.updateProjectionMatrix();
+    const pos = this.player.getPosition();
+    this.world.applyDetailDistances(distances, { x: pos.x, z: pos.z });
+  }
+
+  private syncTopDownCamera(): void {
+    const pos = this.player.getPosition();
+    const ground = this.world.sampleGround(pos.x, pos.z);
+    this.topDownCamera.position.set(pos.x, ground + 280, pos.z + 0.01);
+    this.topDownCamera.up.set(0, 0, -1);
+    this.topDownCamera.lookAt(pos.x, ground, pos.z);
+  }
+
+  private toggleMap(): void {
+    if (!this.campusMap) return;
+    this.mapOpen = this.campusMap.toggle();
+    if (this.mapOpen) {
+      this.input.setEnabled(false);
+      document.exitPointerLock?.();
+      this.hud.setPointerHintVisible(false);
+      const p = this.player.getPosition();
+      this.campusMap.setPlayer({ x: p.x, z: p.z, yaw: this.player.getYaw() });
+    } else if (this.screen === 'playing' && !this.topDown) {
+      this.input.setEnabled(true);
+      void this.input.requestPointerLock();
+    }
+  }
+
+  private startPlaying(): void {
+    this.screen = 'playing';
+    this.hud.setScreen('playing');
+    this.player.reset();
+    this.cameraRig.setYaw(this.player.getYaw());
+    if (this.topDown) {
+      this.input.setEnabled(false);
+      this.syncTopDownCamera();
+    } else {
+      this.input.setEnabled(true);
+      this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+      void this.input.requestPointerLock();
+    }
+    this.lastTimeMs = null;
+  }
+
+  private pause(): void {
+    if (this.screen !== 'playing') return;
+    this.screen = 'paused';
+    this.input.setEnabled(false);
+    this.hud.setScreen('paused');
+  }
+
+  private resume(): void {
+    if (this.screen !== 'paused') return;
+    this.screen = 'playing';
+    this.hud.setScreen('playing');
+    this.lastTimeMs = null;
+    if (this.mapOpen) return;
+    if (this.topDown) {
+      this.input.setEnabled(false);
+      this.syncTopDownCamera();
+    } else {
+      this.input.setEnabled(true);
+      void this.input.requestPointerLock();
+    }
+  }
+
+  private returnToTitle(): void {
+    this.screen = 'title';
+    this.mapOpen = false;
+    this.campusMap?.setOpen(false);
+    this.input.setEnabled(false);
+    this.player.reset();
+    this.cameraRig.setMode('third');
+    this.player.setFirstPersonVisible(false);
+    this.cameraRig.setYaw(this.player.getYaw());
+    this.composeTitleCamera();
+    this.hud.setPointerHintVisible(false);
+    this.hud.setScreen('title');
+  }
+
+  private openControls(): void {
+    this.previousScreen = this.screen;
+    this.screen = 'controls';
+    this.input.setEnabled(false);
+    this.hud.setScreen('controls');
+  }
+
+  private openSettings(): void {
+    this.previousScreen = this.screen;
+    this.screen = 'settings';
+    this.input.setEnabled(false);
+    this.hud.setScreen('settings');
+  }
+
+  private closeOverlay(): void {
+    if (this.previousScreen === 'paused') {
+      this.screen = 'paused';
+      this.hud.setScreen('paused');
+      return;
+    }
+    if (this.previousScreen === 'playing') {
+      this.resumeFromOverlay();
+      return;
+    }
+    this.screen = 'title';
+    this.hud.setScreen('title');
+  }
+
+  private resumeFromOverlay(): void {
+    this.screen = 'playing';
+    this.hud.setScreen('playing');
+    this.lastTimeMs = null;
+    if (!this.mapOpen && !this.topDown) {
+      this.input.setEnabled(true);
+      void this.input.requestPointerLock();
+    }
+  }
+
+  private tick(timeMs: number): void {
+    if (this.disposed) return;
+
+    const deltaSeconds =
+      this.lastTimeMs === null
+        ? 0
+        : Math.min(0.05, Math.max(0, (timeMs - this.lastTimeMs) / 1000));
+    this.lastTimeMs = timeMs;
+
+    if (this.screen === 'playing' && !this.mapOpen) {
+      const snapshot = this.input.beginFrame();
+      if (snapshot.escapePressed) {
+        this.pause();
+      } else if (!this.topDown) {
+        if (snapshot.pointerLocked) {
+          this.cameraRig.applyMouseDelta(snapshot.mouseDeltaX, snapshot.mouseDeltaY);
+        }
+        if (snapshot.wheelDelta !== 0 && this.cameraRig.getMode() === 'third') {
+          this.cameraRig.adjustDistance(snapshot.wheelDelta * 0.01);
+          this.settings.cameraDistance = this.cameraRig.getDistance();
+          saveSettings(this.settings);
+        }
+        this.player.update(
+          deltaSeconds,
+          snapshot,
+          this.cameraRig.getYaw(),
+          this.world.getFootprints(),
+          this.world.getCollisionIndex(),
+        );
+        this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
+        this.hud.setPointerHintVisible(!snapshot.pointerLocked);
+        this.hud.setCompassYaw(this.player.getYaw());
+        this.hud.updateFps(deltaSeconds);
+        this.detailTick += 1;
+        if (this.detailTick % 15 === 0) {
+          const p = this.player.getPosition();
+          this.world.applyDetailDistances(
+            DETAIL_BY_QUALITY[this.settings.graphicsQuality],
+            { x: p.x, z: p.z },
+          );
+        }
+      } else {
+        if (!this.freeLook) this.syncTopDownCamera();
+        this.hud.setPointerHintVisible(false);
+        this.hud.updateFps(deltaSeconds);
+      }
+    } else if (this.screen === 'playing' && this.mapOpen) {
+      this.hud.setPointerHintVisible(false);
+      const p = this.player.getPosition();
+      this.campusMap?.setPlayer({ x: p.x, z: p.z, yaw: this.player.getYaw() });
+      this.hud.updateFps(deltaSeconds);
+    } else if (this.screen === 'title') {
+      this.composeTitleCamera();
+    } else if (!this.topDown) {
+      this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
+    } else if (!this.freeLook) {
+      this.syncTopDownCamera();
+    }
+
+    const camera =
+      this.screen === 'title'
+        ? this.titleCamera
+        : this.topDown
+          ? this.topDownCamera
+          : this.cameraRig.camera;
+    this.renderer.render(this.world.scene, camera);
+    this.animationFrame = requestAnimationFrame(this.tick);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.animationFrame);
+    window.removeEventListener('resize', this.onResize);
+    this.canvas.removeEventListener('click', this.onCanvasClick);
+    window.removeEventListener('keydown', this.onKeyDown);
+    this.campusMap?.dispose();
+    this.input.dispose();
+    this.player.disposeVisual();
+    this.world.dispose();
+    this.renderer.dispose();
+  }
+}

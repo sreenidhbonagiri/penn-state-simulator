@@ -1,0 +1,9 @@
+ts=20261202T051648Z
+vite=127.0.0.1:5173
+spawn≈(12.75, 71.88) yaw=0 facing Old Main
+windowCount≈25004 triangles≈1052516 drawCalls≈600
+Player.ts=96d63ee7c97b
+OldMain.ts=05550464cb17
+CampusMap.ts=04db984a74f1
+CharacterModel.ts=f2e593940998
+tests=55/55 geo=17/17 build=ok cost=0

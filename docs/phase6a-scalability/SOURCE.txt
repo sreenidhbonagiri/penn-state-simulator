@@ -1,0 +1,21 @@
+Phase 6A Scalability — SOURCE
+Captured: 2026-12-02 local
+Vite: http://127.0.0.1:5173/
+Viewport: 1920x1080 DPR 2 (browser automation)
+
+01-main-menu.png	1494935 bytes	sha256:a2d38d078a19f062	mtime=2026-12-02T00:44:35
+02-default-spawn-old-main.png	817380 bytes	sha256:4332a1ec51e8d1f3	mtime=2026-12-02T00:46:45
+03-clock-tower-dome.png	1081500 bytes	sha256:418ee37f6ccc24d6	mtime=2026-12-02T00:48:02
+04-third-person-exploration.png	658999 bytes	sha256:579b310c1653eda8	mtime=2026-12-02T00:46:45
+05-ordinary-building-facades.png	924635 bytes	sha256:687c8f112c696978	mtime=2026-12-02T00:46:45
+06-wide-campus-overview.png	2377168 bytes	sha256:8eb4d25b658d2820	mtime=2026-12-02T00:46:45
+07-campus-map.png	2332750 bytes	sha256:d3f8ac1e3a696a96	mtime=2026-12-02T00:46:45
+08-chunk-visualization.png	2684323 bytes	sha256:236fa74af3a367fd	mtime=2026-12-02T00:48:53
+09-graphics-low.png	693738 bytes	sha256:3e1d69c3cb9ca353	mtime=2026-12-02T00:46:45
+10-graphics-medium.png	1161585 bytes	sha256:f9408f2489e2c880	mtime=2026-12-02T00:46:45
+11-graphics-high.png	869590 bytes	sha256:7e362a285d85bd04	mtime=2026-12-02T00:48:02
+
+World assets:
+public/data/world.json	1156219 bytes	sha256:bffdc4286ca4d4f8
+public/data/terrain.bin	423576 bytes	sha256:9f63a7c445803b11
+public/data/terrain.json	2291 bytes	sha256:ad9f3e79d80aca08

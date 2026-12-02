@@ -1,0 +1,89 @@
+{
+  "phase": "baseline",
+  "capturedAt": "2026-12-02T05:35:00Z",
+  "viewport": {
+    "w": 1920,
+    "h": 1080
+  },
+  "dpr": 2,
+  "rendererPixelRatio": 2,
+  "assetBytes": {
+    "worldJson": 1156219,
+    "terrainBin": 423576,
+    "terrainJson": 2291
+  },
+  "static": {
+    "trianglesAtSpawn": 1052516,
+    "drawCallsAtSpawn": 600,
+    "geometries": 334,
+    "textures": 3,
+    "terrainTriangles": 421736,
+    "windows": 25004,
+    "trees": 340,
+    "buildings": 196,
+    "collisionFootprints": 256
+  },
+  "results": [
+    {
+      "name": "default_spawn",
+      "avgFps": 46.91,
+      "medianMs": 21.1,
+      "p95Ms": 28.2,
+      "avgMs": 21.32,
+      "calls": 600,
+      "triangles": 1052516
+    },
+    {
+      "name": "building_heavy",
+      "avgFps": 44.66,
+      "medianMs": 22.0,
+      "p95Ms": 31.3,
+      "avgMs": 22.39,
+      "calls": 501,
+      "triangles": 1047966
+    },
+    {
+      "name": "tree_heavy",
+      "avgFps": 40.67,
+      "medianMs": 24.8,
+      "p95Ms": 32.3,
+      "avgMs": 24.59,
+      "calls": 314,
+      "triangles": 1036547
+    },
+    {
+      "name": "wide_overview",
+      "avgFps": 44.52,
+      "medianMs": 22.6,
+      "p95Ms": 29.0,
+      "avgMs": 22.46,
+      "calls": 724,
+      "triangles": 1059300
+    },
+    {
+      "name": "first_person",
+      "avgFps": 39.93,
+      "medianMs": 25.0,
+      "p95Ms": 33.1,
+      "avgMs": 25.04,
+      "calls": 613,
+      "triangles": 1052936
+    },
+    {
+      "name": "map_open",
+      "avgFps": 28.53,
+      "medianMs": 33.6,
+      "p95Ms": 47.3,
+      "avgMs": 35.05,
+      "calls": 655,
+      "triangles": 1054290
+    }
+  ],
+  "bottlenecks": [
+    "Single full-res terrain mesh (~422k tris) never frustum-culled usefully",
+    "Campus-wide window InstancedMesh (~25k) with huge bounding sphere \u2192 always drawn",
+    "~600 draw calls at spawn; overview peaks ~724",
+    "DPR 2 at 1920x1080 \u2192 4\u00d7 fragment cost vs DPR 1",
+    "Brute-force collision over 256 footprints per step"
+  ]
+}

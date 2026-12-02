@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "schema": "terrain-grid-v1",
+  "regionId": "old-main-block",
+  "generatedAt": "2026-12-02T03:01:19.073173+00:00",
+  "encoding": "int16_cm",
+  "quantizationMeters": 0.01,
+  "maxQuantErrorMeters": 0.005,
+  "spacingMeters": 2.0,
+  "width": 477,
+  "height": 444,
+  "originLocal": {
+    "x": -530.0,
+    "z": -612.0
+  },
+  "boundsLocal": {
+    "minX": -530.0,
+    "maxX": 422.0,
+    "minZ": -612.0,
+    "maxZ": 274.0
+  },
+  "rowAxis": "+Z south (row index increases with +Z)",
+  "colAxis": "+X east (column index increases with +X)",
+  "referenceElevationMeters": 355.01727294921875,
+  "referencePoint": {
+    "lat": 40.7965,
+    "lon": -77.8628,
+    "name": "Old Main lawn (near building centroid)"
+  },
+  "absoluteElevationRangeMeters": {
+    "min": 337.0650634765625,
+    "max": 374.56182861328125
+  },
+  "localElevationRangeMeters": {
+    "min": -17.95220947265625,
+    "max": 19.5445556640625
+  },
+  "validFraction": 1.0,
+  "nodataPolicy": "filled_with_reference_elevation",
+  "projection": {
+    "epsg": 32618,
+    "name": "WGS 84 / UTM zone 18N",
+    "originEasting": 258480.26484546668,
+    "originNorthing": 4520111.136297773
+  },
+  "verticalDatum": "NAVD88 (as published with USGS 3DEP 1 m DEM / PA_Northcentral_2019_B19)",
+  "units": "meters",
+  "source": {
+    "program": "USGS 3DEP",
+    "project": "PA_Northcentral_2019_B19",
+    "license": "US Government work / USGS public domain",
+    "licenseUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+    "catalog": "https://data.usgs.gov/datacatalog/data/USGS:77ae0551-c61e-4979-aedd-d797abdcde0e",
+    "acquiredAt": "2026-12-02T03:01:18.056315+00:00",
+    "nativeResolutionMeters": 1.0,
+    "resampledToMeters": 2.0,
+    "resampling": "bilinear",
+    "tiles": [
+      "USGS_1M_18_x25y453_PA_Northcentral_2019_B19.tif",
+      "USGS_1M_18_x25y452_PA_Northcentral_2019_B19.tif",
+      "USGS_1M_17_x76y453_PA_Northcentral_2019_B19.tif"
+    ],
+    "cacheMosaic": "terrain/old-main-block/old-main-block.3dep.1m.32618.tif"
+  },
+  "files": {
+    "heights": "terrain.bin",
+    "byteOrder": "little-endian",
+    "dtype": "int16",
+    "layout": "row-major (z, x)"
+  },
+  "attribution": {
+    "text": "Elevation: USGS 3DEP",
+    "url": "https://www.usgs.gov/3d-elevation-program"
+  }
+}

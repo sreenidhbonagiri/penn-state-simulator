@@ -1,0 +1,474 @@
+import * as THREE from 'three';
+import type { RingPolygon, WorldBuilding, WorldLandmark } from '../../../data/WorldData';
+import type { ArchitectureMaterials } from '../architecture/MaterialPalette';
+import { createExtrudedMesh } from '../ringGeometry';
+import { collectWallWindows, ringSignedAreaXZ, type FacadeWindowSpec } from '../architecture/FacadeGenerator';
+import { STYLE_CATALOG } from '../architecture/StyleRegistry';
+
+export interface OldMainBuildResult {
+  group: THREE.Group;
+  windowSpecs: FacadeWindowSpec[];
+  triangleEstimate: number;
+  replacedIds: string[];
+}
+
+interface FrontEdge {
+  midX: number;
+  midZ: number;
+  dirX: number;
+  dirZ: number;
+  outX: number;
+  outZ: number;
+  len: number;
+  rotY: number;
+}
+
+/**
+ * Recognizable procedural Old Main. Portico is aligned to the OSM south facade
+ * edge (not forced axis-aligned), so aerial views match the footprint.
+ */
+export function createOldMainLandmark(
+  outline: WorldBuilding,
+  landmark: WorldLandmark | undefined,
+  groundY: number,
+  materials: ArchitectureMaterials,
+): OldMainBuildResult {
+  const group = new THREE.Group();
+  group.name = 'LandmarkOldMain';
+  const replacedIds = [outline.id];
+  let triangleEstimate = 0;
+
+  const wallMat = materials.walls.historic_stone;
+  const roofMat = materials.roofs.slate;
+  const columnMat = materials.column;
+  const trimMat = materials.trim;
+
+  const mainHeight = 15.5;
+  const body = createExtrudedMesh(outline.footprint, mainHeight, [wallMat, roofMat], {
+    castShadow: true,
+    receiveShadow: true,
+  });
+  if (body) {
+    body.position.y = groundY;
+    body.name = 'OldMainBody';
+    group.add(body);
+    triangleEstimate += estimateTris(body);
+  }
+
+  const b = boundsOf(outline.footprint);
+  const cx = landmark?.x ?? (b.minX + b.maxX) * 0.5;
+  const cz = landmark?.z ?? (b.minZ + b.maxZ) * 0.5;
+  const front = findSouthFrontEdge(outline.footprint, cx, cz);
+  // Tower on the central mass, slightly toward the lawn along facade outward.
+  const towerZ = cz + front.outZ * 2.2;
+  const towerX = cx + front.outX * 0.5;
+
+  const roofCap = createExtrudedMesh(
+    outline.footprint,
+    0.7,
+    [roofMat, roofMat],
+    { castShadow: true, receiveShadow: true },
+  );
+  if (roofCap) {
+    roofCap.position.y = groundY + mainHeight - 0.05;
+    roofCap.name = 'OldMainRoofCap';
+    group.add(roofCap);
+  }
+
+  const towerBaseY = groundY + mainHeight - 0.4;
+  const shaftW = 7.6;
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(shaftW, 20, shaftW), wallMat);
+  shaft.position.set(towerX, towerBaseY + 10, towerZ);
+  shaft.rotation.y = front.rotY;
+  shaft.castShadow = true;
+  shaft.receiveShadow = true;
+  shaft.name = 'OldMainTower';
+  group.add(shaft);
+  triangleEstimate += 12;
+
+  const belt = new THREE.Mesh(
+    new THREE.BoxGeometry(shaftW + 1.4, 0.55, shaftW + 1.4),
+    trimMat,
+  );
+  belt.position.set(towerX, towerBaseY + 17.6, towerZ);
+  belt.rotation.y = front.rotY;
+  belt.castShadow = true;
+  group.add(belt);
+
+  // Clock stage with recessed faces so dials are not clipped by limestone.
+  // Stage center Y=21.4, half-height 2.8 → top at towerBaseY+24.2.
+  const clockStage = new THREE.Mesh(new THREE.BoxGeometry(6.0, 5.6, 6.0), wallMat);
+  clockStage.position.set(towerX, towerBaseY + 21.4, towerZ);
+  clockStage.rotation.y = front.rotY;
+  clockStage.castShadow = true;
+  clockStage.name = 'OldMainClockStage';
+  group.add(clockStage);
+
+  // Solid limestone plug from stage top through dome equator — eliminates sky seams.
+  // Wider than the dome radius so no corner/rim can silhouette against the sky.
+  const plug = new THREE.Mesh(new THREE.BoxGeometry(6.6, 3.2, 6.6), wallMat);
+  plug.position.set(towerX, towerBaseY + 25.8, towerZ);
+  plug.rotation.y = front.rotY;
+  plug.castShadow = true;
+  plug.name = 'OldMainDomeDrum';
+  group.add(plug);
+
+  const drum = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.25, 3.3, 1.4, 20),
+    wallMat,
+  );
+  drum.position.set(towerX, towerBaseY + 26.7, towerZ);
+  drum.castShadow = true;
+  group.add(drum);
+
+  // Cap seals the open hemisphere equator so sky cannot show through the rim.
+  const domeCap = new THREE.Mesh(new THREE.CircleGeometry(3.35, 24), wallMat);
+  domeCap.rotation.x = -Math.PI / 2;
+  domeCap.position.set(towerX, towerBaseY + 27.15, towerZ);
+  domeCap.castShadow = true;
+  group.add(domeCap);
+
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(3.25, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    wallMat,
+  );
+  // Slightly past hemisphere so the skirt overlaps the plug/cap.
+  dome.position.set(towerX, towerBaseY + 27.15, towerZ);
+  dome.castShadow = true;
+  dome.name = 'OldMainDome';
+  group.add(dome);
+
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 2.4, 10), trimMat);
+  lantern.position.set(towerX, towerBaseY + 29.7, towerZ);
+  lantern.castShadow = true;
+  group.add(lantern);
+
+  const finial = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.6, 8), roofMat);
+  finial.position.set(towerX, towerBaseY + 31.6, towerZ);
+  finial.castShadow = true;
+  group.add(finial);
+
+  const clockOffset = 3.15;
+  const clockR = 1.35;
+  // Center dial on the stage face so the lower arc clears the stage bottom edge.
+  const clockY = towerBaseY + 21.55;
+  const faceGeo = new THREE.CircleGeometry(clockR, 32);
+  const rimGeo = new THREE.TorusGeometry(clockR * 0.98, 0.07, 8, 32);
+  const handMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
+  group.userData.disposeClockHands = () => handMat.dispose();
+
+  const faceDirs: Array<[number, number, number]> = [
+    [front.outX, front.outZ, front.rotY],
+    [-front.outX, -front.outZ, front.rotY + Math.PI],
+    [front.dirX, front.dirZ, front.rotY + Math.PI / 2],
+    [-front.dirX, -front.dirZ, front.rotY - Math.PI / 2],
+  ];
+
+  for (const [fx, fz, rotY] of faceDirs) {
+    const px = towerX + fx * clockOffset;
+    const pz = towerZ + fz * clockOffset;
+    const face = new THREE.Mesh(faceGeo, materials.clockFace);
+    face.position.set(px, clockY, pz);
+    face.rotation.y = rotY;
+    face.name = 'OldMainClockFace';
+    group.add(face);
+
+    const rim = new THREE.Mesh(rimGeo, handMat);
+    rim.position.set(px + fx * 0.04, clockY, pz + fz * 0.04);
+    rim.rotation.y = rotY;
+    group.add(rim);
+
+    const hour = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.0, 0.09), handMat);
+    hour.position.set(px + fx * 0.08, clockY + 0.22, pz + fz * 0.08);
+    hour.rotation.y = rotY;
+    hour.rotation.z = -0.45;
+    group.add(hour);
+
+    const minute = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.35, 0.08), handMat);
+    minute.position.set(px + fx * 0.09, clockY + 0.02, pz + fz * 0.09);
+    minute.rotation.y = rotY;
+    minute.rotation.z = 1.05;
+    group.add(minute);
+
+    for (let t = 0; t < 12; t++) {
+      const ang = (t / 12) * Math.PI * 2;
+      const tick = new THREE.Mesh(
+        new THREE.BoxGeometry(t % 3 === 0 ? 0.12 : 0.08, t % 3 === 0 ? 0.32 : 0.22, 0.06),
+        handMat,
+      );
+      const localX = Math.sin(ang) * clockR * 0.78;
+      const localY = Math.cos(ang) * clockR * 0.78;
+      tick.position.set(
+        px + fx * 0.05 + Math.cos(rotY) * localX,
+        clockY + localY,
+        pz + fz * 0.05 - Math.sin(rotY) * localX,
+      );
+      tick.rotation.y = rotY;
+      tick.rotation.z = -ang;
+      group.add(tick);
+    }
+  }
+
+  // --- Portico aligned to south facade edge ---
+  const porticoGroup = new THREE.Group();
+  porticoGroup.name = 'OldMainPortico';
+  porticoGroup.position.set(front.midX, groundY + 0.05, front.midZ);
+  porticoGroup.rotation.y = front.rotY;
+
+  const stairs = new THREE.Group();
+  stairs.name = 'OldMainStairs';
+  for (let step = 0; step < 5; step++) {
+    const tread = new THREE.Mesh(
+      new THREE.BoxGeometry(28 - step * 0.35, 0.26, 1.0),
+      trimMat,
+    );
+    // Local +Z is facade outward (toward lawn).
+    tread.position.set(0, 0.13 + step * 0.26, 3.6 - step * 0.75);
+    tread.castShadow = true;
+    tread.receiveShadow = true;
+    stairs.add(tread);
+  }
+  porticoGroup.add(stairs);
+
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.5, 5.2), trimMat);
+  podium.position.set(0, 1.4, 0.2);
+  podium.castShadow = true;
+  podium.receiveShadow = true;
+  porticoGroup.add(podium);
+
+  const colGeo = new THREE.CylinderGeometry(0.5, 0.58, 9.4, 12);
+  for (let i = 0; i < 8; i++) {
+    const x = -12.25 + i * 3.5;
+    const col = new THREE.Mesh(colGeo, columnMat);
+    col.position.set(x, 1.65 + 4.7, 0.55);
+    col.castShadow = true;
+    col.name = 'OldMainColumn';
+    porticoGroup.add(col);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.3, 10), trimMat);
+    base.position.set(x, 1.65, 0.55);
+    porticoGroup.add(base);
+    const capital = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.52, 0.3, 10), trimMat);
+    capital.position.set(x, 1.65 + 9.4, 0.55);
+    porticoGroup.add(capital);
+  }
+
+  const entablature = new THREE.Mesh(new THREE.BoxGeometry(29.2, 1.35, 5.0), trimMat);
+  entablature.position.set(0, 1.65 + 9.75, 0.25);
+  entablature.castShadow = true;
+  entablature.name = 'OldMainEntablature';
+  porticoGroup.add(entablature);
+
+  // Seat pediment flush on entablature top (no visible gap).
+  const entTopY = 1.65 + 9.75 + 0.675;
+  const pediment = new THREE.Mesh(createPedimentGeometry(29.4, 4.6, 5.0), trimMat);
+  pediment.position.set(0, entTopY, 0.25);
+  pediment.castShadow = true;
+  pediment.name = 'OldMainPediment';
+  porticoGroup.add(pediment);
+
+  const southFacade = new THREE.Mesh(
+    new THREE.BoxGeometry(27.5, mainHeight - 1.4, 0.5),
+    wallMat,
+  );
+  southFacade.position.set(0, (mainHeight - 1.4) * 0.5 - 0.05, -1.15);
+  southFacade.castShadow = true;
+  southFacade.receiveShadow = true;
+  southFacade.name = 'OldMainSouthFacade';
+  porticoGroup.add(southFacade);
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.6, 0.4), materials.frame);
+  door.position.set(0, 1.65 + 2.4, -0.85);
+  door.name = 'OldMainDoor';
+  porticoGroup.add(door);
+
+  group.add(porticoGroup);
+
+  const style = {
+    ...STYLE_CATALOG.historic_stone,
+    window: {
+      ...STYLE_CATALOG.historic_stone.window,
+      floors: 4,
+      windowWidth: 1.15,
+      windowHeight: 1.8,
+      gapX: 1.1,
+      gapY: 0.95,
+      edgeMargin: 1.8,
+      sillHeight: 1.15,
+    },
+  };
+  const collected = collectWallWindows(outline.footprint, style, {
+    baseY: groundY,
+    wallTopY: groundY + mainHeight - 0.8,
+    minWorldY: groundY,
+  });
+  // Keep outline windows that sit clearly behind the portico plane.
+  const porticoPlane =
+    front.midX * front.outX + front.midZ * front.outZ;
+  const windowSpecs = collected.filter((w) => {
+    const alongOut = w.x * front.outX + w.z * front.outZ;
+    return alongOut < porticoPlane - 1.2;
+  });
+
+  // South facade windows in portico local space, clamped inside facade width.
+  const halfFacade = 12.5;
+  for (let col = 0; col < 9; col++) {
+    const localX = -12 + col * 3.0;
+    if (Math.abs(localX) < 2.0) continue;
+    if (Math.abs(localX) > halfFacade) continue;
+    for (let floor = 0; floor < 3; floor++) {
+      const localY = 3.0 + floor * 3.3;
+      const localZ = -1.15 + 0.35;
+      const world = localToWorld(front, localX, localY, localZ, groundY + 0.05);
+      windowSpecs.push({
+        x: world.x,
+        y: world.y,
+        z: world.z,
+        rotY: front.rotY,
+        width: 1.25,
+        height: 2.0,
+      });
+    }
+  }
+
+  const winOut = shaftW * 0.5 + 0.18;
+  for (const [ox, oz, rot] of faceDirs) {
+    for (let level = 0; level < 5; level++) {
+      windowSpecs.push({
+        x: towerX + ox * winOut,
+        y: towerBaseY + 2.2 + level * 3.1,
+        z: towerZ + oz * winOut,
+        rotY: rot,
+        width: 1.1,
+        height: 1.9,
+      });
+    }
+  }
+
+  return { group, windowSpecs, triangleEstimate, replacedIds };
+}
+
+function findSouthFrontEdge(
+  footprint: RingPolygon,
+  cx: number,
+  cz: number,
+): FrontEdge {
+  const ring = footprint.outer;
+  const area = ringSignedAreaXZ(ring);
+  const sign = area >= 0 ? 1 : -1;
+  let best: FrontEdge | null = null;
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const dx = b[0]! - a[0]!;
+    const dz = b[1]! - a[1]!;
+    const len = Math.hypot(dx, dz);
+    if (len < 8) continue;
+    const dirX = dx / len;
+    const dirZ = dz / len;
+    const outX = sign * (dz / len);
+    const outZ = sign * (-dx / len);
+    // Prefer edges facing the lawn (+Z / south).
+    if (outZ < 0.35) continue;
+    const midX = (a[0]! + b[0]!) * 0.5;
+    const midZ = (a[1]! + b[1]!) * 0.5;
+    const dist = Math.hypot(midX - cx, midZ - cz);
+    const score = len * outZ * (1 / (1 + dist * 0.08)) + midZ * 0.15;
+    if (score > bestScore) {
+      bestScore = score;
+      // rotY: local +Z should align with outward (atan2(outX, outZ)).
+      best = {
+        midX,
+        midZ,
+        dirX,
+        dirZ,
+        outX,
+        outZ,
+        len,
+        rotY: Math.atan2(outX, outZ),
+      };
+    }
+  }
+
+  if (!best) {
+    return {
+      midX: cx,
+      midZ: cz + 20,
+      dirX: 1,
+      dirZ: 0,
+      outX: 0,
+      outZ: 1,
+      len: 30,
+      rotY: 0,
+    };
+  }
+  return best;
+}
+
+function localToWorld(
+  front: FrontEdge,
+  localX: number,
+  localY: number,
+  localZ: number,
+  originY: number,
+): { x: number; y: number; z: number } {
+  // Local X along facade, local Z along outward.
+  const x = front.midX + front.dirX * localX + front.outX * localZ;
+  const z = front.midZ + front.dirZ * localX + front.outZ * localZ;
+  return { x, y: originY + localY, z };
+}
+
+function boundsOf(polygon: RingPolygon) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of polygon.outer) {
+    minX = Math.min(minX, p[0]!);
+    maxX = Math.max(maxX, p[0]!);
+    minZ = Math.min(minZ, p[1]!);
+    maxZ = Math.max(maxZ, p[1]!);
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function estimateTris(mesh: THREE.Mesh): number {
+  const index = mesh.geometry.index;
+  if (index) return Math.floor(index.count / 3);
+  return Math.floor((mesh.geometry.getAttribute('position')?.count ?? 0) / 3);
+}
+
+function createPedimentGeometry(width: number, rise: number, depth: number): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const hd = depth * 0.5;
+  const positions = [
+    -hw, 0, -hd,
+    hw, 0, -hd,
+    hw, 0, hd,
+    -hw, 0, hd,
+    0, rise, -hd,
+    0, rise, hd,
+  ];
+  const indices = [
+    3, 2, 5,
+    1, 0, 4,
+    0, 3, 5, 0, 5, 4,
+    2, 1, 4, 2, 4, 5,
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function isOldMainReplacedBuilding(
+  building: WorldBuilding,
+  oldMainId: string,
+): boolean {
+  if (building.id === oldMainId) return true;
+  if (building.parentId === oldMainId) return true;
+  if (building.name === 'Old Main') return true;
+  return false;
+}

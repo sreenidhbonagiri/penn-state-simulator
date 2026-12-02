@@ -1,0 +1,387 @@
+import * as THREE from 'three';
+import type { WorldBuilding, WorldData } from '../../data/WorldData';
+import type { PolygonFootprint } from '../Collision';
+import { ringToVec2 } from '../Collision';
+import type { CampusMaterials } from '../materials';
+import type { TerrainSampler } from '../terrain/TerrainSampler';
+import { createExtrudedMesh, footprintAreaApprox } from './ringGeometry';
+import {
+  createArchitectureMaterials,
+  type ArchitectureMaterials,
+} from './architecture/MaterialPalette';
+import {
+  getLandmarkKind,
+  resolveBuildingStyle,
+} from './architecture/StyleRegistry';
+import {
+  collectWallWindows,
+  createCorniceMesh,
+  createWindowInstances,
+  createWindowSillInstances,
+  type FacadeWindowSpec,
+} from './architecture/FacadeGenerator';
+import { createRoofMesh } from './architecture/RoofGenerator';
+import {
+  createOldMainLandmark,
+  isOldMainReplacedBuilding,
+} from './landmarks/OldMain';
+import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
+
+export interface BuildingGenerationResult {
+  group: THREE.Group;
+  collisionFootprints: PolygonFootprint[];
+  renderedCount: number;
+  skipped: Array<{ id: string; reason: string }>;
+  triangleEstimate: number;
+  windowCount: number;
+  detailed: boolean;
+  disposeExtras: () => void;
+}
+
+export interface BuildingGenerationOptions {
+  /** When false, emit Phase-4-style plain extrusions for A/B comparison. */
+  detailed?: boolean;
+  /** Temporary bright magenta windows to verify placement. */
+  debugWindows?: boolean;
+}
+
+const PLAYER_CLEARANCE = 2.0;
+const FOUNDATION_MIN = 0.75;
+const FOUNDATION_MAX = 3.0;
+
+export function generateBuildings(
+  data: WorldData,
+  materials: CampusMaterials,
+  terrain: TerrainSampler,
+  options: BuildingGenerationOptions = {},
+): BuildingGenerationResult {
+  const detailed = options.detailed !== false;
+  const debugWindows = options.debugWindows === true;
+  const group = new THREE.Group();
+  group.name = 'CampusBuildings';
+  const collisionFootprints: PolygonFootprint[] = [];
+  const skipped: Array<{ id: string; reason: string }> = [];
+  let renderedCount = 0;
+  let triangleEstimate = 0;
+  const windowSpecs: FacadeWindowSpec[] = [];
+  const disposers: Array<() => void> = [];
+  const collisionIds = new Set<string>();
+
+  const archMats: ArchitectureMaterials | null = detailed
+    ? createArchitectureMaterials()
+    : null;
+  if (archMats) {
+    disposers.push(() => archMats.dispose());
+  }
+
+  const wallMats = new Map<number, THREE.MeshStandardMaterial>();
+  function wallMat(color: number): THREE.MeshStandardMaterial {
+    let mat = wallMats.get(color);
+    if (!mat) {
+      mat = materials.buildingWall.clone();
+      mat.color.setHex(color);
+      wallMats.set(color, mat);
+    }
+    return mat;
+  }
+
+  const replacedIds = new Set<string>();
+
+  if (detailed && archMats) {
+    const oldMainOutline = data.buildings.find((b) => b.id === 'w35026793');
+    const oldMainLandmark = data.landmarks.find((l) => l.name === 'Old Main');
+    if (oldMainOutline) {
+      const groundY = terrain.sampleFootprintBase(oldMainOutline.footprint.outer);
+      const landmark = createOldMainLandmark(
+        oldMainOutline,
+        oldMainLandmark,
+        groundY,
+        archMats,
+      );
+      group.add(landmark.group);
+      windowSpecs.push(...landmark.windowSpecs);
+      triangleEstimate += landmark.triangleEstimate;
+      renderedCount += 1;
+      for (const id of landmark.replacedIds) replacedIds.add(id);
+      for (const b of data.buildings) {
+        if (isOldMainReplacedBuilding(b, oldMainOutline.id)) {
+          replacedIds.add(b.id);
+        }
+      }
+      for (const b of data.buildings) {
+        if (b.parentId === oldMainOutline.id && (b.minHeight ?? 0) < PLAYER_CLEARANCE) {
+          if (footprintAreaApprox(b.footprint) >= 1) {
+            addCollision(b, collisionFootprints, collisionIds);
+          }
+        }
+      }
+    }
+
+    // Schwab: outline is suppressExtrusion; render outline as styled landmark, skip parts.
+    const schwabOutline = data.buildings.find((b) => b.id === 'w431238086');
+    if (schwabOutline && !replacedIds.has(schwabOutline.id)) {
+      const groundY = terrain.sampleFootprintBase(schwabOutline.footprint.outer);
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (const p of schwabOutline.footprint.outer) {
+        maxY = Math.max(maxY, terrain.sample(p[0]!, p[1]!));
+      }
+      const slopeSpan = Number.isFinite(maxY) ? Math.max(0, maxY - groundY) : 0;
+      const foundation = Math.min(
+        FOUNDATION_MAX,
+        Math.max(FOUNDATION_MIN, slopeSpan + 0.5),
+      );
+      const style = resolveBuildingStyle(schwabOutline);
+      const styled = createStyledLandmarkBuilding(
+        schwabOutline,
+        style,
+        groundY,
+        foundation,
+        archMats,
+      );
+      group.add(styled.group);
+      windowSpecs.push(...styled.windowSpecs);
+      triangleEstimate += styled.triangleEstimate;
+      renderedCount += 1;
+      replacedIds.add(schwabOutline.id);
+      for (const b of data.buildings) {
+        if (b.parentId === schwabOutline.id) {
+          replacedIds.add(b.id);
+          if ((b.minHeight ?? 0) < PLAYER_CLEARANCE && footprintAreaApprox(b.footprint) >= 1) {
+            addCollision(b, collisionFootprints, collisionIds);
+          }
+        }
+      }
+      const disposeStyled = styled.group.userData.disposeExtras as
+        | (() => void)
+        | undefined;
+      if (disposeStyled) disposers.push(disposeStyled);
+    }
+  }
+
+  for (const building of data.buildings) {
+    if (replacedIds.has(building.id)) {
+      skipped.push({ id: building.id, reason: 'landmark_replaced' });
+      continue;
+    }
+    if (building.suppressExtrusion) {
+      skipped.push({ id: building.id, reason: 'suppressExtrusion' });
+      continue;
+    }
+    if (footprintAreaApprox(building.footprint) < 1) {
+      skipped.push({ id: building.id, reason: 'degenerate_area' });
+      continue;
+    }
+    if (!(building.height > 0)) {
+      skipped.push({ id: building.id, reason: 'non_positive_height' });
+      continue;
+    }
+
+    const minHeight = Math.max(0, building.minHeight ?? 0);
+    const groundY = terrain.sampleFootprintBase(building.footprint.outer);
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const p of building.footprint.outer) {
+      maxY = Math.max(maxY, terrain.sample(p[0]!, p[1]!));
+    }
+    const slopeSpan = Number.isFinite(maxY) ? Math.max(0, maxY - groundY) : 0;
+    const foundation =
+      minHeight >= PLAYER_CLEARANCE
+        ? 0
+        : Math.min(FOUNDATION_MAX, Math.max(FOUNDATION_MIN, slopeSpan + 0.5));
+
+    if (!detailed || !archMats) {
+      const color = hashWallColor(building.id, building.building);
+      const mesh = createExtrudedMesh(
+        building.footprint,
+        building.height + foundation,
+        [wallMat(color), materials.buildingRoof],
+        {
+          minHeight: minHeight + foundation,
+          castShadow: true,
+          receiveShadow: true,
+        },
+      );
+      if (!mesh) {
+        skipped.push({ id: building.id, reason: 'shape_failed' });
+        continue;
+      }
+      mesh.position.y = groundY - foundation;
+      mesh.name = building.name ?? building.id;
+      mesh.userData.buildingId = building.id;
+      group.add(mesh);
+      renderedCount += 1;
+      triangleEstimate += trisOf(mesh);
+    } else {
+      const style = resolveBuildingStyle(building);
+      const landmarkKind = getLandmarkKind(building);
+
+      if (landmarkKind === 'willard' || landmarkKind === 'hub' || landmarkKind === 'schwab') {
+        const styled = createStyledLandmarkBuilding(
+          building,
+          style,
+          groundY,
+          foundation,
+          archMats,
+          landmarkKind === 'hub' ? { accentColor: 0x9b735c } : undefined,
+        );
+        group.add(styled.group);
+        windowSpecs.push(...styled.windowSpecs);
+        triangleEstimate += styled.triangleEstimate;
+        renderedCount += 1;
+        const disposeStyled = styled.group.userData.disposeExtras as
+          | (() => void)
+          | undefined;
+        if (disposeStyled) disposers.push(disposeStyled);
+      } else {
+        const wall = archMats.walls[style.id].clone();
+        wall.color.setHex(style.wallColor);
+        disposers.push(() => wall.dispose());
+        const roofMat =
+          style.roofStyle === 'gabled'
+            ? archMats.roofs.shingle
+            : style.roofStyle === 'hipped'
+              ? archMats.roofs.slate
+              : archMats.roofs.flat;
+
+        const mesh = createExtrudedMesh(
+          building.footprint,
+          building.height + foundation,
+          [wall, roofMat],
+          {
+            minHeight: minHeight + foundation,
+            castShadow: true,
+            receiveShadow: true,
+          },
+        );
+        if (!mesh) {
+          skipped.push({ id: building.id, reason: 'shape_failed' });
+          continue;
+        }
+        mesh.position.y = groundY - foundation;
+        mesh.name = building.name ?? building.id;
+        mesh.userData.buildingId = building.id;
+        mesh.userData.styleId = style.id;
+        group.add(mesh);
+        renderedCount += 1;
+        triangleEstimate += trisOf(mesh);
+
+        const wallTopY = groundY + building.height;
+        const cornice = createCorniceMesh(
+          building.footprint,
+          wallTopY,
+          style.corniceHeight,
+          archMats.trim,
+        );
+        if (cornice) group.add(cornice);
+
+        const roof = createRoofMesh(building.footprint, style, wallTopY, roofMat);
+        if (roof.mesh) {
+          group.add(roof.mesh);
+          triangleEstimate += trisOf(roof.mesh);
+        }
+
+        // Skip facade windows on OSM building:parts — shared/internal walls
+        // would get false window rows and explode instance counts.
+        if (minHeight < PLAYER_CLEARANCE && !building.isPart) {
+          windowSpecs.push(
+            ...collectWallWindows(building.footprint, style, {
+              baseY: groundY + minHeight,
+              wallTopY,
+              minWorldY: groundY,
+            }),
+          );
+        }
+      }
+    }
+
+    if (minHeight >= PLAYER_CLEARANCE) {
+      continue;
+    }
+    addCollision(building, collisionFootprints, collisionIds);
+  }
+
+  if (detailed && archMats) {
+    const windows = createWindowInstances(windowSpecs, archMats, {
+      debugColor: debugWindows,
+    });
+    if (windows) {
+      group.add(windows);
+      disposers.push(() => {
+        const disposeGeo = windows.userData.disposeGeometry as (() => void) | undefined;
+        disposeGeo?.();
+        windows.traverse((obj) => {
+          if (obj instanceof THREE.InstancedMesh) obj.dispose();
+        });
+      });
+    }
+    if (!debugWindows) {
+      const sills = createWindowSillInstances(windowSpecs, archMats);
+      if (sills) {
+        group.add(sills);
+        disposers.push(() => {
+          const disposeGeo = sills.userData.disposeGeometry as (() => void) | undefined;
+          disposeGeo?.();
+          sills.traverse((obj) => {
+            if (obj instanceof THREE.InstancedMesh) obj.dispose();
+          });
+        });
+      }
+    }
+  }
+
+  disposers.push(() => {
+    for (const mat of wallMats.values()) mat.dispose();
+    wallMats.clear();
+  });
+
+  return {
+    group,
+    collisionFootprints,
+    renderedCount,
+    skipped,
+    triangleEstimate,
+    windowCount: windowSpecs.length,
+    detailed,
+    disposeExtras: () => {
+      for (const dispose of disposers) dispose();
+    },
+  };
+}
+
+function addCollision(
+  building: WorldBuilding,
+  footprints: PolygonFootprint[],
+  ids: Set<string>,
+): void {
+  if (ids.has(building.id)) return;
+  ids.add(building.id);
+  footprints.push(buildingToCollision(building));
+}
+
+export function buildingToCollision(building: WorldBuilding): PolygonFootprint {
+  return {
+    id: building.id,
+    vertices: ringToVec2(building.footprint.outer),
+    holes: building.footprint.holes.map((hole) => ringToVec2(hole)),
+    minHeight: building.minHeight,
+  };
+}
+
+function trisOf(mesh: THREE.Mesh): number {
+  const index = mesh.geometry.index;
+  if (index) return Math.floor(index.count / 3);
+  return Math.floor((mesh.geometry.getAttribute('position')?.count ?? 0) / 3);
+}
+
+function hashWallColor(
+  id: string,
+  buildingType: string | null | undefined,
+): number {
+  const palette = [0xc2b6a4, 0xb7a790, 0xa89882, 0xb0a69a, 0x9e8f7c, 0xada497];
+  if (buildingType === 'dormitory' || buildingType === 'apartments') return 0x9a7f6a;
+  if (buildingType === 'garage' || buildingType === 'shed' || buildingType === 'roof') {
+    return 0x8f8a84;
+  }
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 33 + id.charCodeAt(i)) >>> 0;
+  return palette[hash % palette.length]!;
+}
