@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import unittest
-from pathlib import Path
 
 from shapely.geometry import Polygon, box
 
+from tools.geo.config import PUBLIC_DATA_DIR, load_config
+from tools.geo.fetch_osm import cache_paths
 from tools.geo.geometry_util import (
     clip_to_bbox_polygon,
     polygon_from_lonlat_rings,
@@ -15,9 +16,7 @@ from tools.geo.geometry_util import (
 from tools.geo.project import LocalProjector
 
 
-ROOT = Path(__file__).resolve().parents[2]
-CACHE = ROOT / "data" / "cache" / "old-main-block.osm.xml"
-WORLD = ROOT / "public" / "data" / "world.json"
+WORLD = PUBLIC_DATA_DIR / "world.json"
 
 
 class ProjectionTests(unittest.TestCase):
@@ -115,18 +114,38 @@ class WorldBakeContractTests(unittest.TestCase):
             self.assertTrue(all(not p.get("suppressExtrusion") for p in parts))
             self.assertIn(building["id"], by_id)
 
-    @unittest.skipUnless(WORLD.exists() and CACHE.exists(), "cache/world missing")
+    @unittest.skipUnless(WORLD.exists(), "public/data/world.json missing")
     def test_cached_input_is_stable_for_offline_rebuild(self) -> None:
-        # Contract: offline bake consumes the cached OSM XML without network.
-        self.assertGreater(CACHE.stat().st_size, 100_000)
-        world = json.loads(WORLD.read_text())
+        # Active world contract always runs when public/data/world.json is present.
+        world = json.loads(WORLD.read_text(encoding="utf-8"))
         self.assertEqual(world["version"], 1)
-        self.assertEqual(world["region"]["id"], "old-main-block")
+        region_id = world["region"]["id"]
+        config = load_config()
+        self.assertIn(
+            region_id,
+            config.regions,
+            msg=f"world.json region '{region_id}' is not in tools/geo/regions.json",
+        )
+        # Resolve via helper so unknown IDs fail the same way as the bake CLI.
+        config.region(region_id)
         self.assertGreater(world["stats"]["buildings"], 100)
         # Determinism proxy: landmark positions are finite and Old Main near origin.
         old_main = next(l for l in world["landmarks"] if l["name"] == "Old Main")
         self.assertLess(abs(old_main["x"]), 20)
         self.assertLess(abs(old_main["z"]), 20)
+
+        # Cache-dependent check: matching OSM XML for the active region (gitignored).
+        xml_path, _meta_path = cache_paths(region_id)
+        if not xml_path.exists():
+            self.skipTest(
+                f"OSM cache missing for active region '{region_id}' at {xml_path}; "
+                "skipping offline-rebuild cache size check (clean clone has no data/cache)"
+            )
+        self.assertGreater(
+            xml_path.stat().st_size,
+            100_000,
+            msg=f"cached OSM for '{region_id}' looks too small for a full region bake",
+        )
 
 
 if __name__ == "__main__":

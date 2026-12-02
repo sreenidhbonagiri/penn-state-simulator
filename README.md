@@ -17,9 +17,13 @@ npm install
 npm run dev
 ```
 
-Open the app, click **Play**, and explore near Old Main. Use `?env=sandbox` for the Phase 1 test yard, `?view=top` / press **T** for a temporary top-down debug camera, or `?style=basic` to compare Phase-4 plain extrusions against detailed architecture.
+Open the app, click **Play**, and explore near Old Main. A clean clone already ships the committed `hub-creamery-pilot` dataset under `public/data/` — no geo fetch or rebake is required to run. Use `?env=sandbox` for the Phase 1 test yard, `?view=top` / press **T** for a temporary top-down debug camera, or `?style=basic` to compare Phase-4 plain extrusions against detailed architecture.
 
 ## Geographic pipeline
+
+The committed app dataset in `public/data/` is **`hub-creamery-pilot`** (Old Main → HUB → Berkey Creamery). The pipeline’s `defaultRegionId` remains **`old-main-block`** for comparison: a bake without `--region` targets that smaller box and **overwrites** `public/data/`.
+
+Default rebuild (comparison / Old Main only — overwrites the active Creamery dataset):
 
 ```bash
 python3 -m venv .venv
@@ -30,7 +34,9 @@ python -m tools.geo all --method map-api
 python -m tools.geo terrain-bake --offline
 ```
 
-Open `data/derived/old-main-block.preview.html` for a north-up map of the bake.
+To rebuild the committed Creamery world and terrain from pilot inputs (offline, with vertical continuity), see [docs/GEO_PIPELINE.md](./docs/GEO_PIPELINE.md#hub-creamery-pilot-rebuild). Newly fetched OSM/DEM inputs may produce different bytes from the original bake.
+
+Open `data/derived/<region>.preview.html` for a north-up map of the bake.
 
 ## Scripts
 
@@ -40,7 +46,7 @@ Open `data/derived/old-main-block.preview.html` for a north-up map of the bake.
 | `npm run typecheck` | Strict TypeScript check |
 | `npm test` | Vitest unit tests |
 | `npm run build` | Typecheck + production build |
-| `npm run geo:all` | Fetch OSM + DEM (if needed) + bake + preview |
+| `npm run geo:all` | Fetch OSM + DEM (if needed) + bake + preview (**default region: `old-main-block`**) |
 | `npm run geo:bake` | Bake OSM world from cache only |
 | `npm run geo:terrain-fetch` | Clip USGS 3DEP 1 m DEM via COG range requests |
 | `npm run geo:terrain-bake` | Bake `terrain.bin` / `terrain.json` from DEM cache |

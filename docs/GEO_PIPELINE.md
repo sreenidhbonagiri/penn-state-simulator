@@ -2,6 +2,8 @@
 
 Offline OpenStreetMap acquisition and bake for Penn State University Park. Phase 3+ loads `public/data/world.json` into `CampusWorld`. Phase 4 adds USGS 3DEP terrain as `public/data/terrain.json` + `terrain.bin`. The pipeline remains offline-only after the first OSM/DEM acquisition. The Phase 1 sandbox remains available via `?env=sandbox`.
 
+**Active committed dataset:** `public/data/` currently holds a bake of region **`hub-creamery-pilot`**. A clean clone can run the app from those files immediately. Rebuilding requires local OSM and DEM inputs under `data/cache/` (gitignored); newly fetched inputs may produce different bytes from the original bake.
+
 ## Coordinate system
 
 | Axis | Meaning |
@@ -15,13 +17,17 @@ Geographic origin (near Old Main): **lat 40.7965, lon -77.8628**.
 
 Projection: **EPSG:32618** (WGS 84 / UTM zone 18N), stored as local offsets from that origin via `pyproj`.
 
-## Default region
+## Regions
 
-`old-main-block` from `tools/geo/regions.json`:
+Configured in `tools/geo/regions.json`.
 
-- South 40.7945, West -77.8685, North 40.8015, East -77.8585
+| Region id | Bounds (S / W / N / E) | Role |
+| --- | --- | --- |
+| `old-main-block` | 40.7945 / -77.8685 / **40.8015** / -77.8585 | Pipeline **default** (`defaultRegionId`). Kept for comparison. |
+| `hub-creamery-pilot` | 40.7945 / -77.8685 / **40.8048** / -77.8585 | **Committed** `public/data/` dataset (north bump to Berkey Creamery). |
+| `campus-core` | 40.788 / -77.875 / 40.815 / -77.845 | Larger future expansion box. |
 
-A larger `campus-core` region is defined for later expansion without rewriting the pipeline.
+**Important:** commands without `--region` use `defaultRegionId` → **`old-main-block`** and write into `public/data/`, which **overwrites** the active Creamery dataset. Pass `--region hub-creamery-pilot` (and the terrain flags below) when rebuilding the committed world.
 
 ## Setup
 
@@ -35,9 +41,10 @@ pip install -r tools/requirements.txt
 
 ```bash
 # Download + cache OSM (network once), bake world.json, write preview
+# WARNING: no --region → old-main-block → overwrites public/data/
 python -m tools.geo all --method map-api
 
-# Or step by step
+# Or step by step (still defaults to old-main-block)
 python -m tools.geo fetch --method map-api
 python -m tools.geo bake --offline
 python -m tools.geo preview
@@ -107,8 +114,9 @@ Consumed at runtime by `CampusWorld` / `TerrainSampler`.
 Source: **USGS 3DEP 1-meter DEM**, project `PA_Northcentral_2019_B19` (public domain).
 
 ```bash
-python -m tools.geo terrain-fetch          # COG window download (not full county tiles)
-python -m tools.geo terrain-bake --offline # 2 m Int16-cm local grid
+# Defaults to old-main-block (overwrites public/data/ terrain)
+python -m tools.geo terrain-fetch
+python -m tools.geo terrain-bake --offline
 ```
 
 Outputs:
@@ -117,4 +125,63 @@ Outputs:
 - App assets: `public/data/terrain.json`, `public/data/terrain.bin`
 - Derived meta: `data/derived/<region>.terrain.json`
 
-Local Y is absolute NAVD88 elevation minus the documented reference elevation at the geographic origin (~355.02 m). Encoding is little-endian Int16 centimeters.
+Local Y is absolute NAVD88 elevation minus the documented reference elevation at the geographic origin. Encoding is little-endian Int16 centimeters.
+
+`terrain-bake` supports:
+
+- `--reference <meters>` — lock `referenceElevationMeters` (preserve vertical zero)
+- `--continuity-from <path/to/terrain.json>` — copy overlapping Int16-cm cells from a prior bake (expects sibling `terrain.bin` next to that JSON)
+
+Note: `python -m tools.geo all` does **not** forward `--reference` or `--continuity-from`; use explicit `bake` + `terrain-bake` for continuity-preserving rebuilds.
+
+## hub-creamery-pilot rebuild
+
+Use this recipe to reproduce the committed Creamery world and terrain from pilot inputs. A clean clone can **run** without these steps; rebuild only when you need to regenerate `public/data/`.
+
+### 1. Extract baseline terrain (without switching branches)
+
+The Creamery terrain bake locks the Old Main vertical zero and copies shared lattice samples from the pre-pilot `old-main-block` terrain at commit **`2544d4d`**. Extract both files into a **separate** directory so you do not overwrite active `public/data/`:
+
+```bash
+mkdir -p data/cache/backup-old-main-block-public
+git show 2544d4d:public/data/terrain.json > data/cache/backup-old-main-block-public/terrain.json
+git show 2544d4d:public/data/terrain.bin  > data/cache/backup-old-main-block-public/terrain.bin
+```
+
+`--continuity-from` points at the JSON; the baker loads the sibling `terrain.bin` automatically.
+
+### 2. Offline Creamery bake (exact commands)
+
+Requires cached OSM + DEM for the pilot region:
+
+- `data/cache/hub-creamery-pilot.osm.xml`
+- `data/cache/terrain/hub-creamery-pilot/` (3DEP mosaic)
+
+If those inputs are missing, fetch once (network), then bake offline:
+
+```bash
+python -m tools.geo fetch --region hub-creamery-pilot --method map-api
+python -m tools.geo terrain-fetch --region hub-creamery-pilot
+```
+
+Offline rebuild matching the committed continuity metadata:
+
+```bash
+python -m tools.geo bake --region hub-creamery-pilot --offline
+python -m tools.geo terrain-bake --region hub-creamery-pilot --offline \
+  --reference 355.01727294921875 \
+  --continuity-from data/cache/backup-old-main-block-public/terrain.json
+python -m tools.geo preview --region hub-creamery-pilot
+```
+
+| Flag | Why |
+| --- | --- |
+| `--region hub-creamery-pilot` | Avoid defaulting to `old-main-block` and wiping the active dataset with the smaller box |
+| `--reference 355.01727294921875` | Lock the same vertical zero as the Old Main bake (live DEM origin sample can drift by centimeters) |
+| `--continuity-from …/terrain.json` | Copy overlapping 2 m Int16-cm cells so shared ground matches the baseline terrain |
+
+### 3. Reproducibility notes
+
+- **Run without rebuild:** committed `public/data/{world.json,terrain.json,terrain.bin}` are enough.
+- **Byte-identical rebuild:** needs the original OSM XML and DEM mosaic used for the pilot; caches are gitignored. A fresh Overpass/map-API or USGS fetch may yield **different bytes** even with the same region bounds and continuity flags.
+- **`old-main-block` comparison:** leave `defaultRegionId` alone; bake that region intentionally when you want the smaller box (knowing it overwrites `public/data/` unless you copy outputs elsewhere first).
