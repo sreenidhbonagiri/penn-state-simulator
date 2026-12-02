@@ -1,0 +1,71 @@
+{
+  "phase": "hub-creamery-pilot",
+  "capturedAt": "2026-12-02T06:10:48.465695+00:00",
+  "note": "Pilot after Creamery bake. High quality, 1920x1080, DPR 2. Same cameras as baseline.",
+  "viewport": {
+    "w": 1920,
+    "h": 1080
+  },
+  "dpr": 2,
+  "rendererPixelRatio": 2,
+  "worldBuildMs": 212.2,
+  "finalBounds": {
+    "south": 40.7945,
+    "west": -77.8685,
+    "north": 40.8048,
+    "east": -77.8585
+  },
+  "assetBytes": {
+    "worldJson": 1565116,
+    "terrainBin": 605682,
+    "terrainJson": 2418
+  },
+  "cameras": {
+    "default_spawn": {
+      "x": 12.75,
+      "z": 71.88,
+      "yaw": 0,
+      "pitch": 0.06
+    },
+    "wide_overview": {
+      "x": 20,
+      "y": 180,
+      "z": 220,
+      "lookX": 20,
+      "lookY": 5,
+      "lookZ": -50
+    }
+  },
+  "results": [
+    {
+      "name": "default_spawn",
+      "avgFps": 24.35,
+      "medianMs": 39.4,
+      "p95Ms": 48.1,
+      "avgMs": 41.07,
+      "calls": 1137,
+      "triangles": 1083929
+    },
+    {
+      "name": "wide_overview",
+      "avgFps": 23.7,
+      "medianMs": 44.6,
+      "p95Ms": 46.8,
+      "avgMs": 42.19,
+      "calls": 1187,
+      "triangles": 1180673
+    }
+  ],
+  "arrival": {
+    "x": 68.7,
+    "z": -763.6,
+    "note": "South approach of Erickson Food Science / Berkey Creamery"
+  },
+  "creameryLandmark": {
+    "id": "n593899120",
+    "name": "Berkey Creamery",
+    "x": 59.11,
+    "z": -799.58
+  },
+  "buildingId": "w65372430"
+}

@@ -1,0 +1,53 @@
+{
+  "phase": "pilot-prebake-baseline",
+  "capturedAt": "2026-12-02T06:07:00Z",
+  "note": "Fresh baseline on old-main-block public/data before Creamery bake. High quality, 1920x1080, DPR 2.",
+  "viewport": {
+    "w": 1920,
+    "h": 1080
+  },
+  "dpr": 2,
+  "rendererPixelRatio": 2,
+  "worldBuildMs": 163.9,
+  "assetBytes": {
+    "worldJson": 1156219,
+    "terrainBin": 423576,
+    "terrainJson": 2291
+  },
+  "cameras": {
+    "default_spawn": {
+      "x": 12.75,
+      "z": 71.88,
+      "yaw": 0,
+      "pitch": 0.06
+    },
+    "wide_overview": {
+      "x": 20,
+      "y": 180,
+      "z": 220,
+      "lookX": 20,
+      "lookY": 5,
+      "lookZ": -50
+    }
+  },
+  "results": [
+    {
+      "name": "default_spawn",
+      "avgFps": 25.51,
+      "medianMs": 38.5,
+      "p95Ms": 46.8,
+      "avgMs": 39.21,
+      "calls": 865,
+      "triangles": 832664
+    },
+    {
+      "name": "wide_overview",
+      "avgFps": 24.96,
+      "medianMs": 39.3,
+      "p95Ms": 46.1,
+      "avgMs": 40.06,
+      "calls": 923,
+      "triangles": 970116
+    }
+  ]
+}

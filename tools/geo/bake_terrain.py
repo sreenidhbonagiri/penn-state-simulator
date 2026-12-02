@@ -22,12 +22,60 @@ DEFAULT_SPACING_M = 2.0
 QUANTIZATION_M = 0.01
 
 
+def _apply_continuity_seed(
+    cm: np.ndarray,
+    *,
+    min_x: float,
+    min_z: float,
+    spacing_m: float,
+    seed_meta_path: Path,
+) -> int:
+    """Copy overlapping Int16-cm cells from a prior bake so shared ground matches exactly."""
+    seed_meta = json.loads(seed_meta_path.read_text(encoding="utf-8"))
+    seed_bin = seed_meta_path.with_name(seed_meta["files"]["heights"])
+    if not seed_bin.exists():
+        # Prefer sibling terrain.bin next to terrain.json (public-style layout).
+        seed_bin = seed_meta_path.with_name("terrain.bin")
+    seed = np.fromfile(seed_bin, dtype="<i2").reshape(
+        int(seed_meta["height"]), int(seed_meta["width"])
+    )
+    seed_spacing = float(seed_meta["spacingMeters"])
+    if abs(seed_spacing - spacing_m) > 1e-9:
+        raise ValueError(
+            f"Continuity seed spacing {seed_spacing} != bake spacing {spacing_m}"
+        )
+    seed_ox = float(seed_meta["originLocal"]["x"])
+    seed_oz = float(seed_meta["originLocal"]["z"])
+    copied = 0
+    height, width = cm.shape
+    for row in range(height):
+        z = min_z + row * spacing_m
+        seed_row = int(round((z - seed_oz) / seed_spacing))
+        if seed_row < 0 or seed_row >= seed.shape[0]:
+            continue
+        for col in range(width):
+            x = min_x + col * spacing_m
+            seed_col = int(round((x - seed_ox) / seed_spacing))
+            if seed_col < 0 or seed_col >= seed.shape[1]:
+                continue
+            # Require exact snapped alignment on the shared 2 m lattice.
+            if abs((seed_ox + seed_col * seed_spacing) - x) > 1e-6:
+                continue
+            if abs((seed_oz + seed_row * seed_spacing) - z) > 1e-6:
+                continue
+            cm[row, col] = seed[seed_row, seed_col]
+            copied += 1
+    return copied
+
+
 def bake_terrain(
     region_id: str | None = None,
     *,
     offline: bool = False,
     spacing_m: float = DEFAULT_SPACING_M,
     pad_meters: float = 40.0,
+    reference_elevation_meters: float | None = None,
+    continuity_from: str | Path | None = None,
 ) -> dict[str, Any]:
     config = load_config()
     region = config.region(region_id)
@@ -95,7 +143,10 @@ def bake_terrain(
     if not np.any(valid):
         raise RuntimeError("Terrain bake produced no valid elevation samples.")
 
-    if not np.isfinite(origin_sample) or origin_sample == SOURCE_NODATA:
+    if reference_elevation_meters is not None:
+        # Preserve a prior region's vertical zero (e.g. old-main-block continuity).
+        reference = float(reference_elevation_meters)
+    elif not np.isfinite(origin_sample) or origin_sample == SOURCE_NODATA:
         # Fall back to bilinear sample from absolute grid at (0,0) local.
         ox = int(round((0.0 - min_x) / spacing_m))
         oz = int(round((0.0 - min_z) / spacing_m))
@@ -115,6 +166,19 @@ def bake_terrain(
     cm = np.rint(local / QUANTIZATION_M).astype(np.int16)
     if int(cm.min()) <= -32768 or int(cm.max()) >= 32767:
         raise RuntimeError("Elevation range exceeds Int16 centimeter encoding.")
+
+    continuity_copied = 0
+    if continuity_from is not None:
+        continuity_copied = _apply_continuity_seed(
+            cm,
+            min_x=float(min_x),
+            min_z=float(min_z),
+            spacing_m=spacing_m,
+            seed_meta_path=Path(continuity_from),
+        )
+        # Keep absolute float debug grid consistent with seeded cm values.
+        filled = reference + cm.astype(np.float32) * QUANTIZATION_M
+        local = filled - reference
 
     meta: dict[str, Any] = {
         "version": TERRAIN_SCHEMA_VERSION,
@@ -142,6 +206,14 @@ def bake_terrain(
             "lon": config.origin_lon,
             "name": config.origin_name,
         },
+        "continuity": (
+            {
+                "from": str(continuity_from),
+                "copiedCells": continuity_copied,
+            }
+            if continuity_from is not None
+            else None
+        ),
         "absoluteElevationRangeMeters": {
             "min": float(np.nanmin(absolute)),
             "max": float(np.nanmax(absolute)),
@@ -199,9 +271,14 @@ def bake_terrain(
     abs_path = DERIVED_DIR / f"{region.id}.terrain.absolute.f32.bin"
     abs_path.write_bytes(filled.astype("<f4").tobytes(order="C"))
 
+    cont = (
+        f", continuityCells={continuity_copied}"
+        if continuity_from is not None
+        else ""
+    )
     print(
         f"[terrain] baked {width}x{height} @ {spacing_m} m → {public_bin} "
         f"({public_bin.stat().st_size} bytes), local Y [{meta['localElevationRangeMeters']['min']:.2f}, "
-        f"{meta['localElevationRangeMeters']['max']:.2f}] m, ref={reference:.3f} m"
+        f"{meta['localElevationRangeMeters']['max']:.2f}] m, ref={reference:.3f} m{cont}"
     )
     return meta

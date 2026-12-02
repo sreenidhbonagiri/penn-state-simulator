@@ -506,7 +506,32 @@ def bake_region(region_id: str | None = None, *, offline: bool = False) -> Path:
     for b in building_parts + building_outlines:
         maybe_landmark(b.get("name"), b.get("_geom"), b["id"])
 
+    # Named amenity / shop POIs (e.g. Berkey Creamery) that are OSM nodes, not buildings.
+    for node in data.nodes.values():
+        name = node.tags.get("name")
+        if not name or name.lower() not in landmark_names_lower:
+            continue
+        if not (
+            node.tags.get("amenity")
+            or node.tags.get("shop")
+            or node.tags.get("tourism")
+            or node.tags.get("office")
+        ):
+            continue
+        x, z = projector.lonlat_to_local(node.lon, node.lat)
+        if not bbox_poly.contains(Point(x, z)):
+            continue
+        landmarks.append(
+            {
+                "id": _feature_id("n", node.id),
+                "name": name,
+                "x": round_meters(x),
+                "z": round_meters(z),
+            }
+        )
+
     # Deduplicate landmarks by name keeping first.
+    # Prefer earlier entries (buildings) unless a POI name is unique.
     seen_landmark_names: set[str] = set()
     unique_landmarks = []
     for lm in landmarks:

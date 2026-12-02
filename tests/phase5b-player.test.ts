@@ -215,6 +215,12 @@ describe('campus map orientation', () => {
       mapLandmarkLabel({ id: 'w429763056', name: 'HUB Lawn Gazebo' }),
     ).toBe('HUB Lawn Gazebo');
   });
+
+  it('displays Berkey Creamery for verified POI node n593899120', () => {
+    expect(
+      mapLandmarkLabel({ id: 'n593899120', name: 'Berkey Creamery' }),
+    ).toBe('Berkey Creamery');
+  });
 });
 
 describe('player character visual', () => {

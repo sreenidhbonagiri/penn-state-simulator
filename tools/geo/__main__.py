@@ -38,6 +38,17 @@ def main(argv: list[str] | None = None) -> int:
     p_tbake.add_argument("--region", default=None)
     p_tbake.add_argument("--offline", action="store_true")
     p_tbake.add_argument("--spacing", type=float, default=2.0)
+    p_tbake.add_argument(
+        "--reference",
+        type=float,
+        default=None,
+        help="Force referenceElevationMeters (preserve prior vertical zero)",
+    )
+    p_tbake.add_argument(
+        "--continuity-from",
+        default=None,
+        help="Prior terrain.json whose overlapping cells are copied for continuity",
+    )
 
     p_all = sub.add_parser("all", help="fetch + bake + preview (+ terrain if available)")
     p_all.add_argument("--region", default=None)
@@ -65,7 +76,13 @@ def main(argv: list[str] | None = None) -> int:
         fetch_terrain(region_id, force=args.force)
         return 0
     if args.command == "terrain-bake":
-        bake_terrain(region_id, offline=args.offline, spacing_m=args.spacing)
+        bake_terrain(
+            region_id,
+            offline=args.offline,
+            spacing_m=args.spacing,
+            reference_elevation_meters=args.reference,
+            continuity_from=args.continuity_from,
+        )
         return 0
     if args.command == "all":
         if not args.offline:
