@@ -5,6 +5,7 @@ import {
   chunkKey,
   worldToChunk,
 } from '../../chunk/ChunkGrid';
+import { ringPolygonToShape } from '../ringGeometry';
 import type { BuildingStyle } from './BuildingStyle';
 import type { ArchitectureMaterials } from './MaterialPalette';
 
@@ -284,7 +285,10 @@ export function createWindowSillInstances(
   return group;
 }
 
-/** Simple cornice strip along the outer ring at wallTopY. */
+/**
+ * Cornice band at wallTopY following the footprint, including courtyard holes.
+ * Using the outer ring alone would cap openings (e.g. Beaver Stadium's field).
+ */
 export function createCorniceMesh(
   footprint: RingPolygon,
   wallTopY: number,
@@ -292,13 +296,8 @@ export function createCorniceMesh(
   material: THREE.Material,
 ): THREE.Mesh | null {
   if (height <= 0.05 || footprint.outer.length < 3) return null;
-  const shape = new THREE.Shape();
-  const ring = footprint.outer;
-  shape.moveTo(ring[0]![0]!, -ring[0]![1]!);
-  for (let i = 1; i < ring.length; i++) {
-    shape.lineTo(ring[i]![0]!, -ring[i]![1]!);
-  }
-  shape.closePath();
+  const shape = ringPolygonToShape(footprint);
+  if (!shape) return null;
   const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, wallTopY, 0);
