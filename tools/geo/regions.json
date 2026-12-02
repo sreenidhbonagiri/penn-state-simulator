@@ -67,7 +67,8 @@
     "Hetzel Union Building",
     "HUB-Robeson Center",
     "HUB",
-    "Berkey Creamery"
+    "Berkey Creamery",
+    "Beaver Stadium"
   ],
   "regions": {
     "old-main-block": {
@@ -94,6 +95,19 @@
         "lon": -77.8628,
         "yawDegrees": 0,
         "notes": "Same Old Main lawn spawn as old-main-block. Geographic origin unchanged."
+      }
+    },
+    "creamery-beaver-stadium-pilot": {
+      "label": "Creamery–Beaver Stadium pilot (NE bump)",
+      "south": 40.7945,
+      "west": -77.8685,
+      "north": 40.8138,
+      "east": -77.8540,
+      "spawn": {
+        "lat": 40.7962,
+        "lon": -77.8628,
+        "yawDegrees": 0,
+        "notes": "Same Old Main lawn spawn. Geographic origin unchanged. Continuity from hub-creamery-pilot terrain."
       }
     },
     "campus-core": {

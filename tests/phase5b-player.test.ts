@@ -221,6 +221,15 @@ describe('campus map orientation', () => {
       mapLandmarkLabel({ id: 'n593899120', name: 'Berkey Creamery' }),
     ).toBe('Berkey Creamery');
   });
+
+  it('displays Beaver Stadium for r1637058 without renaming Bryce Jordan Center', () => {
+    expect(
+      mapLandmarkLabel({ id: 'r1637058', name: 'Beaver Stadium' }),
+    ).toBe('Beaver Stadium');
+    expect(
+      mapLandmarkLabel({ id: 'w432216054', name: 'Bryce Jordan Center' }),
+    ).toBe('Bryce Jordan Center');
+  });
 });
 
 describe('player character visual', () => {

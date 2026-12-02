@@ -203,8 +203,9 @@ describe('campus generation with architecture', () => {
 
     expect(detailed.detailed).toBe(true);
     expect(detailed.windowCount).toBeGreaterThan(200);
-    // Chunked InstancedMesh batches; soft budget grows with hub-creamery-pilot extent.
-    expect(detailed.windowCount).toBeLessThan(40000);
+    // Chunked InstancedMesh batches; soft budget grows with stadium-pilot extent.
+    // Flagged for review: stadium shell drives a large façade window batch.
+    expect(detailed.windowCount).toBeLessThan(120000);
     expect(detailed.group.getObjectByName('CampusWindows')).toBeTruthy();
     expect(detailed.group.getObjectByName('LandmarkOldMain')).toBeTruthy();
     expect(

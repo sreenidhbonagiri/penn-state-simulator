@@ -66,6 +66,38 @@ def _project_lonlat_list(coords, projector: LocalProjector) -> list[tuple[float,
     return [projector.lonlat_to_local(lon, lat) for lon, lat in coords]
 
 
+def _relation_effective_tags(rel, data: OsmData) -> dict[str, str]:
+    """Merge relation tags with outer-member tags for display/height fields.
+
+    Some stadium multipolygons (e.g. Beaver Stadium r1637058) keep `name` and
+    address tags on the outer way while the relation only has `building=*`.
+    """
+    tags = dict(rel.tags)
+    inherit_keys = (
+        "name",
+        "official_name",
+        "short_name",
+        "height",
+        "building:levels",
+        "building:min_level",
+        "min_height",
+        "leisure",
+        "sport",
+        "wikidata",
+        "wikipedia",
+    )
+    for member in rel.members:
+        if member.type != "way" or member.role in {"inner", "hole"}:
+            continue
+        way = data.ways.get(member.ref)
+        if way is None:
+            continue
+        for key in inherit_keys:
+            if key not in tags and key in way.tags:
+                tags[key] = way.tags[key]
+    return tags
+
+
 def _assemble_relation_polygon(rel, data: OsmData) -> Polygon | MultiPolygon | None:
     outers: list[list[tuple[float, float]]] = []
     inners: list[list[tuple[float, float]]] = []
@@ -218,7 +250,7 @@ def bake_region(region_id: str | None = None, *, offline: bool = False) -> Path:
 
     # Building multipolygon relations
     for rel in data.relations.values():
-        tags = rel.tags
+        tags = _relation_effective_tags(rel, data)
         if not (is_building_relation(tags) or ("building" in tags and tags.get("type") == "multipolygon")):
             continue
         geom = _assemble_relation_polygon(rel, data)

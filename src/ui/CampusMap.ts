@@ -44,6 +44,8 @@ const MAP_LANDMARK_LABEL_BY_ID: Readonly<Record<string, string>> = {
   w431712457: 'HUB–Robeson Center',
   // POI node at Erickson Food Science Building (building id w65372430).
   n593899120: 'Berkey Creamery',
+  // Multipolygon stadium shell (distinct from Bryce Jordan Center w432216054).
+  r1637058: 'Beaver Stadium',
 };
 
 /** Resolve the text drawn on the campus map for a landmark. */

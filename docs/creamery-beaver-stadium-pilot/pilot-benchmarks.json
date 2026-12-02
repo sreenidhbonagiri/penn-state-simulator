@@ -1,0 +1,129 @@
+{
+  "phase": "creamery-beaver-stadium-pilot",
+  "capturedAt": "2026-12-02T06:43:49.577581+00:00",
+  "note": "After stadium NE-bump bake. High, 1920x1080, DPR 2. Same cameras as Creamery baseline. Three warm runs/view.",
+  "finalBounds": {
+    "south": 40.7945,
+    "west": -77.8685,
+    "north": 40.8138,
+    "east": -77.854
+  },
+  "viewport": {
+    "w": 1920,
+    "h": 1080
+  },
+  "dpr": 2,
+  "rendererPixelRatio": 2,
+  "worldBuildMs": 445.5,
+  "assetBytes": {
+    "worldJson": 2770065,
+    "terrainBin": 1562652,
+    "terrainJson": 2462
+  },
+  "cameras": {
+    "default_spawn": {
+      "x": 12.75,
+      "z": 71.88,
+      "yaw": 0,
+      "pitch": 0.06
+    },
+    "wide_overview": {
+      "x": 20,
+      "y": 180,
+      "z": 220,
+      "lookX": 20,
+      "lookY": 5,
+      "lookZ": -50
+    }
+  },
+  "arrival": {
+    "lat": 40.8102,
+    "lon": -77.8561,
+    "x": 614.9,
+    "z": -1502.6,
+    "y": 1.897,
+    "note": "Curtin Road south of Beaver Stadium outer ring"
+  },
+  "stadium": {
+    "id": "r1637058",
+    "name": "Beaver Stadium",
+    "heightM": 10.0,
+    "heightSource": "building_type",
+    "holes": 1
+  },
+  "results": [
+    {
+      "name": "default_spawn",
+      "avgFps": 57.43,
+      "medianMs": 17.1,
+      "p95Ms": 19.6,
+      "calls": 514,
+      "triangles": 1546907,
+      "warmRuns": [
+        {
+          "avgFps": 58.99,
+          "avgMs": 16.95,
+          "calls": 514,
+          "medianMs": 16.8,
+          "p95Ms": 18.3,
+          "triangles": 1546907
+        },
+        {
+          "avgFps": 57.43,
+          "avgMs": 17.41,
+          "calls": 514,
+          "medianMs": 17.1,
+          "p95Ms": 19.6,
+          "triangles": 1546907
+        },
+        {
+          "avgFps": 56.72,
+          "avgMs": 17.63,
+          "calls": 514,
+          "medianMs": 17.3,
+          "p95Ms": 20.1,
+          "triangles": 1546907
+        }
+      ]
+    },
+    {
+      "name": "wide_overview",
+      "avgFps": 46.06,
+      "medianMs": 21.8,
+      "p95Ms": 23.4,
+      "calls": 601,
+      "triangles": 2259731,
+      "warmRuns": [
+        {
+          "avgFps": 46.45,
+          "avgMs": 21.53,
+          "calls": 601,
+          "medianMs": 21.6,
+          "p95Ms": 23.4,
+          "triangles": 2259731
+        },
+        {
+          "avgFps": 46.06,
+          "avgMs": 21.71,
+          "calls": 601,
+          "medianMs": 21.8,
+          "p95Ms": 23.3,
+          "triangles": 2259731
+        },
+        {
+          "avgFps": 45.03,
+          "avgMs": 22.21,
+          "calls": 601,
+          "medianMs": 22.0,
+          "p95Ms": 24.4,
+          "triangles": 2259731
+        }
+      ]
+    }
+  ],
+  "flags": [
+    "Stadium extruded at ~10m fallback height \u2014 bowl reads as squat shell, not seating bowl",
+    "CampusWindows instance count ~100k \u2014 excessive fa\u00e7ade batching cost vs Creamery",
+    "Interior field appears filled/solid in exterior view \u2014 review hole extrusion vs pitch area"
+  ]
+}
