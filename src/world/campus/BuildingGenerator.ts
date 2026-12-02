@@ -9,6 +9,7 @@ import {
   createArchitectureMaterials,
   type ArchitectureMaterials,
 } from './architecture/MaterialPalette';
+import type { ArchitecturalStyleId } from './architecture/BuildingStyle';
 import {
   getLandmarkKind,
   resolveBuildingStyle,
@@ -26,6 +27,12 @@ import {
   isOldMainReplacedBuilding,
 } from './landmarks/OldMain';
 import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
+import {
+  mergePiecesByChunkMaterial,
+  meshToMergePieces,
+  primaryChunkKeyForRing,
+  type ChunkMergePiece,
+} from './mergeChunkMeshes';
 
 export interface BuildingGenerationResult {
   group: THREE.Group;
@@ -83,6 +90,34 @@ export function generateBuildings(
       wallMats.set(color, mat);
     }
     return mat;
+  }
+
+  /** Shared detailed wall materials so same-style buildings can merge. */
+  const detailedWallMats = new Map<string, THREE.MeshStandardMaterial>();
+  function detailedWallMat(
+    styleId: ArchitecturalStyleId,
+    color: number,
+  ): THREE.MeshStandardMaterial {
+    const key = `${styleId}:${color.toString(16)}`;
+    let mat = detailedWallMats.get(key);
+    if (!mat) {
+      if (!archMats) throw new Error('detailedWallMat requires architecture materials');
+      mat = archMats.walls[styleId].clone();
+      mat.color.setHex(color);
+      detailedWallMats.set(key, mat);
+      disposers.push(() => mat!.dispose());
+    }
+    return mat;
+  }
+
+  const mergePieces: ChunkMergePiece[] = [];
+  function enqueueOrdinaryMesh(
+    mesh: THREE.Mesh,
+    footprintOuter: number[][],
+  ): void {
+    const ck = primaryChunkKeyForRing(footprintOuter);
+    mergePieces.push(...meshToMergePieces(mesh, ck));
+    mesh.geometry.dispose();
   }
 
   const replacedIds = new Set<string>();
@@ -207,9 +242,8 @@ export function generateBuildings(
       mesh.position.y = groundY - foundation;
       mesh.name = building.name ?? building.id;
       mesh.userData.buildingId = building.id;
-      group.add(mesh);
+      enqueueOrdinaryMesh(mesh, building.footprint.outer);
       renderedCount += 1;
-      triangleEstimate += trisOf(mesh);
     } else {
       const style = resolveBuildingStyle(building);
       const landmarkKind = getLandmarkKind(building);
@@ -232,9 +266,7 @@ export function generateBuildings(
           | undefined;
         if (disposeStyled) disposers.push(disposeStyled);
       } else {
-        const wall = archMats.walls[style.id].clone();
-        wall.color.setHex(style.wallColor);
-        disposers.push(() => wall.dispose());
+        const wall = detailedWallMat(style.id, style.wallColor);
         const roofMat =
           style.roofStyle === 'gabled'
             ? archMats.roofs.shingle
@@ -260,9 +292,8 @@ export function generateBuildings(
         mesh.name = building.name ?? building.id;
         mesh.userData.buildingId = building.id;
         mesh.userData.styleId = style.id;
-        group.add(mesh);
+        enqueueOrdinaryMesh(mesh, building.footprint.outer);
         renderedCount += 1;
-        triangleEstimate += trisOf(mesh);
 
         const wallTopY = groundY + building.height;
         const cornice = createCorniceMesh(
@@ -271,12 +302,13 @@ export function generateBuildings(
           style.corniceHeight,
           archMats.trim,
         );
-        if (cornice) group.add(cornice);
+        if (cornice) {
+          enqueueOrdinaryMesh(cornice, building.footprint.outer);
+        }
 
         const roof = createRoofMesh(building.footprint, style, wallTopY, roofMat);
         if (roof.mesh) {
-          group.add(roof.mesh);
-          triangleEstimate += trisOf(roof.mesh);
+          enqueueOrdinaryMesh(roof.mesh, building.footprint.outer);
         }
 
         // Skip facade windows on OSM building:parts — shared/internal walls
@@ -297,6 +329,17 @@ export function generateBuildings(
       continue;
     }
     addCollision(building, collisionFootprints, collisionIds);
+  }
+
+  // Merge ordinary static façades/roofs/cornices that share a material inside
+  // each 256 m render chunk (landmarks stay as separate groups above).
+  if (mergePieces.length > 0) {
+    const merged = mergePiecesByChunkMaterial(mergePieces, 'MergedBuildings');
+    for (const mesh of merged.meshes) {
+      group.add(mesh);
+    }
+    triangleEstimate += merged.triangleEstimate;
+    disposers.push(merged.dispose);
   }
 
   if (detailed && archMats) {
@@ -364,12 +407,6 @@ export function buildingToCollision(building: WorldBuilding): PolygonFootprint {
     holes: building.footprint.holes.map((hole) => ringToVec2(hole)),
     minHeight: building.minHeight,
   };
-}
-
-function trisOf(mesh: THREE.Mesh): number {
-  const index = mesh.geometry.index;
-  if (index) return Math.floor(index.count / 3);
-  return Math.floor((mesh.geometry.getAttribute('position')?.count ?? 0) / 3);
 }
 
 function hashWallColor(
