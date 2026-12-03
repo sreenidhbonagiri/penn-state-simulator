@@ -91,7 +91,7 @@ function meshToMergePiecesFromGeometry(
   const groups = source.groups;
   const index = source.index;
 
-  if (materials.length <= 1 || groups.length === 0 || !index) {
+  if (materials.length <= 1 || groups.length === 0) {
     source.clearGroups();
     return [
       {
@@ -104,19 +104,40 @@ function meshToMergePiecesFromGeometry(
     ];
   }
 
+  // Three.js ExtrudeGeometry is often non-indexed but still carries groups
+  // (lids vs sides). Dropping that split painted every façade with mat[0]
+  // (roof after remap) and ignored STYLE_CATALOG wall colors.
+  //
+  // createExtrudedMesh remaps callers' [wall, roof] to [roof, wall], so after
+  // remap: materialIndex 0 = lids (roof/cap), 1 = sides (walls). Cap/side
+  // pieces still share material.uuid within a chunk and merge together.
   const pieces: ChunkMergePiece[] = [];
   for (const group of groups) {
     const materialIndex = group.materialIndex ?? 0;
     const mat = materials[materialIndex] ?? materials[0]!;
-    const newIndex = new Uint32Array(group.count);
-    for (let i = 0; i < group.count; i++) {
-      newIndex[i] = index.getX(group.start + i);
-    }
     const part = new THREE.BufferGeometry();
-    for (const name of Object.keys(source.attributes)) {
-      part.setAttribute(name, source.getAttribute(name)!.clone());
+
+    if (index) {
+      const newIndex = new Uint32Array(group.count);
+      for (let i = 0; i < group.count; i++) {
+        newIndex[i] = index.getX(group.start + i);
+      }
+      for (const name of Object.keys(source.attributes)) {
+        part.setAttribute(name, source.getAttribute(name)!.clone());
+      }
+      part.setIndex(new THREE.BufferAttribute(newIndex, 1));
+    } else {
+      for (const name of Object.keys(source.attributes)) {
+        const attr = source.getAttribute(name)!;
+        const itemSize = attr.itemSize;
+        const from = group.start * itemSize;
+        const to = (group.start + group.count) * itemSize;
+        const src = attr.array as Float32Array;
+        const slice = src.slice(from, to);
+        part.setAttribute(name, new THREE.BufferAttribute(slice, itemSize));
+      }
     }
-    part.setIndex(new THREE.BufferAttribute(newIndex, 1));
+
     pieces.push({
       geometry: part,
       material: mat,

@@ -26,7 +26,8 @@ export function createArchitectureMaterials(): ArchitectureMaterials {
       metalness: 0.025,
     }),
     historic_brick: new THREE.MeshStandardMaterial({
-      color: 0x9e6a4e,
+      // Match STYLE_CATALOG historic_brick wallColor (warm buff academic brick).
+      color: 0xb8956e,
       roughness: 0.9,
       metalness: 0.02,
     }),

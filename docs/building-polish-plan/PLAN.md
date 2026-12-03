@@ -57,10 +57,15 @@ South approach `(68.7, −763.6)` faces the SE Curtin diagonal of Erickson (`w65
 Modeled glass storefront, canopy + blue edge, checkered sign band, stone base, brick piers on that edge.
 Collision/map label/baked data unchanged; entrance details batched (8 draws).
 
-## Phase B — Beaver Stadium (in review on `beaver-stadium-polish`)
+## Phase B — Beaver Stadium (done on `beaver-stadium-polish` @ `8363d38`)
 
-Uncommitted work under `docs/building-polish-plan/stadium/` + `src/world/campus/landmarks/BeaverStadium.ts`.
 Curtin arrival `(615, −1500)`: raised open concrete bowl (~32 m), Curtin steel bays / deck bands / X-braces,
 stone base, scoreboard; dropped office window rows on the stadium shell. Footprint `r1637058`, field hole,
-south-rim collision, map label, and terrain unchanged; pitch still visible from above. Stopped before ordinary buildings.
-Downloaded Commons refs stay local/untracked (see `.gitignore`).
+south-rim collision, map label, and terrain unchanged.
+
+## Phase B — Ordinary buildings (on `ordinary-building-polish`)
+
+Route examples McAllister + Osmond (`historic_brick`); off-route Sparks same style.
+Shared `STYLE_CATALOG` buff masonry + taller/wider-spaced windows + stronger cornice; fixed non-indexed
+extrude merge so wall materials actually paint façades. Cap-shadow A/B: no repeatable FT win → keep casting.
+Docs under `docs/building-polish-plan/ordinary/`. Landmarks / footprints / collision / baked data unchanged.

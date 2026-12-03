@@ -33,20 +33,23 @@ export const STYLE_CATALOG: Record<ArchitecturalStyleId, BuildingStyle> = {
   historic_brick: {
     id: 'historic_brick',
     label: 'Historic brick academic',
-    wallColor: 0xa47255,
-    trimColor: 0xd9cbb6,
+    // Warm buff / tan brick reads at walk distance (McAllister, Osmond, Sparks).
+    wallColor: 0xb8956e,
+    trimColor: 0xe2d6c4,
     roofColor: 0x5a4036,
     roofStyle: 'gabled',
     roofRise: 2.8,
-    corniceHeight: 0.3,
+    corniceHeight: 0.48,
     window: {
       floors: 4,
-      windowWidth: 1.0,
-      windowHeight: 1.5,
-      gapX: 1.25,
-      gapY: 1.05,
-      edgeMargin: 1.1,
-      sillHeight: 1.0,
+      // Taller panes + wider piers match ground-level Commons photos.
+      windowWidth: 0.95,
+      windowHeight: 1.75,
+      gapX: 1.55,
+      gapY: 0.95,
+      edgeMargin: 1.15,
+      // Raised sill leaves a blank masonry base band (water-table read).
+      sillHeight: 1.35,
       glassColor: 0x1a2430,
       frameColor: 0xe4ddd0,
       emissive: 0x2a1a0a,

@@ -1,0 +1,69 @@
+{
+  "settings": {
+    "graphicsQuality": "high",
+    "gpuSync": "readPixels",
+    "warmFrames": 12,
+    "sampleFrames": 40,
+    "runsPerView": 3,
+    "cameras": {
+      "mcallister": "south of McAllister (49,-70) look (49,-117), eye gy+8",
+      "wide": "corridor (35,-50) look (70,-140), eye gy+4",
+      "shadowPath": "(15, gy+5, -95) look (45, gy+2, -125) — building shadow across lawn/path"
+    }
+  },
+  "baseline": "8363d38",
+  "decision": "Keep wall/roof material split. Restore extrude-cap castShadow (no repeatable FT win; elevated views need roof shadows on façades/paths).",
+  "capShadowAB": {
+    "off": {
+      "castRoofMerged": 4,
+      "castWallMerged": 137,
+      "mcallister": [
+        {"medMs": 5.9, "p90": 7.6, "calls": 476, "tris": 1747467},
+        {"medMs": 5.1, "p90": 6.1, "calls": 476, "tris": 1747467},
+        {"medMs": 5.2, "p90": 6.3, "calls": 476, "tris": 1747467}
+      ],
+      "wide": [
+        {"medMs": 5.4, "p90": 6.3, "calls": 482, "tris": 1809049},
+        {"medMs": 5.4, "p90": 6.4, "calls": 482, "tris": 1809049},
+        {"medMs": 5.3, "p90": 6.3, "calls": 482, "tris": 1809049}
+      ],
+      "medianOfMedians_ms": {"mcallister": 5.2, "wide": 5.4}
+    },
+    "on": {
+      "castRoofMerged": 99,
+      "castWallMerged": 137,
+      "mcallister": [
+        {"medMs": 5.8, "p90": 7.6, "calls": 490, "tris": 1751411},
+        {"medMs": 5.1, "p90": 6.1, "calls": 490, "tris": 1751411},
+        {"medMs": 5.4, "p90": 7.7, "calls": 490, "tris": 1751411}
+      ],
+      "wide": [
+        {"medMs": 5.1, "p90": 5.9, "calls": 496, "tris": 1812993},
+        {"medMs": 5.0, "p90": 5.9, "calls": 496, "tris": 1812993},
+        {"medMs": 5.6, "p90": 6.4, "calls": 496, "tris": 1812993}
+      ],
+      "medianOfMedians_ms": {"mcallister": 5.4, "wide": 5.1}
+    },
+    "groundPathPixelDiff": {
+      "files": ["ab-cap-shadow-off.png", "ab-cap-shadow-on.png"],
+      "diffPixels": 0,
+      "note": "Matched shadow-path camera: wall silhouette already covers the ground shadow; cap off/on identical."
+    },
+    "visibleRoofShadowEvidence": "ab-cap-shadow-on-elevated.png — roof/cap shadows across façades and path with casting enabled",
+    "verdict": "No repeatable frame-time improvement from disabling caps (Δms within run noise; wide even faster with caps on). Restore casting."
+  },
+  "final": {
+    "mcallister": {"medMs": 5.4, "calls": 490},
+    "wide": {"medMs": 5.1, "calls": 496},
+    "vs_8363d38": {
+      "mcallister_calls": {"before": 374, "after": 490, "delta": 116},
+      "wide_calls": {"before": 375, "after": 496, "delta": 121},
+      "note": "Remaining draws are required wall-vs-roof MeshStandardMaterial split per chunk×style."
+    }
+  },
+  "colorProbe": {
+    "historic_brick_wall": "0xb8956e",
+    "flat_roof": "0x5a5652",
+    "cornice": "0xf0e4d0"
+  }
+}
