@@ -142,10 +142,12 @@ describe('graphics quality settings', () => {
 });
 
 describe('default camera framing', () => {
-  it('uses a flatter third-person default so facades are not ground-dominated', () => {
-    expect(DEFAULT_CAMERA_CONFIG.lookAtHeight).toBeGreaterThan(5);
-    expect(DEFAULT_CAMERA_CONFIG.distance).toBeGreaterThanOrEqual(10);
-    expect(DEFAULT_CAMERA_CONFIG.height).toBeLessThan(1.2);
+  it('uses a closer over-shoulder default so the avatar and path read clearly', () => {
+    expect(DEFAULT_CAMERA_CONFIG.lookAtHeight).toBeGreaterThan(1.2);
+    expect(DEFAULT_CAMERA_CONFIG.lookAtHeight).toBeLessThan(2.2);
+    expect(DEFAULT_CAMERA_CONFIG.distance).toBeGreaterThanOrEqual(5);
+    expect(DEFAULT_CAMERA_CONFIG.distance).toBeLessThanOrEqual(8);
+    expect(DEFAULT_CAMERA_CONFIG.height).toBeLessThan(1.4);
   });
 });
 

@@ -22,31 +22,35 @@ export interface ThirdPersonCameraConfig {
 }
 
 export const DEFAULT_CAMERA_CONFIG: Readonly<ThirdPersonCameraConfig> = {
-  // Aim well above the character so tall campus facades stay in frame.
-  distance: 11,
+  // Closer over-shoulder framing: avatar fills the lower frame, path stays readable.
+  // Aim/FOV chosen so Old Main clock faces clear at spawn without a title-style pullback.
+  distance: 5.4,
   minDistance: 2.2,
-  maxDistance: 18,
+  maxDistance: 14,
   height: 1.05,
-  lookAtHeight: 5.5,
+  lookAtHeight: 1.95,
   mouseSensitivity: 0.0022,
-  minPitch: -0.55,
-  maxPitch: 0.72,
-  followResponsiveness: 12,
+  minPitch: -0.45,
+  maxPitch: 0.78,
+  followResponsiveness: 14,
   obstructionPadding: 0.4,
-  terrainClearance: 0.85,
+  terrainClearance: 0.5,
   firstPersonEyeHeight: 1.58,
 };
 
+/** Default vertical FOV for the gameplay follow camera (title camera is separate). */
+export const DEFAULT_CAMERA_FOV = 63;
+
 /**
- * Third-person follow camera with wheel zoom, elevated default view, and optional FP.
+ * Third-person follow camera with wheel zoom, close over-shoulder default, and optional FP.
  */
 export class ThirdPersonCamera {
   readonly camera: THREE.PerspectiveCamera;
   readonly config: ThirdPersonCameraConfig;
 
   private yaw = 0;
-  /** Negative pitch lowers the camera relative to look-at (more sky / towers). */
-  private pitch = -0.2;
+  /** Slight negative pitch lifts the aim so landmark towers clear while staying close. */
+  private pitch = -0.05;
   private currentDistance: number;
   private hasSnap = false;
   private mode: CameraMode = 'third';
@@ -61,7 +65,7 @@ export class ThirdPersonCamera {
   ) {
     this.config = { ...DEFAULT_CAMERA_CONFIG, ...config };
     this.currentDistance = this.config.distance;
-    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.1, 1200);
+    this.camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA_FOV, aspect, 0.1, 1200);
   }
 
   getYaw(): number {
@@ -187,8 +191,8 @@ export class ThirdPersonCamera {
     this.desiredPosition
       .copy(this.lookAtPoint)
       .addScaledVector(this.sphericalOffset, targetDistance);
-    // Keep camera clearly above near-ground crouch during normal exploration.
-    const minCamY = playerPos.y + this.config.terrainClearance + 0.55;
+    // Keep the follow camera above the avatar without floating into a high overlook.
+    const minCamY = playerPos.y + this.config.terrainClearance + 1.05;
     this.desiredPosition.y = Math.max(minCamY, this.desiredPosition.y);
     if (this.groundSampler) {
       const terrainY = this.groundSampler(

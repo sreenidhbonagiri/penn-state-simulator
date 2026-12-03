@@ -12,7 +12,12 @@ import {
 } from '../src/game/ThirdPersonCamera';
 import { findSafeSpawn } from '../src/world/CampusWorld';
 import { validateWorldData } from '../src/data/loadWorldData';
-import { DEFAULT_SETTINGS, type GameSettings } from '../src/ui/Settings';
+import {
+  DEFAULT_SETTINGS,
+  LEGACY_DEFAULT_CAMERA_DISTANCE,
+  loadSettings,
+  type GameSettings,
+} from '../src/ui/Settings';
 import { mapLandmarkLabel, projectWorldToMapCanvas } from '../src/ui/CampusMap';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -171,6 +176,89 @@ describe('settings persistence helpers', () => {
     expect(parsed.cameraDistance).toBe(9);
     expect(parsed.graphicsQuality).toBe('medium');
     expect(parsed.showFps).toBe(true);
+  });
+});
+
+describe('settings v1 → v2 migration', () => {
+  it('prefers v2, falls back to v1, migrates legacy zoom 11, keeps custom prefs', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+
+    // Fresh install → defaults.
+    expect(loadSettings(storage)).toEqual({ ...DEFAULT_SETTINGS });
+
+    // v1 with old default zoom 11 → new default distance; other prefs retained; written to v2.
+    store.set(
+      'penn-state-simulator-settings-v1',
+      JSON.stringify({
+        mouseSensitivity: 0.0035,
+        cameraDistance: LEGACY_DEFAULT_CAMERA_DISTANCE,
+        graphicsQuality: 'medium',
+        showFps: true,
+      }),
+    );
+    const migrated = loadSettings(storage);
+    expect(migrated.cameraDistance).toBe(DEFAULT_SETTINGS.cameraDistance);
+    expect(migrated.mouseSensitivity).toBeCloseTo(0.0035, 5);
+    expect(migrated.graphicsQuality).toBe('medium');
+    expect(migrated.showFps).toBe(true);
+    expect(store.has('penn-state-simulator-settings-v2')).toBe(true);
+
+    // Custom zoom in range is preserved (not forced to the new default).
+    store.clear();
+    store.set(
+      'penn-state-simulator-settings-v1',
+      JSON.stringify({
+        mouseSensitivity: 0.0022,
+        cameraDistance: 8.5,
+        graphicsQuality: 'low',
+        showFps: false,
+      }),
+    );
+    expect(loadSettings(storage).cameraDistance).toBe(8.5);
+
+    // Existing v2 wins over stale v1.
+    store.set(
+      'penn-state-simulator-settings-v1',
+      JSON.stringify({
+        cameraDistance: LEGACY_DEFAULT_CAMERA_DISTANCE,
+        graphicsQuality: 'low',
+        showFps: true,
+        mouseSensitivity: 0.001,
+      }),
+    );
+    store.set(
+      'penn-state-simulator-settings-v2',
+      JSON.stringify({
+        cameraDistance: 7,
+        graphicsQuality: 'high',
+        showFps: false,
+        mouseSensitivity: 0.004,
+      }),
+    );
+    const preferred = loadSettings(storage);
+    expect(preferred.cameraDistance).toBe(7);
+    expect(preferred.graphicsQuality).toBe('high');
+    expect(preferred.showFps).toBe(false);
+    expect(preferred.mouseSensitivity).toBeCloseTo(0.004, 5);
+
+    // A v2 save with zoom 11 is intentional and must not be remapped.
+    store.clear();
+    store.set(
+      'penn-state-simulator-settings-v2',
+      JSON.stringify({
+        mouseSensitivity: 0.0022,
+        cameraDistance: LEGACY_DEFAULT_CAMERA_DISTANCE,
+        graphicsQuality: 'high',
+        showFps: false,
+      }),
+    );
+    expect(loadSettings(storage).cameraDistance).toBe(LEGACY_DEFAULT_CAMERA_DISTANCE);
   });
 });
 

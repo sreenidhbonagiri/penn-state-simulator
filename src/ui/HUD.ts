@@ -125,7 +125,7 @@ export class HUD {
           <input data-setting="mouseSensitivity" type="range" min="0.0008" max="0.005" step="0.0001" />
         </label>
         <label class="setting-row">Camera distance
-          <input data-setting="cameraDistance" type="range" min="2.5" max="14" step="0.1" />
+          <input data-setting="cameraDistance" type="range" min="2.2" max="14" step="0.1" />
         </label>
         <label class="setting-row">Graphics quality
           <select data-setting="graphicsQuality">

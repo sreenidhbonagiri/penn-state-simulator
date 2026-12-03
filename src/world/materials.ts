@@ -19,17 +19,17 @@ export interface CampusMaterials {
 
 export function createCampusMaterials(): CampusMaterials {
   const ground = new THREE.MeshStandardMaterial({
-    color: 0x62884e,
+    color: 0x5f8648,
     roughness: 0.97,
     metalness: 0.0,
   });
   const grass = new THREE.MeshStandardMaterial({
-    color: 0x6f9a56,
+    color: 0x6a9650,
     roughness: 0.96,
     metalness: 0.0,
   });
   const garden = new THREE.MeshStandardMaterial({
-    color: 0x669e50,
+    color: 0x62984a,
     roughness: 0.94,
     metalness: 0.0,
   });
@@ -54,8 +54,9 @@ export function createCampusMaterials(): CampusMaterials {
     metalness: 0.0,
   });
   const path = new THREE.MeshStandardMaterial({
-    color: 0xc4bcb0,
-    roughness: 0.88,
+    // Cooler concrete so lawn approaches read ahead of the camera.
+    color: 0xd2cdc4,
+    roughness: 0.9,
     metalness: 0.0,
   });
   const buildingWall = new THREE.MeshStandardMaterial({

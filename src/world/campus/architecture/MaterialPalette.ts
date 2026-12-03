@@ -20,9 +20,10 @@ export interface ArchitectureMaterials {
 export function createArchitectureMaterials(): ArchitectureMaterials {
   const walls: ArchitectureMaterials['walls'] = {
     historic_stone: new THREE.MeshStandardMaterial({
-      color: 0xe6d9c2,
-      roughness: 0.86,
-      metalness: 0.02,
+      // Warm limestone so Old Main reads against lawn/sky without washing out.
+      color: 0xe8d4b4,
+      roughness: 0.82,
+      metalness: 0.025,
     }),
     historic_brick: new THREE.MeshStandardMaterial({
       color: 0x9e6a4e,
@@ -89,13 +90,13 @@ export function createArchitectureMaterials(): ArchitectureMaterials {
     metalness: 0.05,
   });
   const trim = new THREE.MeshStandardMaterial({
-    color: 0xe8dcc8,
-    roughness: 0.78,
-    metalness: 0.04,
+    color: 0xf0e4d0,
+    roughness: 0.74,
+    metalness: 0.035,
   });
   const column = new THREE.MeshStandardMaterial({
-    color: 0xf2e9da,
-    roughness: 0.72,
+    color: 0xf7efdf,
+    roughness: 0.68,
     metalness: 0.03,
   });
   const clockFace = new THREE.MeshStandardMaterial({

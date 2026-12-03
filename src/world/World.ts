@@ -50,15 +50,16 @@ export class World {
   constructor(options: WorldOptions = {}) {
     this.environment = options.environment ?? 'campus';
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xa8c8e4);
-    this.scene.fog = new THREE.Fog(0xb8d2e8, 180, 560);
+    this.scene.background = new THREE.Color(0x9ec2e0);
+    // Slightly nearer fog adds depth on the Old Main lawn without hiding campus.
+    this.scene.fog = new THREE.Fog(0xb0cce4, 140, 520);
 
-    // Soft daylight: brighter fill, milder sun so facades and grass stay readable.
-    this.hemi = new THREE.HemisphereLight(0xf5f8fc, 0x8a9a68, 1.15);
+    // Soft daylight with a warmer key so limestone and lawn separate cleanly.
+    this.hemi = new THREE.HemisphereLight(0xf4f7fc, 0x7f9460, 1.12);
     this.scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 1.15);
-    this.sun.position.set(80, 120, 40);
+    this.sun = new THREE.DirectionalLight(0xffe8c8, 1.22);
+    this.sun.position.set(70, 115, 55);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.camera.near = 1;
@@ -97,7 +98,8 @@ export class World {
       this.setChunkDebugVisibleImpl = campus.setChunkDebugVisible;
       this.scene.add(campus.group);
       this.sun.target.position.copy(this.spawn);
-      this.sun.position.set(this.spawn.x + 80, this.spawn.y + 120, this.spawn.z + 40);
+      // Slightly lower / more southerly key light for Old Main limestone modeling.
+      this.sun.position.set(this.spawn.x + 70, this.spawn.y + 105, this.spawn.z + 55);
     } else {
       const environment = createTestEnvironment();
       this.footprints = environment.footprints;

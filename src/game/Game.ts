@@ -390,8 +390,37 @@ export class Game {
         yaw: this.cameraRig.getYaw(),
         distance: this.cameraRig.getDistance(),
         mode: this.cameraRig.getMode(),
+        fov: this.cameraRig.camera.fov,
+        lookAtHeight: this.cameraRig.config.lookAtHeight,
         pos: this.cameraRig.camera.position.toArray(),
       }),
+      /** Live framing A/B helper for polish passes (does not persist). */
+      setFraming: (opts: {
+        lookAtHeight?: number;
+        pitch?: number;
+        fov?: number;
+        distance?: number;
+      }) => {
+        if (opts.lookAtHeight !== undefined) {
+          this.cameraRig.config.lookAtHeight = opts.lookAtHeight;
+        }
+        if (opts.pitch !== undefined) this.cameraRig.setPitch(opts.pitch);
+        if (opts.fov !== undefined) {
+          this.cameraRig.camera.fov = opts.fov;
+          this.cameraRig.camera.updateProjectionMatrix();
+        }
+        if (opts.distance !== undefined) {
+          this.cameraRig.setDistance(opts.distance);
+          this.settings.cameraDistance = this.cameraRig.getDistance();
+        }
+        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+        return {
+          pitch: this.cameraRig.getPitch(),
+          fov: this.cameraRig.camera.fov,
+          lookAtHeight: this.cameraRig.config.lookAtHeight,
+          distance: this.cameraRig.getDistance(),
+        };
+      },
     };
   }
 
@@ -486,6 +515,8 @@ export class Game {
     this.hud.setScreen('playing');
     this.player.reset();
     this.cameraRig.setYaw(this.player.getYaw());
+    // Restore the default over-shoulder pitch so Play is not stuck from free-look.
+    this.cameraRig.setPitch(-0.05);
     if (this.topDown) {
       this.input.setEnabled(false);
       this.syncTopDownCamera();
