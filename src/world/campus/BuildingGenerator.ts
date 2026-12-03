@@ -29,6 +29,7 @@ import {
 import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
 import { createHubLandmark } from './landmarks/Hub';
 import { createCreameryLandmark } from './landmarks/Creamery';
+import { createBeaverStadiumLandmark } from './landmarks/BeaverStadium';
 import {
   mergePiecesByChunkMaterial,
   meshToMergePieces,
@@ -298,6 +299,23 @@ export function generateBuildings(
           | (() => void)
           | undefined;
         if (disposeCreamery) disposers.push(disposeCreamery);
+      } else if (landmarkKind === 'beaver_stadium') {
+        const stadium = createBeaverStadiumLandmark(
+          building,
+          style,
+          groundY,
+          foundation,
+          archMats,
+          (x, z) => terrain.sample(x, z),
+        );
+        group.add(stadium.group);
+        windowSpecs.push(...stadium.windowSpecs);
+        triangleEstimate += stadium.triangleEstimate;
+        renderedCount += 1;
+        const disposeStadium = stadium.group.userData.disposeExtras as
+          | (() => void)
+          | undefined;
+        if (disposeStadium) disposers.push(disposeStadium);
       } else if (landmarkKind === 'willard' || landmarkKind === 'schwab') {
         const styled = createStyledLandmarkBuilding(
           building,

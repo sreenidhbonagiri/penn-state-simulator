@@ -178,6 +178,14 @@ export const BUILDING_STYLE_OVERRIDES: Record<string, StyleOverride> = {
     floors: 5,
     wallColor: 0xa86b52,
   },
+  // Beaver Stadium multipolygon shell (open field hole; Curtin Rd south bays)
+  r1637058: {
+    landmark: 'beaver_stadium',
+    styleId: 'utility',
+    roofStyle: 'flat',
+    floors: 1,
+    wallColor: 0xb0aea6,
+  },
 };
 
 function hashId(id: string): number {

@@ -51,10 +51,16 @@ Baseline spawn-view bench recorded while proposing (current build, no building e
 SW route faced a blank wall; modeled the Commons west-entrance glass bay/canopy on the SW edge.
 Stairs/doors are visual only; OSM footprint/collision/map label unchanged. Details batched (6 draws).
 
-## Phase B — Creamery (in review on `creamery-building-polish`)
+## Phase B — Creamery (done on `creamery-building-polish` @ `245da51`)
 
-Uncommitted work under `docs/building-polish-plan/creamery/` + `src/world/campus/landmarks/Creamery.ts`.
 South approach `(68.7, −763.6)` faces the SE Curtin diagonal of Erickson (`w65372430` / Berkey Creamery label).
 Modeled glass storefront, canopy + blue edge, checkered sign band, stone base, brick piers on that edge.
-Collision/map label/baked data unchanged; entrance details batched (8 draws). Stopped before Beaver Stadium.
+Collision/map label/baked data unchanged; entrance details batched (8 draws).
+
+## Phase B — Beaver Stadium (in review on `beaver-stadium-polish`)
+
+Uncommitted work under `docs/building-polish-plan/stadium/` + `src/world/campus/landmarks/BeaverStadium.ts`.
+Curtin arrival `(615, −1500)`: raised open concrete bowl (~32 m), Curtin steel bays / deck bands / X-braces,
+stone base, scoreboard; dropped office window rows on the stadium shell. Footprint `r1637058`, field hole,
+south-rim collision, map label, and terrain unchanged; pitch still visible from above. Stopped before ordinary buildings.
 Downloaded Commons refs stay local/untracked (see `.gitignore`).

@@ -47,5 +47,5 @@ export interface StyleOverride {
   roofColor?: number;
   floors?: number;
   /** When true, skip generic extrusion and use a landmark builder. */
-  landmark?: 'old_main' | 'schwab' | 'willard' | 'hub' | 'creamery';
+  landmark?: 'old_main' | 'schwab' | 'willard' | 'hub' | 'creamery' | 'beaver_stadium';
 }

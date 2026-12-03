@@ -1,0 +1,137 @@
+{
+  "protocol": {
+    "baseline": "245da51 tree (BeaverStadium.ts stashed; no landmark)",
+    "polished": "uncommitted beaver-stadium-polish",
+    "graphicsQuality": "high",
+    "gpuSync": "readPixels",
+    "warmFrames": 12,
+    "sampleFrames": 40,
+    "runsPerView": 3,
+    "cameras": {
+      "exterior": "(620,-1535) yaw0 eye+2.4 lookY+10 lookDist35",
+      "wide": "(615,-1500) yaw0 eye+3.0 lookY+14 lookDist55"
+    },
+    "order": ["baseA1", "polyB1", "baseA2", "polyB2", "shadowsOff both", "polyB3 bay castShadow off"]
+  },
+  "high_alternating": {
+    "baseA1": {
+      "hasStadiumLandmark": false,
+      "exterior": [
+        {"medMs": 2.6, "p90": 4.1, "calls": 164, "tris": 417560},
+        {"medMs": 2.7, "p90": 3.8, "calls": 164, "tris": 417560},
+        {"medMs": 3.1, "p90": 4.2, "calls": 164, "tris": 417560}
+      ],
+      "wide": [
+        {"medMs": 2.9, "p90": 4.2, "calls": 165, "tris": 450328},
+        {"medMs": 3.0, "p90": 4.0, "calls": 165, "tris": 450328},
+        {"medMs": 2.4, "p90": 4.3, "calls": 165, "tris": 450328}
+      ]
+    },
+    "polyB1": {
+      "hasStadiumLandmark": true,
+      "exterior": [
+        {"medMs": 2.4, "p90": 3.6, "calls": 172, "tris": 419012},
+        {"medMs": 2.7, "p90": 4.0, "calls": 172, "tris": 419012},
+        {"medMs": 3.0, "p90": 4.5, "calls": 172, "tris": 419012}
+      ],
+      "wide": [
+        {"medMs": 5.4, "p90": 11.4, "calls": 173, "tris": 451780},
+        {"medMs": 4.8, "p90": 7.2, "calls": 173, "tris": 451780},
+        {"medMs": 3.5, "p90": 4.9, "calls": 173, "tris": 451780}
+      ]
+    },
+    "baseA2": {
+      "hasStadiumLandmark": false,
+      "exterior": [
+        {"medMs": 2.4, "p90": 3.5, "calls": 164, "tris": 417560},
+        {"medMs": 2.6, "p90": 4.2, "calls": 164, "tris": 417560},
+        {"medMs": 3.0, "p90": 4.1, "calls": 164, "tris": 417560}
+      ],
+      "wide": [
+        {"medMs": 3.2, "p90": 4.4, "calls": 165, "tris": 450328},
+        {"medMs": 3.1, "p90": 3.9, "calls": 165, "tris": 450328},
+        {"medMs": 3.7, "p90": 4.8, "calls": 165, "tris": 450328}
+      ]
+    },
+    "polyB2": {
+      "hasStadiumLandmark": true,
+      "exterior": [
+        {"medMs": 2.5, "p90": 4.3, "calls": 172, "tris": 419012},
+        {"medMs": 2.5, "p90": 3.5, "calls": 172, "tris": 419012},
+        {"medMs": 2.7, "p90": 4.1, "calls": 172, "tris": 419012}
+      ],
+      "wide": [
+        {"medMs": 3.0, "p90": 4.5, "calls": 173, "tris": 451780},
+        {"medMs": 3.3, "p90": 4.5, "calls": 173, "tris": 451780},
+        {"medMs": 3.3, "p90": 4.5, "calls": 173, "tris": 451780}
+      ]
+    }
+  },
+  "high_summary": {
+    "exterior_medianOfMedians_ms": {"baseline": 2.65, "polished": 2.6, "delta": -0.05},
+    "exterior_calls": {"baseline": 164, "polished": 172, "delta": 8},
+    "exterior_tris": {"baseline": 417560, "polished": 419012, "delta": 1452},
+    "wide_medianOfMedians_ms": {"baseline": 3.05, "polished": 4.05, "delta": 1.0, "note": "B1 spiked (5.4/4.8); B2 matched baseline (~3.3)"},
+    "wide_calls": {"baseline": 165, "polished": 173, "delta": 8},
+    "wide_tris": {"baseline": 450328, "polished": 451780, "delta": 1452},
+    "repeats": "Exterior slowdown does not repeat. Wide +8 draws always; frame-time spike only in B1, not B2."
+  },
+  "shadows_off_high_pixel_ratio": {
+    "note": "setGraphicsQuality('high') then shadowMap.enabled=false and sun.castShadow=false; restored High afterward",
+    "baseline": {
+      "exterior": [
+        {"medMs": 1.3, "p90": 1.8, "calls": 20, "tris": 367788},
+        {"medMs": 1.4, "p90": 2.0, "calls": 20, "tris": 367788},
+        {"medMs": 1.4, "p90": 2.0, "calls": 20, "tris": 367788}
+      ],
+      "wide": [
+        {"medMs": 1.9, "p90": 4.0, "calls": 21, "tris": 400556},
+        {"medMs": 2.0, "p90": 4.5, "calls": 21, "tris": 400556},
+        {"medMs": 1.5, "p90": 3.4, "calls": 21, "tris": 400556}
+      ]
+    },
+    "polished": {
+      "stadiumMeshes": 8,
+      "stadiumCasters": 6,
+      "exterior": [
+        {"medMs": 1.6, "p90": 2.1, "calls": 28, "tris": 369240},
+        {"medMs": 1.3, "p90": 2.0, "calls": 28, "tris": 369240},
+        {"medMs": 1.5, "p90": 5.1, "calls": 28, "tris": 369240}
+      ],
+      "wide": [
+        {"medMs": 1.6, "p90": 3.9, "calls": 29, "tris": 402008},
+        {"medMs": 2.0, "p90": 4.4, "calls": 29, "tris": 402008},
+        {"medMs": 1.6, "p90": 3.6, "calls": 29, "tris": 402008}
+      ]
+    },
+    "summary": {
+      "exterior_medianOfMedians_ms": {"baseline": 1.4, "polished": 1.5, "delta": 0.1},
+      "wide_medianOfMedians_ms": {"baseline": 1.9, "polished": 1.6, "delta": -0.3},
+      "calls_delta": 8,
+      "conclusion": "With shadows off, polished is even with baseline. Intermittent High/wide cost tracks shadow filling from the taller shell + bay casters."
+    }
+  },
+  "small_change": {
+    "change": "Disabled castShadow on Curtin bay filigree (columns/bands/base/lip/scoreboard); shell still casts. Visual bays and open field unchanged.",
+    "polyB3_bayCastShadowOff": {
+      "stadiumMeshes": 7,
+      "stadiumCasters": 1,
+      "exterior": [
+        {"medMs": 2.5, "p90": 3.8, "calls": 171, "tris": 419012},
+        {"medMs": 2.8, "p90": 3.5, "calls": 171, "tris": 419012},
+        {"medMs": 3.0, "p90": 3.9, "calls": 171, "tris": 419012}
+      ],
+      "wide": [
+        {"medMs": 3.3, "p90": 4.2, "calls": 172, "tris": 451780},
+        {"medMs": 3.3, "p90": 4.1, "calls": 172, "tris": 451780},
+        {"medMs": 3.3, "p90": 4.2, "calls": 172, "tris": 451780}
+      ]
+    },
+    "vs_baseline_A2": {
+      "exterior_ms": {"baseline_med": 2.6, "polished_med": 2.8, "delta": 0.2},
+      "wide_ms": {"baseline_med": 3.2, "polished_med": 3.3, "delta": 0.1},
+      "calls": {"baseline_ext": 164, "polished_ext": 171, "delta": 7}
+    }
+  },
+  "tradeoff_for_review": "Steady cost is +7–8 draws / ~1.5k tris for the landmark shell+bays. Exterior frame time matches baseline. Wide had one spiked pass (B1) under High shadows; shadows-off removed the gap; turning off bay castShadow left shell casting and kept wide ~baseline (3.3 ms) without B1-style spikes."
+}
