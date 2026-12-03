@@ -516,7 +516,7 @@ export class Game {
     this.player.reset();
     this.cameraRig.setYaw(this.player.getYaw());
     // Restore the default over-shoulder pitch so Play is not stuck from free-look.
-    this.cameraRig.setPitch(-0.05);
+    this.cameraRig.setPitch(0.05);
     if (this.topDown) {
       this.input.setEnabled(false);
       this.syncTopDownCamera();

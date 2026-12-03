@@ -6,6 +6,14 @@ export interface MapPlayerPose {
   yaw: number;
 }
 
+/**
+ * Canvas rotation for the player arrow. Tip is authored toward canvas −Y (north).
+ * Player yaw uses Three.js −Z forward (east = −π/2), so negate for map east=right.
+ */
+export function mapPlayerArrowRotation(playerYaw: number): number {
+  return -playerYaw;
+}
+
 export interface MapProjectionInput {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   canvasWidth: number;
@@ -243,11 +251,11 @@ export class CampusMap {
       ctx.fillText(text, lx, ly);
     }
 
-    // Player
+    // Player — arrow tip is drawn toward canvas −Y (north / world −Z).
     const pp = this.worldToCanvas(this.player.x, this.player.z);
     ctx.save();
     ctx.translate(pp.x, pp.y);
-    ctx.rotate(this.player.yaw);
+    ctx.rotate(mapPlayerArrowRotation(this.player.yaw));
     ctx.fillStyle = '#4ea1ff';
     ctx.beginPath();
     ctx.moveTo(0, -10);

@@ -30,8 +30,9 @@ export const DEFAULT_CAMERA_CONFIG: Readonly<ThirdPersonCameraConfig> = {
   height: 1.05,
   lookAtHeight: 1.95,
   mouseSensitivity: 0.0022,
-  minPitch: -0.45,
-  maxPitch: 0.78,
+  // Positive pitch = look up (same as first-person). Range preserves prior look limits.
+  minPitch: -0.78,
+  maxPitch: 0.45,
   followResponsiveness: 14,
   obstructionPadding: 0.4,
   terrainClearance: 0.5,
@@ -49,8 +50,8 @@ export class ThirdPersonCamera {
   readonly config: ThirdPersonCameraConfig;
 
   private yaw = 0;
-  /** Slight negative pitch lifts the aim so landmark towers clear while staying close. */
-  private pitch = -0.05;
+  /** Slight positive pitch looks up so Old Main clocks clear while staying close. */
+  private pitch = 0.05;
   private currentDistance: number;
   private hasSnap = false;
   private mode: CameraMode = 'third';
@@ -133,6 +134,7 @@ export class ThirdPersonCamera {
 
   applyMouseDelta(deltaX: number, deltaY: number): void {
     this.yaw -= deltaX * this.config.mouseSensitivity;
+    // Positive deltaY (mouse/trackpad down) lowers pitch → look down in both modes.
     this.pitch -= deltaY * this.config.mouseSensitivity;
     this.pitch = THREE.MathUtils.clamp(
       this.pitch,
@@ -170,10 +172,11 @@ export class ThirdPersonCamera {
     const sinPitch = Math.sin(this.pitch);
 
     // At yaw 0 / pitch 0 the camera sits on +Z looking toward the player (-Z).
-    // Positive pitch raises the camera for an elevated exploration view.
+    // Positive pitch = look up (camera drops); negative = look down (camera rises),
+    // matching first-person and mouse-down → look-down.
     this.sphericalOffset.set(
       sinYaw * cosPitch,
-      sinPitch + this.config.height * 0.08,
+      -sinPitch + this.config.height * 0.08,
       cosYaw * cosPitch,
     );
     const offsetLen = this.sphericalOffset.length() || 1;

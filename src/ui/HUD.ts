@@ -29,6 +29,14 @@ export interface AttributionInfo {
 }
 
 /**
+ * CSS degrees for the compass N marker. Player yaw uses Three.js −Z forward
+ * (east = −π/2); positive CSS rotate is clockwise, so +yaw keeps N geographic.
+ */
+export function compassRotationDegrees(playerYaw: number): number {
+  return (playerYaw * 180) / Math.PI;
+}
+
+/**
  * Minimal DOM overlay: title, controls, settings, pause, map hook, FPS, attribution.
  */
 export class HUD {
@@ -259,8 +267,7 @@ export class HUD {
   }
 
   setCompassYaw(yaw: number): void {
-    // yaw 0 = facing north (−Z). Rotate compass rose opposite so N stays geographic.
-    this.compassLabel.style.transform = `rotate(${(-yaw * 180) / Math.PI}deg)`;
+    this.compassLabel.style.transform = `rotate(${compassRotationDegrees(yaw).toFixed(3)}deg)`;
   }
 
   updateFps(deltaSeconds: number): void {

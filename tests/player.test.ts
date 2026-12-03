@@ -4,6 +4,7 @@ import {
   simulateVerticalMotion,
 } from '../src/game/Player';
 import { Player } from '../src/game/Player';
+import { cameraRelativeDirection } from '../src/game/movement';
 import * as THREE from 'three';
 
 describe('jumping and landing', () => {
@@ -30,25 +31,59 @@ describe('jumping and landing', () => {
   });
 });
 
+const idleInput = {
+  axes: { forward: 0, right: 0 },
+  sprint: false,
+  jumpPressed: false,
+  escapePressed: false,
+  mouseDeltaX: 0,
+  mouseDeltaY: 0,
+  wheelDelta: 0,
+  pointerLocked: true,
+} as const;
+
+function moveInput(forward: number, right: number) {
+  return { ...idleInput, axes: { forward, right } };
+}
+
+/** Settle facing with long steps so dampAngle converges. */
+function faceToward(
+  player: Player,
+  forward: number,
+  right: number,
+  cameraYaw: number,
+): void {
+  player.update(1, moveInput(forward, right), cameraYaw, []);
+  player.update(1, moveInput(forward, right), cameraYaw, []);
+}
+
+/**
+ * World-space direction the character model actually faces.
+ * Authored mesh forward is +Z; CharacterModel root yaw π aims that at player −Z.
+ */
+function modelForwardWorld(player: Player): { x: number; z: number } {
+  player.object.updateMatrixWorld(true);
+  const origin = new THREE.Vector3(0, 0, 0).applyMatrix4(player.rig.root.matrixWorld);
+  const tip = new THREE.Vector3(0, 0, 1).applyMatrix4(player.rig.root.matrixWorld);
+  const dir = tip.sub(origin);
+  const len = Math.hypot(dir.x, dir.z) || 1;
+  return { x: dir.x / len, z: dir.z / len };
+}
+
+function expectFacesTravel(
+  player: Player,
+  travel: { x: number; z: number },
+): void {
+  const forward = modelForwardWorld(player);
+  expect(forward.x).toBeCloseTo(travel.x, 3);
+  expect(forward.z).toBeCloseTo(travel.z, 3);
+}
+
 describe('player reset', () => {
   it('restores spawn position and grounded state', () => {
     const spawn = new THREE.Vector3(3, 0, -4);
     const player = new Player(spawn);
-    player.update(
-      0.5,
-      {
-        axes: { forward: 1, right: 0 },
-        sprint: true,
-        jumpPressed: true,
-        escapePressed: false,
-        mouseDeltaX: 0,
-        mouseDeltaY: 0,
-        wheelDelta: 0,
-        pointerLocked: true,
-      },
-      0,
-      [],
-    );
+    player.update(0.5, { ...moveInput(1, 0), sprint: true, jumpPressed: true }, 0, []);
     player.reset();
     const state = player.getState();
     expect(state.position.x).toBeCloseTo(spawn.x, 6);
@@ -57,5 +92,41 @@ describe('player reset', () => {
     expect(state.velocityY).toBe(0);
     expect(state.grounded).toBe(true);
     expect(state.yaw).toBe(0);
+    player.disposeVisual();
+  });
+});
+
+describe('character facing follows travel (−Z model convention)', () => {
+  it('faces each cardinal travel direction at camera yaw 0', () => {
+    const cases: Array<{
+      label: string;
+      forward: number;
+      right: number;
+      travel: { x: number; z: number };
+    }> = [
+      { label: 'W / north', forward: 1, right: 0, travel: { x: 0, z: -1 } },
+      { label: 'S / south', forward: -1, right: 0, travel: { x: 0, z: 1 } },
+      { label: 'D / east', forward: 0, right: 1, travel: { x: 1, z: 0 } },
+      { label: 'A / west', forward: 0, right: -1, travel: { x: -1, z: 0 } },
+    ];
+
+    for (const c of cases) {
+      const player = new Player(new THREE.Vector3(0, 0, 0));
+      faceToward(player, c.forward, c.right, 0);
+      expectFacesTravel(player, c.travel);
+      player.disposeVisual();
+    }
+  });
+
+  it('faces camera-forward travel after the camera yaws right', () => {
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    const cameraYaw = Math.PI / 2;
+    const travel = cameraRelativeDirection(1, 0, cameraYaw);
+    faceToward(player, 1, 0, cameraYaw);
+    expectFacesTravel(player, travel);
+    // Camera yaw π/2 looks toward −X.
+    expect(travel.x).toBeCloseTo(-1, 5);
+    expect(player.getPosition().x).toBeLessThan(0);
+    player.disposeVisual();
   });
 });

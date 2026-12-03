@@ -228,7 +228,9 @@ export class Player {
 
       const facing = normalizeDirection(desired.x, desired.z);
       if (facing.x !== 0 || facing.z !== 0) {
-        const targetYaw = Math.atan2(facing.x, facing.z);
+        // Authored mesh +Z is aimed at player −Z (CharacterModel root yaw π).
+        // Three.js Y rotation maps that forward to (-sin(yaw), -cos(yaw)).
+        const targetYaw = Math.atan2(-facing.x, -facing.z);
         this.yaw = dampAngle(this.yaw, targetYaw, this.config.rotationSpeed, dt);
       }
     }

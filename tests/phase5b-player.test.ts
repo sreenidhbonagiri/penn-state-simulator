@@ -18,7 +18,12 @@ import {
   loadSettings,
   type GameSettings,
 } from '../src/ui/Settings';
-import { mapLandmarkLabel, projectWorldToMapCanvas } from '../src/ui/CampusMap';
+import {
+  mapLandmarkLabel,
+  mapPlayerArrowRotation,
+  projectWorldToMapCanvas,
+} from '../src/ui/CampusMap';
+import { compassRotationDegrees } from '../src/ui/HUD';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -148,6 +153,56 @@ describe('camera limits and modes', () => {
   });
 });
 
+describe('vertical look consistency (mouse down = look down)', () => {
+  it('lowers pitch when the mouse moves down', () => {
+    const cam = new ThirdPersonCamera(16 / 9);
+    cam.setPitch(0);
+    cam.applyMouseDelta(0, 40);
+    expect(cam.getPitch()).toBeLessThan(0);
+    cam.setPitch(0);
+    cam.applyMouseDelta(0, -40);
+    expect(cam.getPitch()).toBeGreaterThan(0);
+  });
+
+  it('raises the third-person camera when looking down', () => {
+    const cam = new ThirdPersonCamera(16 / 9);
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    cam.setMode('third');
+    cam.setYaw(0);
+    cam.setPitch(0);
+    cam.snapToPlayer(player, []);
+    const levelY = cam.camera.position.y;
+
+    cam.setPitch(-0.35);
+    cam.snapToPlayer(player, []);
+    expect(cam.camera.position.y).toBeGreaterThan(levelY);
+
+    cam.setPitch(0.35);
+    cam.snapToPlayer(player, []);
+    expect(cam.camera.position.y).toBeLessThan(levelY);
+    player.disposeVisual();
+  });
+
+  it('looks downward in first-person when pitch is negative', () => {
+    const cam = new ThirdPersonCamera(16 / 9);
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    cam.setMode('first');
+    cam.setYaw(0);
+    cam.setPitch(-0.3);
+    cam.snapToPlayer(player, []);
+    const down = new THREE.Vector3();
+    cam.camera.getWorldDirection(down);
+    expect(down.y).toBeLessThan(0);
+
+    cam.setPitch(0.3);
+    cam.snapToPlayer(player, []);
+    const up = new THREE.Vector3();
+    cam.camera.getWorldDirection(up);
+    expect(up.y).toBeGreaterThan(0);
+    player.disposeVisual();
+  });
+});
+
 describe('safe lawn spawn', () => {
   it('places the player outdoors facing Old Main', () => {
     const world = validateWorldData(worldJson);
@@ -259,6 +314,21 @@ describe('settings v1 → v2 migration', () => {
       }),
     );
     expect(loadSettings(storage).cameraDistance).toBe(LEGACY_DEFAULT_CAMERA_DISTANCE);
+  });
+});
+
+describe('map arrow and compass vs player −Z yaw', () => {
+  it('points the map arrow east when the player faces +X', () => {
+    // Three.js −Z forward: facing east ⇒ yaw −π/2; canvas east is +rotate.
+    const facing = { x: 1, z: 0 };
+    const yaw = Math.atan2(-facing.x, -facing.z);
+    expect(yaw).toBeCloseTo(-Math.PI / 2, 5);
+    expect(mapPlayerArrowRotation(yaw)).toBeCloseTo(Math.PI / 2, 5);
+  });
+
+  it('places compass N to the left when facing east', () => {
+    const yaw = -Math.PI / 2;
+    expect(compassRotationDegrees(yaw)).toBeCloseTo(-90, 5);
   });
 });
 
