@@ -4,6 +4,12 @@ import type { ArchitectureMaterials } from '../architecture/MaterialPalette';
 import { createExtrudedMesh } from '../ringGeometry';
 import { collectWallWindows, ringSignedAreaXZ, type FacadeWindowSpec } from '../architecture/FacadeGenerator';
 import { STYLE_CATALOG } from '../architecture/StyleRegistry';
+import {
+  mergePiecesByChunkMaterial,
+  meshWorldToMergePieces,
+  primaryChunkKeyForRing,
+  type ChunkMergePiece,
+} from '../mergeChunkMeshes';
 
 export interface OldMainBuildResult {
   group: THREE.Group;
@@ -32,19 +38,39 @@ export function createOldMainLandmark(
   landmark: WorldLandmark | undefined,
   groundY: number,
   materials: ArchitectureMaterials,
+  sampleGround?: (x: number, z: number) => number,
 ): OldMainBuildResult {
   const group = new THREE.Group();
   group.name = 'LandmarkOldMain';
-  const replacedIds = [outline.id];
+  // Include the OSM `building=steps` plinth in front of Old Main so the
+  // batched extrusion does not cover our readable stair flight.
+  const replacedIds = [outline.id, 'w387468599'];
   let triangleEstimate = 0;
 
   const wallMat = materials.walls.historic_stone;
+  // Darker fieldstone for the wings so the light portico limestone reads clearly.
+  const wingMat = wallMat.clone();
+  wingMat.color.setHex(0xc4a882);
+  wingMat.roughness = 0.9;
   const roofMat = materials.roofs.slate;
   const columnMat = materials.column;
   const trimMat = materials.trim;
 
+  const b = boundsOf(outline.footprint);
+  const cx = landmark?.x ?? (b.minX + b.maxX) * 0.5;
+  const cz = landmark?.z ?? (b.minZ + b.maxZ) * 0.5;
+  const front = findSouthFrontEdge(outline.footprint, cx, cz);
+
+  // Pull the visual south face behind the colonnade so the extruded OSM
+  // plinth edge does not fill the portico as a flat slab (collision unchanged).
+  const porticoInset = 2.6;
+  const visualFootprint: RingPolygon = {
+    outer: insetFrontEdge(outline.footprint.outer, front, porticoInset),
+    holes: outline.footprint.holes,
+  };
+
   const mainHeight = 15.5;
-  const body = createExtrudedMesh(outline.footprint, mainHeight, [wallMat, roofMat], {
+  const body = createExtrudedMesh(visualFootprint, mainHeight, [wingMat, roofMat], {
     castShadow: true,
     receiveShadow: true,
   });
@@ -54,17 +80,12 @@ export function createOldMainLandmark(
     group.add(body);
     triangleEstimate += estimateTris(body);
   }
-
-  const b = boundsOf(outline.footprint);
-  const cx = landmark?.x ?? (b.minX + b.maxX) * 0.5;
-  const cz = landmark?.z ?? (b.minZ + b.maxZ) * 0.5;
-  const front = findSouthFrontEdge(outline.footprint, cx, cz);
   // Tower on the central mass, slightly toward the lawn along facade outward.
   const towerZ = cz + front.outZ * 2.2;
   const towerX = cx + front.outX * 0.5;
 
   const roofCap = createExtrudedMesh(
-    outline.footprint,
+    visualFootprint,
     0.7,
     [roofMat, roofMat],
     { castShadow: true, receiveShadow: true },
@@ -210,78 +231,192 @@ export function createOldMainLandmark(
   }
 
   // --- Portico aligned to south facade edge ---
+  // Stair base follows the lawn at the front edge (not footprint-min groundY),
+  // otherwise the flight sits buried and reads as a single slab.
+  const frontGroundY = sampleGround
+    ? sampleGround(front.midX + front.outX * 3.5, front.midZ + front.outZ * 3.5)
+    : groundY + 0.05;
+  const triBeforePortico = triangleEstimate;
   const porticoGroup = new THREE.Group();
   porticoGroup.name = 'OldMainPortico';
-  porticoGroup.position.set(front.midX, groundY + 0.05, front.midZ);
+  porticoGroup.position.set(front.midX, frontGroundY, front.midZ);
   porticoGroup.rotation.y = front.rotY;
 
+  // Readable stair flights + cheek walls. Sized to the OSM `building=steps`
+  // plinth (kept in collision) so the blocked approach matches visible stone —
+  // no invisible wall in front of the flight, and no fake open door route.
+  const stairRise = 0.22;
+  const stairRun = 0.92;
+  const stairCount = 8;
+  const stairBottomZ = 7.6; // ≈ outer face of OSM steps collision
+  const stairTopY = stairCount * stairRise;
   const stairs = new THREE.Group();
   stairs.name = 'OldMainStairs';
-  for (let step = 0; step < 5; step++) {
+  for (let step = 0; step < stairCount; step++) {
+    const width = 15.5 - step * 0.15;
+    // Slightly darker riser face via a second thin box so treads read as a flight.
+    const riser = new THREE.Mesh(
+      new THREE.BoxGeometry(width, stairRise, 0.14),
+      wingMat,
+    );
+    riser.position.set(
+      0,
+      stairRise * 0.5 + step * stairRise,
+      stairBottomZ - step * stairRun + stairRun * 0.5 - 0.07,
+    );
+    riser.castShadow = true;
+    stairs.add(riser);
     const tread = new THREE.Mesh(
-      new THREE.BoxGeometry(28 - step * 0.35, 0.26, 1.0),
+      new THREE.BoxGeometry(width, 0.09, stairRun),
       trimMat,
     );
-    // Local +Z is facade outward (toward lawn).
-    tread.position.set(0, 0.13 + step * 0.26, 3.6 - step * 0.75);
+    // Local +Z is facade outward (toward lawn); steps climb inward toward columns.
+    tread.position.set(
+      0,
+      stairRise * (step + 1) - 0.045,
+      stairBottomZ - step * stairRun,
+    );
     tread.castShadow = true;
     tread.receiveShadow = true;
     stairs.add(tread);
+    triangleEstimate += 24;
+  }
+  // Cheek walls flanking the flight (stop at the bottom tread — avoid a front slab).
+  const cheekH = stairTopY + 0.4;
+  const cheekDepth = stairCount * stairRun + 0.15;
+  const cheekZ = stairBottomZ - (stairCount - 1) * stairRun * 0.5;
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.55, cheekH, cheekDepth), trimMat);
+    cheek.position.set(side * 8.2, cheekH * 0.5, cheekZ);
+    cheek.castShadow = true;
+    cheek.receiveShadow = true;
+    stairs.add(cheek);
+    triangleEstimate += 12;
   }
   porticoGroup.add(stairs);
 
-  const podium = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.5, 5.2), trimMat);
-  podium.position.set(0, 1.4, 0.2);
-  podium.castShadow = true;
-  podium.receiveShadow = true;
-  porticoGroup.add(podium);
+  // Narrow landing under the columns only — keep the stair flight readable out front.
+  const landingZ = stairBottomZ - (stairCount - 0.5) * stairRun;
+  const landing = new THREE.Mesh(new THREE.BoxGeometry(24.5, 0.35, 2.0), trimMat);
+  landing.position.set(0, stairTopY + 0.175, Math.max(0.9, landingZ));
+  landing.castShadow = true;
+  landing.receiveShadow = true;
+  landing.name = 'OldMainLanding';
+  porticoGroup.add(landing);
+  triangleEstimate += 12;
 
+  const colBaseY = stairTopY + 0.35;
   const colGeo = new THREE.CylinderGeometry(0.5, 0.58, 9.4, 12);
   for (let i = 0; i < 8; i++) {
     const x = -12.25 + i * 3.5;
     const col = new THREE.Mesh(colGeo, columnMat);
-    col.position.set(x, 1.65 + 4.7, 0.55);
+    col.position.set(x, colBaseY + 4.7, 1.1);
     col.castShadow = true;
     col.name = 'OldMainColumn';
     porticoGroup.add(col);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.3, 10), trimMat);
-    base.position.set(x, 1.65, 0.55);
+    base.position.set(x, colBaseY, 1.1);
     porticoGroup.add(base);
     const capital = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.52, 0.3, 10), trimMat);
-    capital.position.set(x, 1.65 + 9.4, 0.55);
+    capital.position.set(x, colBaseY + 9.4, 1.1);
     porticoGroup.add(capital);
+    triangleEstimate += 12 * 3;
   }
 
-  const entablature = new THREE.Mesh(new THREE.BoxGeometry(29.2, 1.35, 5.0), trimMat);
-  entablature.position.set(0, 1.65 + 9.75, 0.25);
+  const entablature = new THREE.Mesh(new THREE.BoxGeometry(29.2, 1.35, 5.4), trimMat);
+  entablature.position.set(0, colBaseY + 9.75, 0.55);
   entablature.castShadow = true;
   entablature.name = 'OldMainEntablature';
   porticoGroup.add(entablature);
 
+  // Light frieze strip on the entablature front (reads against darker wing stone).
+  const frieze = new THREE.Mesh(new THREE.BoxGeometry(28.6, 0.7, 0.28), wallMat);
+  frieze.position.set(0, colBaseY + 9.75, 0.55 + 2.55);
+  frieze.name = 'OldMainFrieze';
+  porticoGroup.add(frieze);
+  triangleEstimate += 12;
+
   // Seat pediment flush on entablature top (no visible gap).
-  const entTopY = 1.65 + 9.75 + 0.675;
-  const pediment = new THREE.Mesh(createPedimentGeometry(29.4, 4.6, 5.0), trimMat);
-  pediment.position.set(0, entTopY, 0.25);
+  const entTopY = colBaseY + 9.75 + 0.675;
+  const pediment = new THREE.Mesh(createPedimentGeometry(29.4, 4.6, 5.4), trimMat);
+  pediment.position.set(0, entTopY, 0.55);
   pediment.castShadow = true;
   pediment.name = 'OldMainPediment';
   porticoGroup.add(pediment);
 
+  // Recessed limestone face behind the columns for portico depth.
+  const recessDepth = 1.8;
   const southFacade = new THREE.Mesh(
-    new THREE.BoxGeometry(27.5, mainHeight - 1.4, 0.5),
+    new THREE.BoxGeometry(27.5, mainHeight - 1.2, 0.55),
     wallMat,
   );
-  southFacade.position.set(0, (mainHeight - 1.4) * 0.5 - 0.05, -1.15);
+  southFacade.position.set(0, (mainHeight - 1.2) * 0.5 + 0.2, -recessDepth);
   southFacade.castShadow = true;
   southFacade.receiveShadow = true;
   southFacade.name = 'OldMainSouthFacade';
   porticoGroup.add(southFacade);
 
-  const door = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.6, 0.4), materials.frame);
-  door.position.set(0, 1.65 + 2.4, -0.85);
-  door.name = 'OldMainDoor';
-  porticoGroup.add(door);
+  // Three dark arched door openings on the recessed face (visual only — not walkable).
+  const doorMat = materials.glass;
+  const archPositions = [-5.2, 0, 5.2];
+  for (const ax of archPositions) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.4, 0.35), doorMat);
+    door.position.set(ax, colBaseY + 2.2, -recessDepth + 0.35);
+    door.name = 'OldMainDoor';
+    porticoGroup.add(door);
+    const arch = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.3, 1.3, 0.35, 12, 1, false, 0, Math.PI),
+      doorMat,
+    );
+    arch.rotation.z = Math.PI / 2;
+    arch.rotation.y = Math.PI / 2;
+    arch.position.set(ax, colBaseY + 4.4, -recessDepth + 0.35);
+    porticoGroup.add(arch);
+    triangleEstimate += 12 + 24;
+  }
 
+  // Side returns so the recess reads as a volume, not a flat painted wall.
+  for (const side of [-1, 1]) {
+    const ret = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, mainHeight - 1.2, recessDepth + 0.4),
+      wallMat,
+    );
+    ret.position.set(side * 13.5, (mainHeight - 1.2) * 0.5 + 0.2, -recessDepth * 0.5);
+    ret.castShadow = true;
+    porticoGroup.add(ret);
+    triangleEstimate += 12;
+  }
+
+  // Merge stairs / cheeks / portico by material + shadow flags (same path as
+  // ordinary building chunk merges) so the entrance reads the same with fewer draws.
   group.add(porticoGroup);
+  porticoGroup.updateMatrixWorld(true);
+  const porticoChunkKey = primaryChunkKeyForRing(outline.footprint.outer);
+  const porticoPieces: ChunkMergePiece[] = [];
+  porticoGroup.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    porticoPieces.push(...meshWorldToMergePieces(obj, porticoChunkKey));
+  });
+  const porticoMerged = mergePiecesByChunkMaterial(porticoPieces, 'OldMainPortico', {
+    groupByShadow: true,
+  });
+  group.remove(porticoGroup);
+  const seenPorticoGeo = new Set<THREE.BufferGeometry>();
+  porticoGroup.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (seenPorticoGeo.has(obj.geometry)) return;
+    seenPorticoGeo.add(obj.geometry);
+    obj.geometry.dispose();
+  });
+  for (const mesh of porticoMerged.meshes) {
+    group.add(mesh);
+  }
+  triangleEstimate = triBeforePortico + porticoMerged.triangleEstimate;
+  const disposeClockHands = group.userData.disposeClockHands as (() => void) | undefined;
+  group.userData.disposeExtras = () => {
+    disposeClockHands?.();
+    porticoMerged.dispose();
+  };
 
   const style = {
     ...STYLE_CATALOG.historic_stone,
@@ -419,6 +554,26 @@ function localToWorld(
   return { x, y: originY + localY, z };
 }
 
+/** Move ring vertices on the front-edge band inward so the body clears the portico void. */
+function insetFrontEdge(
+  outer: number[][],
+  front: FrontEdge,
+  inset: number,
+): number[][] {
+  const half = front.len * 0.55;
+  return outer.map((p) => {
+    const x = p[0]!;
+    const z = p[1]!;
+    const alongOut = (x - front.midX) * front.outX + (z - front.midZ) * front.outZ;
+    const alongDir = (x - front.midX) * front.dirX + (z - front.midZ) * front.dirZ;
+    if (alongOut > -0.8 && alongOut < 1.5 && Math.abs(alongDir) <= half) {
+      const pull = alongOut + inset;
+      return [x - front.outX * pull, z - front.outZ * pull];
+    }
+    return [x, z];
+  });
+}
+
 function boundsOf(polygon: RingPolygon) {
   let minX = Infinity;
   let maxX = -Infinity;
@@ -470,5 +625,7 @@ export function isOldMainReplacedBuilding(
   if (building.id === oldMainId) return true;
   if (building.parentId === oldMainId) return true;
   if (building.name === 'Old Main') return true;
+  // OSM entrance plinth extruded as building=steps in front of the south facade.
+  if (building.id === 'w387468599') return true;
   return false;
 }

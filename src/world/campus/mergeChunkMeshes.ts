@@ -61,6 +61,25 @@ export function meshToMergePieces(
   );
 }
 
+/**
+ * Bake a mesh's world transform into merge pieces (for nested landmark groups).
+ */
+export function meshWorldToMergePieces(
+  mesh: THREE.Mesh,
+  ownerChunkKey: string,
+): ChunkMergePiece[] {
+  mesh.updateWorldMatrix(true, false);
+  const source = mesh.geometry.clone();
+  source.applyMatrix4(mesh.matrixWorld);
+  return meshToMergePiecesFromGeometry(
+    source,
+    mesh.material,
+    mesh.castShadow,
+    mesh.receiveShadow,
+    ownerChunkKey,
+  );
+}
+
 function meshToMergePiecesFromGeometry(
   source: THREE.BufferGeometry,
   material: THREE.Material | THREE.Material[],
@@ -118,10 +137,16 @@ function meshToMergePiecesFromGeometry(
 export function mergePiecesByChunkMaterial(
   pieces: readonly ChunkMergePiece[],
   namePrefix = 'MergedBuildings',
+  options?: { groupByShadow?: boolean },
 ): ChunkMergeResult {
+  const groupByShadow = options?.groupByShadow ?? false;
   const buckets = new Map<string, ChunkMergePiece[]>();
   for (const piece of pieces) {
-    const key = `${piece.chunkKey}|${piece.material.uuid}`;
+    // Landmark callers can opt into exact shadow buckets; ordinary buildings keep
+    // the prior material-only grouping (shadow flags OR'd on the merged mesh).
+    const key = groupByShadow
+      ? `${piece.chunkKey}|${piece.material.uuid}|c${piece.castShadow ? 1 : 0}|r${piece.receiveShadow ? 1 : 0}`
+      : `${piece.chunkKey}|${piece.material.uuid}`;
     const list = buckets.get(key);
     if (list) list.push(piece);
     else buckets.set(key, [piece]);
@@ -170,8 +195,12 @@ export function mergePiecesByChunkMaterial(
     for (const geo of prepared) geo.dispose();
     if (!merged) continue;
     merged.computeBoundingSphere();
-    const castShadow = list.some((p) => p.castShadow);
-    const receiveShadow = list.some((p) => p.receiveShadow);
+    const castShadow = groupByShadow
+      ? first.castShadow
+      : list.some((p) => p.castShadow);
+    const receiveShadow = groupByShadow
+      ? first.receiveShadow
+      : list.some((p) => p.receiveShadow);
     const mesh = new THREE.Mesh(merged, first.material);
     mesh.name = `${namePrefix}_${first.chunkKey}`;
     mesh.castShadow = castShadow;

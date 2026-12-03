@@ -132,11 +132,16 @@ export function generateBuildings(
         oldMainLandmark,
         groundY,
         archMats,
+        (x, z) => terrain.sample(x, z),
       );
       group.add(landmark.group);
       windowSpecs.push(...landmark.windowSpecs);
       triangleEstimate += landmark.triangleEstimate;
       renderedCount += 1;
+      const disposeOldMain = landmark.group.userData.disposeExtras as
+        | (() => void)
+        | undefined;
+      if (disposeOldMain) disposers.push(disposeOldMain);
       for (const id of landmark.replacedIds) replacedIds.add(id);
       for (const b of data.buildings) {
         if (isOldMainReplacedBuilding(b, oldMainOutline.id)) {
@@ -149,6 +154,11 @@ export function generateBuildings(
             addCollision(b, collisionFootprints, collisionIds);
           }
         }
+      }
+      // Preserve collision for the replaced OSM steps plinth (visual stairs only).
+      const oldMainSteps = data.buildings.find((b) => b.id === 'w387468599');
+      if (oldMainSteps && footprintAreaApprox(oldMainSteps.footprint) >= 1) {
+        addCollision(oldMainSteps, collisionFootprints, collisionIds);
       }
     }
 

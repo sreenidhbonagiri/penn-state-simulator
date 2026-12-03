@@ -1,0 +1,79 @@
+{
+  "settings": {
+    "graphicsQuality": "high",
+    "gpuSync": "readPixels",
+    "warmFrames": 12,
+    "sampleFrames": 40,
+    "runsPerView": 3,
+    "cameras": {
+      "lawn": "dist=26, offset dir*3.5, eye gy+2.6, look facade ~y6.2",
+      "portico": "dist=14, offset dir*2, eye gy+2.4, look facade ~y5.2"
+    }
+  },
+  "drawCallSources": {
+    "unbatchedPorticoMeshes": 55,
+    "breakdown": {
+      "risers_wingMat_cast": 8,
+      "treads_cheeks_landing_trim_castRecv": 11,
+      "columns_columnMat_cast": 8,
+      "bases_capitals_trim_noShadow": 16,
+      "entablature_pediment_trim_cast": 2,
+      "frieze_wallMat": 1,
+      "southFacade_wallMat_castRecv": 1,
+      "doors_arches_glass": 6,
+      "sideReturns_wallMat_cast": 2
+    },
+    "batchedPorticoMeshes": 9,
+    "note": "Baseline also rendered OSM building=steps w387468599 in MergedBuildings; entrance pass replaces that visual with the stair flight while keeping its collision."
+  },
+  "baseline_57b4d2d": {
+    "lawn": [
+      {"medMs": 5.4, "p90": 6.7, "calls": 408, "tris": 1368163},
+      {"medMs": 4.7, "p90": 5.4, "calls": 408, "tris": 1368163},
+      {"medMs": 4.6, "p90": 5.0, "calls": 408, "tris": 1368163}
+    ],
+    "portico": [
+      {"medMs": 4.6, "p90": 5.4, "calls": 400, "tris": 1362315},
+      {"medMs": 5.4, "p90": 6.3, "calls": 400, "tris": 1362315},
+      {"medMs": 4.9, "p90": 5.9, "calls": 400, "tris": 1362315}
+    ]
+  },
+  "unbatched_entrance": {
+    "lawn": [
+      {"medMs": 4.7, "p90": 6.0, "calls": 444, "tris": 1368667},
+      {"medMs": 4.7, "p90": 5.4, "calls": 444, "tris": 1368667},
+      {"medMs": 4.6, "p90": 5.4, "calls": 444, "tris": 1368667}
+    ],
+    "portico": [
+      {"medMs": 4.8, "p90": 6.1, "calls": 433, "tris": 1362699},
+      {"medMs": 5.5, "p90": 7.2, "calls": 433, "tris": 1362699},
+      {"medMs": 5.2, "p90": 5.8, "calls": 433, "tris": 1362699}
+    ]
+  },
+  "batched_entrance": {
+    "lawn": [
+      {"medMs": 5.9, "p90": 7.6, "calls": 372, "tris": 1368667},
+      {"medMs": 4.9, "p90": 7.2, "calls": 372, "tris": 1368667},
+      {"medMs": 5.4, "p90": 8.1, "calls": 372, "tris": 1368667}
+    ],
+    "portico": [
+      {"medMs": 4.8, "p90": 7.8, "calls": 364, "tris": 1362819},
+      {"medMs": 5.1, "p90": 7.5, "calls": 364, "tris": 1362819},
+      {"medMs": 7.1, "p90": 7.9, "calls": 364, "tris": 1362819}
+    ]
+  },
+  "summary": {
+    "lawn_medianOfMedians_ms": {"baseline": 4.7, "unbatched": 4.7, "batched": 5.4},
+    "lawn_calls": {"baseline": 408, "unbatched": 444, "batched": 372},
+    "portico_medianOfMedians_ms": {"baseline": 4.9, "unbatched": 5.2, "batched": 5.1},
+    "portico_calls": {"baseline": 400, "unbatched": 433, "batched": 364},
+    "tradeoff": "Batched lawn is ~+0.7 ms vs baseline median-of-medians while cutting 36 draws (408→372). Unbatched was +36 draws at similar frame time. Larger merged shadow casters likely explain the small ms bump despite fewer calls."
+  },
+  "collision": {
+    "stairs": "decorative / non-traversable",
+    "stopAlongOut": 7.99,
+    "stairBottomAlongOut": 7.6,
+    "stepsFootprintAlongOut": [3.37, 8.39],
+    "note": "Player radius 0.35 stops at the visible plinth/stair foot from lawn and both flanks; OSM steps collision retained."
+  }
+}

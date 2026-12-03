@@ -333,15 +333,18 @@ describe('Phase 5A.1 visibility regressions', () => {
       const radial = Math.hypot(dx, dz);
       expect(radial).toBeGreaterThan(half);
     }
-    expect(result.group.getObjectByName('OldMainStairs')).toBeTruthy();
-    expect(result.group.getObjectByName('OldMainPediment')).toBeTruthy();
     expect(result.group.getObjectByName('OldMainDome')).toBeTruthy();
-    expect(result.group.getObjectByName('OldMainPortico')).toBeTruthy();
-    let columns = 0;
-    result.group.traverse((obj) => {
-      if (obj.name === 'OldMainColumn') columns += 1;
-    });
-    expect(columns).toBe(8);
+    // Stairs, pediment, columns, and trim are static-merged by material + shadow.
+    const mergedPortico = result.group.children.filter((c) =>
+      c.name.startsWith('OldMainPortico_'),
+    );
+    expect(mergedPortico.length).toBeGreaterThanOrEqual(3);
+    expect(
+      mergedPortico.some(
+        (m) => (m.userData.mergedCount as number | undefined) !== undefined &&
+          (m.userData.mergedCount as number) >= 8,
+      ),
+    ).toBe(true);
     mats.dispose();
   });
 
