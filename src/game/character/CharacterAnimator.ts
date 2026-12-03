@@ -11,9 +11,14 @@ export interface AnimatorInput {
   moving: boolean;
 }
 
+/** Metres per full left+right gait cycle (2π). Tuned to default walk/sprint speeds. */
+export const WALK_STRIDE_LENGTH = 0.94;
+export const SPRINT_STRIDE_LENGTH = 1.73;
+
 /**
  * Frame-rate independent hierarchical locomotion poses. No external animation libs.
- * Reuses scratch angles; no per-frame allocations beyond locals.
+ * Step phase advances by distance traveled (not wall-clock), so feet stay planted
+ * when frame time jitters and do not skate when speed changes.
  */
 export class CharacterAnimator {
   private phase = 0;
@@ -43,19 +48,14 @@ export class CharacterAnimator {
       this.landTimer = Math.max(0, this.landTimer - clampedDt);
     }
 
-    const speed = input.horizontalSpeed;
-    const strideHz =
-      this.state === 'sprint'
-        ? 2.6
-        : this.state === 'walk'
-          ? 1.7
-          : 0;
-    if (strideHz > 0) {
-      // Tie cadence to actual speed so feet don't skate.
-      const ref = this.state === 'sprint' ? input.sprintSpeed : input.walkSpeed;
-      const speedFactor = ref > 0.01 ? Math.min(1.35, speed / ref) : 1;
-      this.phase += clampedDt * Math.PI * 2 * strideHz * Math.max(0.35, speedFactor);
-    } else {
+    const speed = Math.max(0, input.horizontalSpeed);
+    const distance = speed * clampedDt;
+    // Full gait cycle (2π) covers one stride length; sprint takes longer steps.
+    const strideLength =
+      this.state === 'sprint' ? SPRINT_STRIDE_LENGTH : this.state === 'walk' ? WALK_STRIDE_LENGTH : 0;
+    if (strideLength > 0 && distance > 0) {
+      this.phase += (distance / strideLength) * Math.PI * 2;
+    } else if (this.state !== 'walk' && this.state !== 'sprint') {
       this.phase *= Math.exp(-4 * clampedDt);
     }
     this.idlePhase += clampedDt * 1.4;
@@ -129,9 +129,9 @@ export class CharacterAnimator {
       setRotX(r.rightLowerArm, -0.15 - Math.max(0, swing) * 0.25);
       setRotX(r.torso, this.state === 'idle' ? Math.sin(this.idlePhase) * 0.02 : swing * 0.04);
       r.root.position.y = bob;
-      // Slight foot pitch to reduce skate feel.
-      setRotX(r.leftFoot, -Math.max(0, swing) * 0.25);
-      setRotX(r.rightFoot, -Math.max(0, swingOpp) * 0.25);
+      // Plant the trailing foot flatter; tip the leading foot as it swings forward.
+      setRotX(r.leftFoot, -Math.max(0, swing) * 0.32 + Math.max(0, -swing) * 0.08);
+      setRotX(r.rightFoot, -Math.max(0, swingOpp) * 0.32 + Math.max(0, -swingOpp) * 0.08);
     }
 
     if (this.state !== 'land') {

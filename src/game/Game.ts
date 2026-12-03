@@ -398,6 +398,7 @@ export class Game {
       setFraming: (opts: {
         lookAtHeight?: number;
         pitch?: number;
+        yaw?: number;
         fov?: number;
         distance?: number;
       }) => {
@@ -405,6 +406,7 @@ export class Game {
           this.cameraRig.config.lookAtHeight = opts.lookAtHeight;
         }
         if (opts.pitch !== undefined) this.cameraRig.setPitch(opts.pitch);
+        if (opts.yaw !== undefined) this.cameraRig.setYaw(opts.yaw);
         if (opts.fov !== undefined) {
           this.cameraRig.camera.fov = opts.fov;
           this.cameraRig.camera.updateProjectionMatrix();
@@ -416,6 +418,7 @@ export class Game {
         this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
         return {
           pitch: this.cameraRig.getPitch(),
+          yaw: this.cameraRig.getYaw(),
           fov: this.cameraRig.camera.fov,
           lookAtHeight: this.cameraRig.config.lookAtHeight,
           distance: this.cameraRig.getDistance(),

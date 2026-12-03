@@ -118,7 +118,7 @@ describe('character animation states', () => {
     expect(state).toBe('land');
   });
 
-  it('advances walk phase faster when moving near sprint speed', () => {
+  it('advances gait phase by distance so faster travel covers more cycles', () => {
     const rig = createCharacterRig();
     const slow = new CharacterAnimator(rig);
     const fast = new CharacterAnimator(rig);
@@ -136,6 +136,25 @@ describe('character animation states', () => {
     expect(Math.abs(fast.getPhase())).toBeGreaterThan(Math.abs(slow.getPhase()));
     expect(fast.getState()).toBe('sprint');
     expect(slow.getState()).toBe('walk');
+    rig.materials.dispose();
+  });
+
+  it('keeps the same phase advance per metre across different frame times', () => {
+    const rig = createCharacterRig();
+    const a = new CharacterAnimator(rig);
+    const b = new CharacterAnimator(rig);
+    const input = {
+      grounded: true,
+      horizontalSpeed: 1.6,
+      walkSpeed: 1.6,
+      sprintSpeed: 4.5,
+      velocityY: 0,
+      moving: true,
+    };
+    // Same distance: 1.6 m/s × 0.5 s
+    for (let i = 0; i < 30; i++) a.update(1 / 60, input);
+    for (let i = 0; i < 10; i++) b.update(1 / 20, input);
+    expect(Math.abs(a.getPhase() - b.getPhase())).toBeLessThan(1e-6);
     rig.materials.dispose();
   });
 });
