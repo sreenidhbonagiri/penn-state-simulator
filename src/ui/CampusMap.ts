@@ -123,8 +123,13 @@ export class CampusMap {
     this.root
       .querySelector('[data-action="close-map"]')
       ?.addEventListener('click', () => {
-        this.setOpen(false);
-        this.onClose?.();
+        // When Game provides onClose, it owns the transition (toggleMap + input).
+        // Calling setOpen(false) first would make that toggle reopen the map.
+        if (this.onClose) {
+          this.onClose();
+        } else {
+          this.setOpen(false);
+        }
       });
 
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
