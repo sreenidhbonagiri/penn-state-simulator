@@ -26,7 +26,7 @@ export function createStyledLandmarkBuilding(
   groundY: number,
   foundation: number,
   materials: ArchitectureMaterials,
-  options?: { accentColor?: number },
+  options?: { accentColor?: number; skipEntranceHint?: boolean },
 ): StyledBuildingResult {
   const group = new THREE.Group();
   group.name = building.name ?? building.id;
@@ -76,7 +76,9 @@ export function createStyledLandmarkBuilding(
     group.add(roof.mesh);
   }
 
-  addEntranceHint(group, building, baseY, materials);
+  if (!options?.skipEntranceHint) {
+    addEntranceHint(group, building, baseY, materials);
+  }
 
   const windowSpecs = collectWallWindows(building.footprint, style, {
     baseY,

@@ -27,6 +27,7 @@ import {
   isOldMainReplacedBuilding,
 } from './landmarks/OldMain';
 import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
+import { createHubLandmark } from './landmarks/Hub';
 import {
   mergePiecesByChunkMaterial,
   meshToMergePieces,
@@ -258,14 +259,30 @@ export function generateBuildings(
       const style = resolveBuildingStyle(building);
       const landmarkKind = getLandmarkKind(building);
 
-      if (landmarkKind === 'willard' || landmarkKind === 'hub' || landmarkKind === 'schwab') {
+      if (landmarkKind === 'hub') {
+        const hub = createHubLandmark(
+          building,
+          style,
+          groundY,
+          foundation,
+          archMats,
+          (x, z) => terrain.sample(x, z),
+        );
+        group.add(hub.group);
+        windowSpecs.push(...hub.windowSpecs);
+        triangleEstimate += hub.triangleEstimate;
+        renderedCount += 1;
+        const disposeHub = hub.group.userData.disposeExtras as
+          | (() => void)
+          | undefined;
+        if (disposeHub) disposers.push(disposeHub);
+      } else if (landmarkKind === 'willard' || landmarkKind === 'schwab') {
         const styled = createStyledLandmarkBuilding(
           building,
           style,
           groundY,
           foundation,
           archMats,
-          landmarkKind === 'hub' ? { accentColor: 0x9b735c } : undefined,
         );
         group.add(styled.group);
         windowSpecs.push(...styled.windowSpecs);

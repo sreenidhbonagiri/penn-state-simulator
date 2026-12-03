@@ -45,3 +45,9 @@ Baseline spawn-view bench recorded while proposing (current build, no building e
 3. Small exact edits; after screenshot + bench; Δms ≤ 0.5 or justify.
 4. Motion pass at morning/noon; console clean; `getContext().getError() === 0`.
 5. Stop. Do not start Phase B until Old Main entrance/steps/façade clear the review loop.
+
+## Phase B — HUB (in progress on `hub-building-polish`)
+
+Uncommitted work under `docs/building-polish-plan/hub/` + `src/world/campus/landmarks/Hub.ts`.
+SW route faced a blank wall; modeled the Commons west-entrance glass bay/canopy on the SW edge.
+Stairs/doors are visual only; OSM footprint/collision/map label unchanged. Details batched (6 draws).

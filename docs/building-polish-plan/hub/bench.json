@@ -1,0 +1,57 @@
+{
+  "settings": {
+    "graphicsQuality": "high",
+    "gpuSync": "readPixels",
+    "warmFrames": 12,
+    "sampleFrames": 40,
+    "runsPerView": 3,
+    "cameras": {
+      "route": "entrance center ~ (94.2,-131.2), out=(-0.74,0.67), dist 24, eye gy+2.2",
+      "facade": "same target, dist 11, eye gy+2.0"
+    }
+  },
+  "photoRefsViewed": [
+    "commons:Hetzel_Union_Building,_Penn_State,_west_entrance_view.jpg (local hub-ref-west-entrance.jpg)",
+    "commons:HUB_Robeson_Center,_west_side_entrance.jpg (local hub-ref-west-side.jpg)",
+    "commons:HUB_outside_PSU.jpg Pollock Rd canopy (local hub-ref-pollock.jpg)"
+  ],
+  "decision": "SW walk faced a blank massing wall. Modeled the Commons west-entrance glass bay + canopy on the SW-facing footprint edge visible from that route (not the SE door hint, not the Pollock canopy).",
+  "before": {
+    "route": [
+      {"medMs": 4.0, "p90": 4.7, "calls": 280, "tris": 1333183},
+      {"medMs": 4.2, "p90": 4.9, "calls": 280, "tris": 1333183},
+      {"medMs": 4.4, "p90": 5.2, "calls": 280, "tris": 1333183}
+    ],
+    "facade": [
+      {"medMs": 4.4, "p90": 5.4, "calls": 278, "tris": 1332939},
+      {"medMs": 4.8, "p90": 6.0, "calls": 278, "tris": 1332939},
+      {"medMs": 4.6, "p90": 5.6, "calls": 278, "tris": 1332939}
+    ]
+  },
+  "after": {
+    "route": [
+      {"medMs": 4.2, "p90": 5.0, "calls": 289, "tris": 1333351},
+      {"medMs": 4.3, "p90": 4.6, "calls": 289, "tris": 1333351},
+      {"medMs": 4.9, "p90": 5.8, "calls": 289, "tris": 1333351}
+    ],
+    "facade": [
+      {"medMs": 5.2, "p90": 6.3, "calls": 287, "tris": 1333107},
+      {"medMs": 5.2, "p90": 6.3, "calls": 287, "tris": 1333107},
+      {"medMs": 5.6, "p90": 6.7, "calls": 287, "tris": 1333107}
+    ]
+  },
+  "summary": {
+    "route_medianOfMedians_ms": {"before": 4.2, "after": 4.3, "delta": 0.1},
+    "route_calls": {"before": 280, "after": 289, "delta": 9},
+    "facade_medianOfMedians_ms": {"before": 4.6, "after": 5.2, "delta": 0.6},
+    "facade_calls": {"before": 278, "after": 287, "delta": 9},
+    "entranceMergedDraws": 6,
+    "note": "Facade view ~+0.6 ms / +9 draws from batched glass+canopy+stone details. Route within ~0.5 ms."
+  },
+  "collision": {
+    "footprint": "w431712457 unchanged",
+    "approach": "clear until HUB face (~along 0.5 free, inside at -1)",
+    "canopy": "visual-only outside solid; walkable under canopy until wall",
+    "wallsAgree": true
+  }
+}
