@@ -151,6 +151,11 @@ export function generateBuildings(
           replacedIds.add(b.id);
         }
       }
+      // Outline hull matches the rendered landmark shell so gaps between
+      // building:parts cannot be walked through the visible walls.
+      if (footprintAreaApprox(oldMainOutline.footprint) >= 1) {
+        addCollision(oldMainOutline, collisionFootprints, collisionIds);
+      }
       for (const b of data.buildings) {
         if (b.parentId === oldMainOutline.id && (b.minHeight ?? 0) < PLAYER_CLEARANCE) {
           if (footprintAreaApprox(b.footprint) >= 1) {

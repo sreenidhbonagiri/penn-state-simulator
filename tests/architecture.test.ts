@@ -223,8 +223,10 @@ describe('campus generation with architecture', () => {
       }
     }
 
-    // Collision footprints still block Willard and Old Main parts.
+    // Collision footprints still block Willard; Old Main outline hull is present.
     expect(detailed.collisionFootprints.length).toBeGreaterThan(200);
+    expect(detailed.collisionFootprints.some((fp) => fp.id === 'w35026793')).toBe(true);
+    expect(detailed.collisionFootprints.some((fp) => fp.id === 'w387468599')).toBe(true);
     const willardFp = detailed.collisionFootprints.find((fp) => fp.id === 'w431324439');
     expect(willardFp).toBeTruthy();
     let cx = 0;

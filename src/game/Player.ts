@@ -246,6 +246,7 @@ export class Player {
     }
 
     const groundY = this.sampleGround(this.position.x, this.position.z);
+    const wasGrounded = this.grounded;
 
     if (input.jumpPressed && this.grounded) {
       this.velocityY = this.config.jumpSpeed;
@@ -255,32 +256,24 @@ export class Player {
     this.velocityY -= this.config.gravity * dt;
     this.position.y += this.velocityY * dt;
 
-    if (this.grounded || this.velocityY <= 0) {
-      const deltaGround = groundY - this.position.y;
-      if (this.position.y <= groundY + 0.02) {
-        // Land / stick to terrain. Allow small step-ups while walking.
-        if (this.grounded && deltaGround > 0 && deltaGround <= this.config.maxStepUp) {
-          this.position.y = groundY;
-          this.velocityY = 0;
-          this.grounded = true;
-        } else if (this.position.y <= groundY) {
-          this.position.y = groundY;
-          this.velocityY = 0;
-          this.grounded = true;
-        } else {
-          this.grounded = false;
-        }
-      } else {
+    if (wasGrounded && !input.jumpPressed) {
+      // Stay glued on gentle uphill/downhill. The prior branch treated
+      // "slightly above a lower ground sample" as airborne, which flickered
+      // fall→land and interrupted walk cycles on slopes.
+      const heightAboveGround = this.position.y - groundY;
+      if (heightAboveGround > this.config.maxStepUp) {
         this.grounded = false;
+      } else {
+        this.position.y = groundY;
+        this.velocityY = 0;
+        this.grounded = true;
       }
-    } else {
-      this.grounded = false;
-    }
-
-    // While grounded, follow terrain continuously (including downhill).
-    if (this.grounded) {
+    } else if (this.velocityY <= 0 && this.position.y <= groundY) {
       this.position.y = groundY;
       this.velocityY = 0;
+      this.grounded = true;
+    } else {
+      this.grounded = false;
     }
 
     const dx = this.position.x - prevX;

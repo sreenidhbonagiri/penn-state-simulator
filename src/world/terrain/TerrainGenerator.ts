@@ -53,6 +53,11 @@ export function createTerrainMesh(
 
   if (material instanceof THREE.Material) {
     material.side = THREE.DoubleSide;
+    // Bias terrain into the depth buffer so draped paths/roads win z-fights
+    // when 2 m heightfield chords sit slightly above bilinear path samples.
+    material.polygonOffset = true;
+    material.polygonOffsetFactor = 2;
+    material.polygonOffsetUnits = 2;
   }
 
   let totalTris = 0;

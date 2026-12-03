@@ -83,11 +83,16 @@ describe('building generation contracts', () => {
     // Landmark replacements collapse multi-part OSM piles into fewer meshes.
     expect(result.renderedCount).toBeGreaterThan(180);
     expect(result.skipped.some((s) => s.reason === 'landmark_replaced')).toBe(true);
+    // Suppress-extrusion outlines stay out of collision except Old Main's hull,
+    // which is added so landmark walls match the rendered shell.
     expect(
-      result.collisionFootprints.every(
-        (fp) => !world.buildings.find((b) => b.id === fp.id)?.suppressExtrusion,
-      ),
+      result.collisionFootprints.every((fp) => {
+        const building = world.buildings.find((b) => b.id === fp.id);
+        if (!building?.suppressExtrusion) return true;
+        return fp.id === 'w35026793';
+      }),
     ).toBe(true);
+    expect(result.collisionFootprints.some((fp) => fp.id === 'w35026793')).toBe(true);
 
     const withHole = result.collisionFootprints.find((fp) => (fp.holes?.length ?? 0) > 0);
     expect(withHole).toBeTruthy();
