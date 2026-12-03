@@ -170,6 +170,14 @@ export const BUILDING_STYLE_OVERRIDES: Record<string, StyleOverride> = {
     floors: 5,
     wallColor: 0x9b735c,
   },
+  // Erickson Food Science / Berkey Creamery (Curtin Rd south storefront)
+  w65372430: {
+    landmark: 'creamery',
+    styleId: 'modern_brick',
+    roofStyle: 'flat',
+    floors: 5,
+    wallColor: 0xa86b52,
+  },
 };
 
 function hashId(id: string): number {

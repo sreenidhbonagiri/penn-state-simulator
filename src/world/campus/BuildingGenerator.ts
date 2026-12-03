@@ -28,6 +28,7 @@ import {
 } from './landmarks/OldMain';
 import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
 import { createHubLandmark } from './landmarks/Hub';
+import { createCreameryLandmark } from './landmarks/Creamery';
 import {
   mergePiecesByChunkMaterial,
   meshToMergePieces,
@@ -276,6 +277,27 @@ export function generateBuildings(
           | (() => void)
           | undefined;
         if (disposeHub) disposers.push(disposeHub);
+      } else if (landmarkKind === 'creamery') {
+        const creameryLandmark = data.landmarks.find(
+          (l) => l.name === 'Berkey Creamery',
+        );
+        const creamery = createCreameryLandmark(
+          building,
+          style,
+          groundY,
+          foundation,
+          archMats,
+          creameryLandmark,
+          (x, z) => terrain.sample(x, z),
+        );
+        group.add(creamery.group);
+        windowSpecs.push(...creamery.windowSpecs);
+        triangleEstimate += creamery.triangleEstimate;
+        renderedCount += 1;
+        const disposeCreamery = creamery.group.userData.disposeExtras as
+          | (() => void)
+          | undefined;
+        if (disposeCreamery) disposers.push(disposeCreamery);
       } else if (landmarkKind === 'willard' || landmarkKind === 'schwab') {
         const styled = createStyledLandmarkBuilding(
           building,

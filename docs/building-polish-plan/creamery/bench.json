@@ -1,0 +1,59 @@
+{
+  "settings": {
+    "graphicsQuality": "high",
+    "gpuSync": "readPixels",
+    "warmFrames": 12,
+    "sampleFrames": 40,
+    "runsPerView": 3,
+    "cameras": {
+      "route": "south approach (68.7,-763.6) yaw 0 looking north",
+      "facade": "SE diagonal entrance mid (62.5,-785.8) out=(0.79,0.61), dist 14, eye gy+2.2"
+    }
+  },
+  "photoRefsViewed": [
+    "commons Creamery / Food Science Curtin Rd frontage (local creamery-ref-curtin-frontage.jpg)",
+    "commons Creamery entrance canopy (local creamery-ref-from-curtin.jpg)",
+    "commons Curtin face (local creamery-ref-curtin-face.jpg)",
+    "commons Food Science massing (local creamery-ref-food-science.jpg)"
+  ],
+  "decision": "South walk at (68.7,-763.6) faces the SE diagonal Curtin wall, not a blank inland face. Modeled glass storefront + canopy + checkered sign band + stone base + brick piers on that edge (visible from the verified approach). Collision stays on OSM w65372430; canopy/glass visual-only.",
+  "before": {
+    "route": [
+      {"medMs": 3.3, "p90": 5.4, "calls": 234, "tris": 1035807},
+      {"medMs": 4.0, "p90": 6.1, "calls": 234, "tris": 1035807},
+      {"medMs": 4.2, "p90": 6.4, "calls": 234, "tris": 1035807}
+    ],
+    "facade": [
+      {"medMs": 3.8, "p90": 6.3, "calls": 212, "tris": 767395},
+      {"medMs": 4.8, "p90": 7.3, "calls": 212, "tris": 767395},
+      {"medMs": 3.9, "p90": 6.0, "calls": 212, "tris": 767395}
+    ]
+  },
+  "after": {
+    "route": [
+      {"medMs": 3.9, "p90": 6.7, "calls": 245, "tris": 1036071},
+      {"medMs": 3.9, "p90": 6.4, "calls": 245, "tris": 1036071},
+      {"medMs": 4.0, "p90": 6.5, "calls": 245, "tris": 1036071}
+    ],
+    "facade": [
+      {"medMs": 3.7, "p90": 6.2, "calls": 223, "tris": 767659},
+      {"medMs": 3.6, "p90": 6.2, "calls": 223, "tris": 767659},
+      {"medMs": 3.9, "p90": 6.7, "calls": 223, "tris": 767659}
+    ]
+  },
+  "summary": {
+    "route_medianOfMedians_ms": {"before": 4.0, "after": 3.9, "delta": -0.1},
+    "route_calls": {"before": 234, "after": 245, "delta": 11},
+    "facade_medianOfMedians_ms": {"before": 3.9, "after": 3.7, "delta": -0.2},
+    "facade_calls": {"before": 212, "after": 223, "delta": 11},
+    "entranceMergedDraws": 8,
+    "note": "Landmark leaves ordinary merge (+styled body) and adds 8 batched entrance draws. Frame time within ~0.5 ms on both views."
+  },
+  "collision": {
+    "footprint": "w65372430 unchanged",
+    "approach": "stops ~0.36 m outside SE diagonal (radius ~0.35)",
+    "slide": "hugs exterior at dist ~0.4 while walking along diagonal",
+    "canopy": "visual-only outside solid; under-canopy point free",
+    "wallsAgree": true
+  }
+}

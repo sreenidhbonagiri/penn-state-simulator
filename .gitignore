@@ -17,3 +17,9 @@ data/derived/*
 __pycache__/
 *.pyc
 .pytest_cache/
+.cursor/
+docs/building-polish-plan/**/*-ref*.jpg
+docs/building-polish-plan/**/creamery-ref-*.jpg
+docs/building-polish-plan/**/hub-ref-*.jpg
+docs/building-polish-plan/old-main-ref-*.jpg
+

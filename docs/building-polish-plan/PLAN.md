@@ -46,8 +46,15 @@ Baseline spawn-view bench recorded while proposing (current build, no building e
 4. Motion pass at morning/noon; console clean; `getContext().getError() === 0`.
 5. Stop. Do not start Phase B until Old Main entrance/steps/façade clear the review loop.
 
-## Phase B — HUB (in progress on `hub-building-polish`)
+## Phase B — HUB (done on `hub-building-polish` @ `04ae641`)
 
-Uncommitted work under `docs/building-polish-plan/hub/` + `src/world/campus/landmarks/Hub.ts`.
 SW route faced a blank wall; modeled the Commons west-entrance glass bay/canopy on the SW edge.
 Stairs/doors are visual only; OSM footprint/collision/map label unchanged. Details batched (6 draws).
+
+## Phase B — Creamery (in review on `creamery-building-polish`)
+
+Uncommitted work under `docs/building-polish-plan/creamery/` + `src/world/campus/landmarks/Creamery.ts`.
+South approach `(68.7, −763.6)` faces the SE Curtin diagonal of Erickson (`w65372430` / Berkey Creamery label).
+Modeled glass storefront, canopy + blue edge, checkered sign band, stone base, brick piers on that edge.
+Collision/map label/baked data unchanged; entrance details batched (8 draws). Stopped before Beaver Stadium.
+Downloaded Commons refs stay local/untracked (see `.gitignore`).
