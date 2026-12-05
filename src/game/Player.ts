@@ -16,6 +16,7 @@ import {
 } from '../world/CollisionSpatialIndex';
 import { createCharacterRig, type CharacterRig } from './character/CharacterModel';
 import { CharacterAnimator } from './character/CharacterAnimator';
+import type { SkinnedStudent } from './character/SkinnedStudent';
 
 export interface PlayerMovementConfig {
   walkSpeed: number;
@@ -80,6 +81,8 @@ export class Player {
   private horizontalSpeed = 0;
   private moving = false;
   private readonly animator: CharacterAnimator;
+  /** Rigged student; when null the procedural rig (fallback) is shown. */
+  private skinned: SkinnedStudent | null = null;
   private bounds: WorldBounds | null = null;
   private groundSampler: GroundSampler;
   private firstPerson = false;
@@ -120,9 +123,35 @@ export class Player {
     return this.animator.getState();
   }
 
+  /** Show the rigged student instead of the procedural fallback rig. */
+  attachSkinnedAvatar(avatar: SkinnedStudent): void {
+    this.detachSkinnedAvatar();
+    this.skinned = avatar;
+    this.object.add(avatar.root);
+    this.syncTransform();
+  }
+
+  /** Back to the procedural fallback rig. */
+  detachSkinnedAvatar(): void {
+    if (!this.skinned) return;
+    this.skinned.root.removeFromParent();
+    this.skinned.dispose();
+    this.skinned = null;
+    this.syncTransform();
+  }
+
+  getAvatarKind(): 'student' | 'classic' {
+    return this.skinned ? 'student' : 'classic';
+  }
+
+  getAvatarClip(): string | null {
+    return this.skinned?.getClip() ?? null;
+  }
+
   setFirstPersonVisible(firstPerson: boolean): void {
     this.firstPerson = firstPerson;
     this.rig.bodyVisible.visible = !firstPerson;
+    if (this.skinned) this.skinned.root.visible = !firstPerson;
   }
 
   setBounds(bounds: WorldBounds | null): void {
@@ -289,6 +318,7 @@ export class Player {
       velocityY: this.velocityY,
       moving: this.moving,
     });
+    this.skinned?.update(dt, this.animator.getState() as never, this.horizontalSpeed);
 
     this.syncTransform();
   }
@@ -300,7 +330,9 @@ export class Player {
   private syncTransform(): void {
     this.object.position.copy(this.position);
     this.object.rotation.y = this.yaw;
+    this.rig.root.visible = this.skinned === null;
     this.rig.bodyVisible.visible = !this.firstPerson;
+    if (this.skinned) this.skinned.root.visible = !this.firstPerson;
   }
 }
 

@@ -15,6 +15,7 @@ import {
 } from '../ui/Settings';
 import { DETAIL_BY_QUALITY } from '../world/chunk/ChunkGrid';
 import { installCampusSky } from '../world/sky';
+import { SkinnedStudent, loadSkinnedStudentAssets } from './character/SkinnedStudent';
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -236,6 +237,11 @@ export class Game {
       groundSampler: (x, z) => this.world.sampleGround(x, z),
     });
     this.world.scene.add(this.player.object);
+    // Rigged student avatar (CC0). The procedural rig stays as the fallback:
+    // shown while loading, on failure, or with ?avatar=classic.
+    if (new URLSearchParams(window.location.search).get('avatar') !== 'classic') {
+      void this.loadStudentAvatar();
+    }
 
     this.cameraRig = new ThirdPersonCamera(
       window.innerWidth / Math.max(window.innerHeight, 1),
@@ -425,6 +431,7 @@ export class Game {
         const dt = 1 / 60;
         const steps = Math.round(opts.seconds / dt);
         const states = new Set<string>();
+        const clips = new Set<string>();
         for (let i = 0; i < steps; i++) {
           if (opts.yawRate) this.cameraRig.setYaw(this.cameraRig.getYaw() + opts.yawRate * dt);
           this.player.update(
@@ -445,6 +452,8 @@ export class Game {
           );
           this.cameraRig.update(dt, this.player, this.world.getFootprints());
           states.add(this.player.getAnimatorState());
+          const clip = this.player.getAvatarClip();
+          if (clip) clips.add(clip);
         }
         this.followSunFor(this.cameraRig.camera);
         this.renderer.render(this.world.scene, this.cameraRig.camera);
@@ -452,6 +461,8 @@ export class Game {
         return {
           states: [...states],
           state: this.player.getAnimatorState(),
+          avatar: this.player.getAvatarKind(),
+          clips: [...clips],
           pos: [p.x, p.y, p.z].map((v) => Number(v.toFixed(2))),
           footGap: Number((p.y - this.world.sampleGround(p.x, p.z)).toFixed(3)),
           yaw: Number(this.player.getYaw().toFixed(2)),
@@ -459,6 +470,12 @@ export class Game {
       },
       // TEMPORARY (sidewalk green strip): remove once the cause is known.
       ...(import.meta.env.DEV ? { pavementXray: this.createPavementXray() } : {}),
+      /** Switch avatar: 'classic' (procedural fallback) or 'student' (rigged). */
+      setAvatar: async (kind: 'classic' | 'student') => {
+        if (kind === 'classic') this.player.detachSkinnedAvatar();
+        else await this.loadStudentAvatar();
+        return this.player.getAvatarKind();
+      },
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
       setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
         this.applySettings({ ...this.settings, graphicsQuality: q });
@@ -805,6 +822,16 @@ export class Game {
     this.followSunFor(camera);
     this.renderer.render(this.world.scene, camera);
     this.animationFrame = requestAnimationFrame(this.tick);
+  }
+
+  private async loadStudentAvatar(): Promise<void> {
+    try {
+      const assets = await loadSkinnedStudentAssets();
+      if (this.disposed) return;
+      this.player.attachSkinnedAvatar(new SkinnedStudent(assets, 1.72));
+    } catch (error) {
+      console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
+    }
   }
 
   private readonly sunFwd = new THREE.Vector3();

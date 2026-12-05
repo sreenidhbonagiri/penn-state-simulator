@@ -1,0 +1,12 @@
+{
+  "source": "Quaternius Universal Animation Library (CC0)",
+  "nativeSpeed": {
+    "Idle_Loop": 0.0,
+    "Jog_Fwd_Loop": 5.357,
+    "Jump_Land": 0.0,
+    "Jump_Loop": 0.0,
+    "Jump_Start": 0.0,
+    "Sprint_Loop": 8.25,
+    "Walk_Loop": 0.975
+  }
+}

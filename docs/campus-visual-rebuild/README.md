@@ -31,3 +31,24 @@ textures: ~6 MB detail sets + ~2 MB float sky + PMREM.
   colour, one foliage material.
 - **Camera:** walls pull the follow camera in (it used to sit inside buildings
   with your back to a wall); avatar hides at head distance.
+
+## Avatar (`avatar/`)
+One rigged, skinned student replaces the box-figure avatar; the old one stays
+available with `?avatar=classic` (and loads if the models fail).
+- **Assets:** Quaternius Universal Base Characters + Universal Animation
+  Library, CC0 1.0 (`public/models/ATTRIBUTION.md`), repacked by
+  `tools/avatar/pack_avatar.py`: body 1.97 MB, hair 0.57 MB, 7 clips 1.15 MB
+  (3.7 MB total, loaded after the world). GLTFLoader is split into its own
+  46 KB chunk; main JS 718 → 791 KB (skinning and animation code).
+- **Look:** heather-grey tee, mid-wash jeans and sneakers painted on the
+  skinned body (so they bend with it), dark brown parted hair bound to the
+  same skeleton, chest narrowed so the free "Superhero" body reads as an
+  ordinary student. The clothes are skin-tight because they are painted, not
+  modelled; a clothed CC0 body would be the next upgrade.
+- **Motion:** idle, walk, jog/sprint, jump start/air/land clips crossfade from
+  the existing locomotion states; playback rate follows ground speed.
+  Measured in game: feet point along the direction of travel (0–1° walking and
+  sprinting, 9° mid-turn); the ball of the foot sits 1.4–1.7 cm above ground
+  in idle/walk/sprint, same as the rest pose (it sank 4 cm before grounding).
+- **Cost:** Old Main gameplay view, 2560×1440 High: 11.6–12.0 ms vs
+  11.1–11.4 ms with the classic avatar; update cost unchanged (1.43 vs 1.40 ms).
