@@ -1,3 +1,4 @@
+import { surfaceHeightAt, type WalkDeck } from './walkDecks';
 import * as THREE from 'three';
 import type { WorldData } from '../data/WorldData';
 import { createTestEnvironment } from './TestEnvironment';
@@ -44,6 +45,8 @@ export class World {
   readonly terrainAttribution: { text: string; url: string } | null;
   readonly terrainSampler: TerrainSampler;
   private readonly groundSampler: (x: number, z: number) => number;
+  /** Bridges and ramps the player can walk on (campus only). */
+  readonly walkDecks: readonly WalkDeck[] = [];
 
   private readonly sun: THREE.DirectionalLight;
   private readonly hemi: THREE.HemisphereLight;
@@ -105,6 +108,7 @@ export class World {
       this.terrainAttribution = campus.terrainAttribution;
       this.terrainSampler = campus.terrainSampler;
       this.groundSampler = campus.sampleGround;
+      this.walkDecks = campus.walkDecks;
       this.contentDispose = campus.dispose;
       this.setChunkDebugVisibleImpl = campus.setChunkDebugVisible;
       this.updateImpl = campus.update;
@@ -141,6 +145,12 @@ export class World {
 
   sampleGround(x: number, z: number): number {
     return this.groundSampler(x, z);
+  }
+
+  /** Walking surface for a body whose feet are at `refY` (decks, else ground). */
+  sampleSurface(x: number, z: number, refY: number): number {
+    const ground = this.groundSampler(x, z);
+    return this.walkDecks.length ? surfaceHeightAt(this.walkDecks, x, z, refY, ground) : ground;
   }
 
   /** Per-frame world animation (grass around the viewer, wind). */

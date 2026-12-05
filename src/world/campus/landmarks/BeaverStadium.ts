@@ -63,6 +63,8 @@ const COL = {
   concreteDark: 0x9f9a90,
   slab: 0xc9c5bd,
   soffit: 0xdad7cf, // light underside of the upper deck (reads in shade)
+  underside: 0x9d9a93, // underside of the lower-bowl seating, seen from outside
+  seatAlt: 0xbac0c4, // alternate seating sections (aluminium weathers unevenly)
   tan: 0xc6b08a, // precast base course / piers
   tanDark: 0xa8946f,
   steel: 0xe8e7e1, // white-painted steel frame and rails
@@ -530,7 +532,7 @@ export function createBeaverStadiumLandmark(
     backBottom: Fy + 18, // the exterior wall is added per sector below
     underside: false,
     landing: LB_LANDING,
-    seatHex: () => COL.seat,
+    seatHex: (_r, th) => (Math.floor((th + 360) / 9) % 2 ? COL.seat : COL.seatAlt),
     riserHex: () => COL.seatRiser,
     fasciaHex: COL.navy,
     backHex: COL.concrete,
@@ -540,17 +542,34 @@ export function createBeaverStadiumLandmark(
   const lbBack = lower.dEnd; // 39.5
   const lbTop = lower.top; // Fy + 19.3
 
-  // Exterior face of the lower bowl, all round: tan base course, grey above.
-  for (let i = 0; i < N; i++) {
-    const j = (i + 1) % N;
-    const out = avg(nW(i), nW(j));
+  // Exterior of the lower bowl, all round (photos): a tan precast concourse
+  // course at grade, and above it the open steel frame: white columns, X
+  // bracing and raker beams under the exposed sloping underside of the seats.
+  {
     const tanTop = Fy + 6;
-    S.quad(P(i, lbBack, baseY), P(j, lbBack, baseY), P(j, lbBack, tanTop), P(i, lbBack, tanTop), COL.tan, out);
-    S.quad(P(i, lbBack, tanTop), P(j, lbBack, tanTop), P(j, lbBack, Fy + 18), P(i, lbBack, Fy + 18), COL.concrete, out);
-    // Pilaster at each template vertex.
-    const t = tW(i);
-    const c = P(i, lbBack + 0.45, (baseY + lbTop + 1.1) / 2);
-    S.box(c, [t[0], t[2]], [0.7, (lbTop + 1.1 - baseY) / 2, 0.45], COL.tanDark);
+    const rowsY0 = Fy + 1.3;
+    const dU = 1.5 + ((tanTop - rowsY0) / (lbTop - rowsY0)) * (lbBack - 1.5);
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      const out = avg(nW(i), nW(j));
+      const underHint: V3 = [out[0] * 0.6, -1, out[2] * 0.6];
+      S.quad(P(i, lbBack, baseY), P(j, lbBack, baseY), P(j, lbBack, tanTop), P(i, lbBack, tanTop), COL.tan, out);
+      // Concourse roof, then the stepped seating's underside rising outward.
+      S.quad(P(i, dU, tanTop), P(j, dU, tanTop), P(j, lbBack, tanTop), P(i, lbBack, tanTop), COL.slab, UP);
+      S.quad(P(i, dU, tanTop), P(j, dU, tanTop), P(j, lbBack, Fy + 18), P(i, lbBack, Fy + 18), COL.underside, underHint);
+      // X bracing across each bay of the frame.
+      const a0 = P(i, lbBack + 0.35, tanTop + 0.3);
+      const b0 = P(j, lbBack + 0.35, tanTop + 0.3);
+      const a1 = P(i, lbBack + 0.35, Fy + 17.6);
+      const b1 = P(j, lbBack + 0.35, Fy + 17.6);
+      S.beam(a0, b1, 0.22, COL.steel);
+      S.beam(b0, a1, 0.22, COL.steel);
+      // Raker beam under the seats and a white column on the face.
+      S.beam(P(i, dU, tanTop), P(i, lbBack, Fy + 18), 0.5, COL.steel);
+      const t = tW(i);
+      S.box(P(i, lbBack + 0.45, (baseY + tanTop) / 2), [t[0], t[2]], [0.7, (tanTop - baseY) / 2, 0.45], COL.tanDark);
+      S.box(P(i, lbBack + 0.35, (tanTop + lbTop + 1.1) / 2), [t[0], t[2]], [0.32, (lbTop + 1.1 - tanTop) / 2, 0.32], COL.steel);
+    }
   }
 
   // Upper deck: North end -> East side -> South end, one continuous run.
@@ -576,7 +595,7 @@ export function createBeaverStadiumLandmark(
     frontBottom: UD.y0 - UD.drop,
     backBottom: udBackBottom,
     underside: true,
-    seatHex: (_r, th) => (southBlue(th) ? COL.seatBlue : COL.seat),
+    seatHex: (_r, th) => (southBlue(th) ? COL.seatBlue : Math.floor((th + 360) / 9) % 2 ? COL.seat : COL.seatAlt),
     riserHex: (_r, th) => (southBlue(th) ? COL.seatBlueRiser : COL.seatRiser),
     fasciaHex: COL.navy,
     backHex: COL.concrete,

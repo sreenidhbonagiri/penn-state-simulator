@@ -100,6 +100,7 @@ export class Player {
   private skinned: SkinnedStudent | null = null;
   private bounds: WorldBounds | null = null;
   private groundSampler: GroundSampler;
+  private surfaceSampler: ((x: number, z: number, refY: number) => number) | null = null;
   private firstPerson = false;
   /**
    * Everything visible hangs off this group so riding can pitch it with the
@@ -122,6 +123,8 @@ export class Player {
       spawnYaw?: number;
       bounds?: WorldBounds;
       groundSampler?: GroundSampler;
+      /** Walking surface for feet at refY (bridges); falls back to ground. */
+      surfaceSampler?: (x: number, z: number, refY: number) => number;
       rig?: ProceduralRigKind;
     },
   ) {
@@ -131,6 +134,7 @@ export class Player {
     this.bounds = options?.bounds ?? null;
     this.groundSampler =
       options?.groundSampler ?? ((_x, _z) => this.config.groundY);
+    this.surfaceSampler = options?.surfaceSampler ?? null;
     this.position.copy(spawnPosition);
     this.position.y = this.sampleGround(this.position.x, this.position.z);
     this.spawn.y = this.position.y;
@@ -249,6 +253,13 @@ export class Player {
     return this.groundSampler(x, z);
   }
 
+  /** Surface under the feet: a deck within step reach, else the ground. */
+  private groundAt(x: number, z: number): number {
+    return this.surfaceSampler
+      ? this.surfaceSampler(x, z, this.position.y)
+      : this.groundSampler(x, z);
+  }
+
   getRadius(): number {
     return this.config.radius;
   }
@@ -316,7 +327,7 @@ export class Player {
       cameraYaw,
     );
 
-    const previousY = this.sampleGround(this.position.x, this.position.z);
+    const previousY = this.groundAt(this.position.x, this.position.z);
     let speed = input.sprint ? this.config.sprintSpeed : this.config.walkSpeed;
     const prevX = this.position.x;
     const prevZ = this.position.z;
@@ -324,7 +335,7 @@ export class Player {
     // Probe a short look-ahead for steep uphill slowdown (documented behavior).
     if (direction.x !== 0 || direction.z !== 0) {
       const look = 0.75;
-      const aheadY = this.sampleGround(
+      const aheadY = this.groundAt(
         this.position.x + direction.x * look,
         this.position.z + direction.z * look,
       );
@@ -341,6 +352,7 @@ export class Player {
       const body = {
         position: { x: this.position.x, z: this.position.z },
         radius: this.config.radius,
+        y: this.position.y,
       };
       const resolved = collisionIndex
         ? moveCircleWithIndexedCollisions(body, desired, collisionIndex)
@@ -367,7 +379,7 @@ export class Player {
       this.position.z = clamped.z;
     }
 
-    const groundY = this.sampleGround(this.position.x, this.position.z);
+    const groundY = this.groundAt(this.position.x, this.position.z);
     const wasGrounded = this.grounded;
 
     if (input.jumpPressed && this.grounded) {
@@ -426,8 +438,8 @@ export class Player {
     const half = cfg.wheelbase / 2;
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
-    const groundFront = this.sampleGround(this.position.x + fx * half, this.position.z + fz * half);
-    const groundRear = this.sampleGround(this.position.x - fx * half, this.position.z - fz * half);
+    const groundFront = this.groundAt(this.position.x + fx * half, this.position.z + fz * half);
+    const groundRear = this.groundAt(this.position.x - fx * half, this.position.z - fz * half);
     const grade = (groundFront - groundRear) / cfg.wheelbase;
 
     let state = stepBike(
@@ -442,7 +454,7 @@ export class Player {
     const nfz = -Math.cos(state.yaw);
     const desired = { x: nfx * state.speed * dt, z: nfz * state.speed * dt };
     if (desired.x !== 0 || desired.z !== 0) {
-      const body = { position: { x: prevX, z: prevZ }, radius: BIKE_RADIUS };
+      const body = { position: { x: prevX, z: prevZ }, radius: BIKE_RADIUS, y: this.position.y };
       const resolved = collisionIndex
         ? moveCircleWithIndexedCollisions(body, desired, collisionIndex)
         : moveCircleWithCollisions(body, desired, footprints);
@@ -461,7 +473,7 @@ export class Player {
     }
     this.bikeState = state;
     this.yaw = state.yaw;
-    this.position.y = this.sampleGround(this.position.x, this.position.z);
+    this.position.y = this.groundAt(this.position.x, this.position.z);
     this.velocityY = 0;
     this.grounded = true;
     this.horizontalSpeed = dt > 0 ? Math.hypot(this.position.x - prevX, this.position.z - prevZ) / dt : 0;

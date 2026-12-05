@@ -296,3 +296,27 @@ Frame times, fixed High, 2560×1440, `benchmark(90)` avg / p95 ms:
 Spawn triangles went from 6.3 M to 2.9 M. The shadow pass measured only 0.3 ms, so it was left as it is. Still
 over budget: ~770 draw calls (buildings are 365 merged meshes) against a 100–150 target, and spawn sits ~1.7 ms
 above the 10 ms goal on this machine. Auto covers the rest on slower GPUs.
+
+## Building scale, Westgate passage, Beaver Stadium
+
+- **Storey heights** (`src/data/buildingHeights.ts`, applied in `loadWorldData`): the data pipeline baked a flat
+  3.4 m per level and a 14 m guess for untagged university buildings, so the campus stood 20–30% short next to the
+  player. Academic buildings now use 4.1 m floor to floor plus a taller ground floor, residence halls 3.3 m, and
+  untagged university buildings default to 17.5 m. Explicit `height` tags are kept.
+- **Westgate** (`landmarks/Westgate.ts`): the building is now about 25 m to the tower tops (it was about 19 m). The raised
+  student walkway is walkable end to end:
+  - a covered passage runs through the building, with a glass curtain wall on one side, brick on the other and a
+    warm lit soffit with rows of lights;
+  - a glazed bridge crosses North Atherton Street under the ribbon;
+  - both ends leave as open bridges with brick parapets, stone coping, a dark steel rail and an LED strip, then ramp
+    down to grade at 7%.
+- **Walk decks and collision that depends on height** (`src/world/walkDecks.ts`, `Collision.ts`):
+  - landmarks can declare raised decks, and the player stands on a deck when its feet are within 1 m of it;
+  - footprints take `minHeight` (solid only below a height, e.g. the base under the passage) and `minY` (solid only
+    above, e.g. the bridge's glass sides, so traffic below is unaffected).
+- **Beaver Stadium**: the lower bowl's flat grey back wall is replaced by the open steel frame seen in photos:
+  - white columns and X bracing;
+  - raker beams under the exposed sloping underside of the seats;
+  - a tan concourse course at grade;
+  - alternating shades on the seating sections.
+- Frame times at 2560×1440 on High: spawn 9.4 ms, Westgate 5.2 ms, stadium 5.8 ms. 150 tests pass.

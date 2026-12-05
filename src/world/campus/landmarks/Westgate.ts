@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RingPolygon } from '../../../data/WorldData';
 import type { LandmarkContext, LandmarkResult } from './LandmarkRegistry';
+import type { WalkDeck } from '../../walkDecks';
 import { ringSignedAreaXZ } from '../architecture/FacadeGenerator';
 import {
   buildFacadeWalls,
@@ -23,31 +24,50 @@ import {
  *  - floor 3: a serpentine ribbon of pale silver metal panels with one long
  *    glass band, cantilevered past the base over a deep dark-grey soffit;
  *  - tall red-brown brick "box columns" that rise through and above the ribbon;
- *  - over North Atherton Street the base stops: a pale slab carries a glazed
- *    second-floor walkway with a dark recess above it, under the continuous
- *    ribbon, ~5.5 m clear over the road, on brick piers at both kerbs.
+ *  - a raised student walkway runs straight through the building as a covered
+ *    passage (glass curtain on one side, brick on the other, a warm lit
+ *    soffit), crosses North Atherton Street in a glazed bridge under the
+ *    ribbon, and leaves both ends as open bridges with brick parapets, stone
+ *    coping, a dark steel rail and an LED strip, ramping down to grade.
  *
- * Heights come from the photos (OSM says 3 levels / 10.2 m; the photos show a
- * ~15 m ribbon top with towers ~4–5 m above it).
+ * Heights come from the photos (OSM says 3 levels / 10.2 m; the building reads
+ * ~20 m to the ribbon top with towers ~5 m above it).
  */
 
-// Section heights above the pad (metres).
-const BASE_TOP = 9.4;
-const RIBBON_TOP = 15.2;
+// Section heights above the pad (metres). Real Westgate reads ~25 m to the
+// tower tops: two tall base storeys, a three-storey-tall metal ribbon.
+const BASE_TOP = 12.4;
+const RIBBON_TOP = 20.5;
 const PARAPET = 0.45;
-const SLAB_BOTTOM = 3.4;
-const SLAB_TOP = 4.2;
-const WALK_TOP = 8.5;
 /** Ribbon cantilever past the base face. */
 const CANTILEVER = 3.0;
 /** Half-width of the opening for North Atherton Street (12 m road + verges). */
 const ROAD_HALF = 12.5;
-/** Glazed walkway width across the road. */
-const WALK_WIDTH = 21;
 
 // North Atherton Street centreline where it passes under (OSM w487455617).
 const ROAD_A: [number, number] = [-467.4, 316.2];
 const ROAD_B: [number, number] = [-486.0, 287.3];
+
+/**
+ * The raised student walkway (OSM footways 46196524 / 472263708 / 472263707):
+ * it runs through the building as a covered passage, crosses Atherton in a
+ * glazed bridge, and leaves both ends as open bridges with brick parapets.
+ * Straightened between its two ends (it bends by under 9 m).
+ */
+const WALK_W: [number, number] = [-559.0, 359.5];
+const WALK_E: [number, number] = [-395.0, 245.5];
+/** Half-width of the passage through the building. */
+const CORR_HALF = 3.0;
+/** Clear height of the passage (deck to lit soffit). */
+const CORR_CLEAR = 3.8;
+const SLAB = 0.7;
+/** Open approach bridges: half-width, parapet, ramp grade. */
+const RAMP_HALF = 2.6;
+const WALL_T = 0.35;
+const PARAPET_H = 1.05;
+const RAMP_GRADE = 0.07;
+/** Clearance from the road surface to the underside of the bridge slab. */
+const ROAD_CLEAR = 5.0;
 
 // Penn State campus grid here is turned ~43° (the base blocks follow it).
 const GRID_U: [number, number] = [Math.cos((137 * Math.PI) / 180), Math.sin((137 * Math.PI) / 180)];
@@ -61,41 +81,41 @@ const RIBBON_INDICES = [
 
 /** Brick box columns: OSM notches (vertex groups) and their height above the pad. */
 const TOWER_GROUPS: Array<{ idx: number[]; top: number }> = [
-  { idx: [2, 3, 4, 5], top: 19.8 }, // north face, east block
-  { idx: [26, 27, 28, 29], top: 18.8 }, // west end
-  { idx: [32, 33, 34, 35], top: 19.4 }, // south-west
-  { idx: [54, 55, 56, 57], top: 18.2 }, // east end (toward campus)
-  { idx: [47, 48, 49, 50], top: 19.6 }, // south face, east of the road
-  { idx: [17, 18, 19, 20], top: 19.2 }, // north wing, west of the road
+  { idx: [2, 3, 4, 5], top: 25.8 }, // north face, east block
+  { idx: [26, 27, 28, 29], top: 24.8 }, // west end
+  { idx: [32, 33, 34, 35], top: 25.4 }, // south-west
+  { idx: [54, 55, 56, 57], top: 24.2 }, // east end (toward campus)
+  { idx: [47, 48, 49, 50], top: 25.6 }, // south face, east of the road
+  { idx: [17, 18, 19, 20], top: 25.2 }, // north wing, west of the road
 ];
 
-
-const RIBBON_SILL = 1.45;
-const RIBBON_GLASS = 2.55;
+const RIBBON_SILL = 1.6;
+const RIBBON_GLASS = 3.2;
 /** Dark, slightly blue-green tinted glass (never black, never sky-blue). */
-const RIBBON_GLASS_COLOR = 0x26323a;
+const RIBBON_GLASS_COLOR = 0x2a3a40;
 /** Outward normal z below this = a north-facing base run (glass curtain). */
 const NORTH_NZ = -0.45;
 const CURTAIN_FRAME = 0x3e464c;
-/** Two-storey curtain wall: tall lights, thin mullions, a low brick-coloured knee. */
+/** Curtain wall: tall lights, thin mullions, a low knee. */
 const CURTAIN_ARCH: FacadeArchetype = {
   ...FACADE_ARCHETYPES.modern_glass,
-  floorH: BASE_TOP / 2,
-  groundH: BASE_TOP / 2,
+  floorH: BASE_TOP / 3,
+  groundH: BASE_TOP / 3,
   sill: 0.35,
-  winH: BASE_TOP / 2 - 0.9,
+  winH: BASE_TOP / 3 - 0.8,
   bay: 1.6,
   winW: 1.52,
 };
 
 const BRICK = 0x7e4234;
 const PANEL = 0xb6bcc1;
-const WALK_FRAME = 0xb8bec2;
+const TUBE_FRAME = 0x9aa2a8;
 
 type P2 = [number, number];
+type V3 = [number, number, number];
 
 export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
-  const { building, groundY, foundation, materials } = ctx;
+  const { building, groundY, foundation, materials, sampleGround } = ctx;
   const group = new THREE.Group();
   group.name = 'LandmarkWestgate';
 
@@ -104,6 +124,16 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const facade = createFacadeMaterials();
   const smooth = facade.get('smooth');
   const brick = facade.get('brick');
+  // Warm passage soffit and its light rows; LED strip under the coping.
+  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xe0b878, roughness: 0.6, emissive: 0xb07a34 });
+  soffitMat.userData.nightGlow = { day: 0.25, night: 1.1 };
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff1d6, roughness: 0.4, emissive: 0xffd9a0 });
+  lampMat.userData.nightGlow = { day: 0.7, night: 3.0 };
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0xf4f6ff, roughness: 0.4, emissive: 0xe8eeff });
+  ledMat.userData.nightGlow = { day: 0.4, night: 2.6 };
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.45, metalness: 0.6 });
+  const ownMats = [soffitMat, lampMat, ledMat, steelMat];
+
   const pieces: ChunkMergePiece[] = [];
   const push = (
     geometry: THREE.BufferGeometry | null,
@@ -125,18 +155,61 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const across: P2 = [-road[1], road[0]];
   const sOf = (p: P2) => (p[0] - ROAD_A[0]) * across[0] + (p[1] - ROAD_A[1]) * across[1];
 
-  // ---- Floors 1–2: the OSM outline, cut where Atherton passes under. ----
+  // Walkway frame: t along the walk (west to east), w across it.
+  const wdx = WALK_E[0] - WALK_W[0];
+  const wdz = WALK_E[1] - WALK_W[1];
+  const wLen = Math.hypot(wdx, wdz);
+  const dir: P2 = [wdx / wLen, wdz / wLen];
+  const side: P2 = [-dir[1], dir[0]];
+  const wOf = (p: P2) => (p[0] - WALK_W[0]) * side[0] + (p[1] - WALK_W[1]) * side[1];
+  const tOf = (p: P2) => (p[0] - WALK_W[0]) * dir[0] + (p[1] - WALK_W[1]) * dir[1];
+  const at = (t: number, w: number): P2 => [
+    WALK_W[0] + dir[0] * t + side[0] * w,
+    WALK_W[1] + dir[1] * t + side[1] * w,
+  ];
+  const strip = (t0: number, t1: number, w0: number, w1: number): P2[] => [
+    at(t0, w0),
+    at(t1, w0),
+    at(t1, w1),
+    at(t0, w1),
+  ];
+
+  // Where the walk enters/leaves the building and crosses the road band.
+  const walkHits = lineHits(osm, wOf).map(tOf);
+  const tIn = Math.min(...walkHits);
+  const tOut = Math.max(...walkHits);
+  const sAt = (t: number) => sOf(at(t, 0));
+  const sRate = sAt(1) - sAt(0);
+  const tRoad = -sAt(0) / sRate;
+  const tRoadA = Math.min((-ROAD_HALF - sAt(0)) / sRate, (ROAD_HALF - sAt(0)) / sRate);
+  const tRoadB = Math.max((-ROAD_HALF - sAt(0)) / sRate, (ROAD_HALF - sAt(0)) / sRate);
+  const roadPt = at(tRoad, 0);
+  const deckY = Math.min(
+    y0 + BASE_TOP - CORR_CLEAR - 1.6,
+    Math.max(y0 + 3.5, sampleGround(roadPt[0], roadPt[1]) + ROAD_CLEAR + SLAB),
+  );
+  const soffitY = deckY + CORR_CLEAR;
+
+  const extraCollision: number[][][] = [];
+  const extraCollisionLimits: Array<{ minHeight?: number; minY?: number } | undefined> = [];
+  const solid = (ring: P2[], limits?: { minHeight?: number; minY?: number }) => {
+    if (ring.length < 3) return;
+    extraCollision.push(ring);
+    extraCollisionLimits.push(limits);
+  };
+
+  // ---- Floors 1–2: the OSM outline, cut by Atherton and by the passage. ----
   const baseEast = clipHalfPlane(osm, (p) => sOf(p) - ROAD_HALF);
   const baseWest = clipHalfPlane(osm, (p) => -sOf(p) - ROAD_HALF);
-  // North-facing runs are a two-storey glass curtain (photos); the rest brick.
-  for (const ring of [baseEast, baseWest]) {
-    if (ring.length < 3) continue;
+  const baseWalls = (ring: P2[]) => {
+    if (ring.length < 3) return;
     const poly: RingPolygon = { outer: ring, holes: [] };
     const common = { bottomY, baseY: y0, topY: y0 + BASE_TOP, levels: null, seed: 0.37 };
+    // North-facing runs are a glass curtain (photos); the rest brick.
     push(
       keepByNormal(
         buildFacadeWalls(poly, { ...common, archetype: CURTAIN_ARCH, wallColor: new THREE.Color(CURTAIN_FRAME) }),
-        (nz) => nz < NORTH_NZ,
+        (_nx, nz) => nz < NORTH_NZ,
       ),
       smooth,
     );
@@ -145,19 +218,53 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
         buildFacadeWalls(poly, {
           ...common,
           archetype: FACADE_ARCHETYPES.modern_glass,
-          levels: 2,
+          levels: 3,
           wallColor: new THREE.Color(BRICK),
         }),
-        (nz) => nz >= NORTH_NZ,
+        (_nx, nz) => nz >= NORTH_NZ,
       ),
       brick,
     );
+  };
+  for (const half of [baseEast, baseWest]) {
+    if (half.length < 3) continue;
+    const left = clipHalfPlane(half, (p) => wOf(p) - CORR_HALF);
+    const right = clipHalfPlane(half, (p) => -wOf(p) - CORR_HALF);
+    const mid = clipHalfPlane(
+      clipHalfPlane(half, (p) => wOf(p) + CORR_HALF),
+      (p) => CORR_HALF - wOf(p),
+    );
+    baseWalls(left);
+    baseWalls(right);
+    solid(left);
+    solid(right);
+    if (mid.length >= 3) {
+      // Under the passage: solid to the deck; over it: the upper floor.
+      push(brickWalls(mid, bottomY, y0, deckY - SLAB), brick);
+      push(
+        buildFacadeWalls(
+          { outer: mid, holes: [] },
+          {
+            bottomY: soffitY,
+            baseY: soffitY,
+            topY: y0 + BASE_TOP,
+            archetype: FACADE_ARCHETYPES.blank,
+            levels: null,
+            seed: 0.4,
+            wallColor: new THREE.Color(PANEL),
+          },
+        ),
+        smooth,
+      );
+      solid(mid, { minHeight: deckY - 0.8 });
+    }
   }
 
-  // Brick piers at both kerbs, covering the cut faces of the base.
-  const towerRings: number[][][] = [];
-  for (const side of [1, -1]) {
-    const hits = lineHits(osm, (p) => side * sOf(p) - ROAD_HALF);
+  // Brick piers at both kerbs, open where the walkway passes.
+  const towerRings: P2[][] = [];
+  const gapHalf = CORR_HALF / Math.max(0.2, Math.abs(road[0] * side[0] + road[1] * side[1])) + 0.3;
+  for (const sgn of [1, -1]) {
+    const hits = lineHits(osm, (p) => sgn * sOf(p) - ROAD_HALF);
     if (hits.length < 2) continue;
     let tMin = Infinity;
     let tMax = -Infinity;
@@ -166,17 +273,22 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
       tMin = Math.min(tMin, t);
       tMax = Math.max(tMax, t);
     }
-    const sMid = side * (ROAD_HALF + 0.55);
-    const ring = parallelogram(
-      [ROAD_A[0] + across[0] * sMid, ROAD_A[1] + across[1] * sMid],
-      road,
-      across,
-      tMin + 1.2,
-      tMax - 1.2,
-      1.3,
-    );
-    towerRings.push(ring);
-    push(brickWalls(ring, bottomY, y0, y0 + BASE_TOP), brick);
+    const sMid = sgn * (ROAD_HALF + 0.55);
+    const base: P2 = [ROAD_A[0] + across[0] * sMid, ROAD_A[1] + across[1] * sMid];
+    // Road-t where the walkway centreline meets this pier line.
+    const tw = (sMid - sAt(0)) / sRate;
+    const cp = at(tw, 0);
+    const tc = (cp[0] - ROAD_A[0]) * road[0] + (cp[1] - ROAD_A[1]) * road[1];
+    const runs: Array<[number, number]> = [
+      [tMin + 1.2, Math.min(tMax - 1.2, tc - gapHalf)],
+      [Math.max(tMin + 1.2, tc + gapHalf), tMax - 1.2],
+    ];
+    for (const [a, b] of runs) {
+      if (b - a < 0.6) continue;
+      const ring = parallelogram(base, road, across, a, b, 1.3);
+      towerRings.push(ring);
+      push(brickWalls(ring, bottomY, y0, y0 + BASE_TOP), brick);
+    }
   }
 
   // ---- Floor 3: the cantilevered metal-and-glass ribbon. ----
@@ -230,66 +342,178 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   push(ringBand(ribbon, fin, sillY, 'up'), materials.frame, false);
   push(ringBand(ribbon, fin, sillY - 0.2, 'down'), materials.frame, false);
 
-  // ---- The bridge over North Atherton Street. ----
-  const roadHits = lineHits(osm, (p) => sOf(p));
-  if (roadHits.length >= 2) {
-    let tMin = Infinity;
-    let tMax = -Infinity;
-    for (const h of roadHits) {
-      const t = (h[0] - ROAD_A[0]) * road[0] + (h[1] - ROAD_A[1]) * road[1];
-      tMin = Math.min(tMin, t);
-      tMax = Math.max(tMax, t);
+  // ---- The student passage: deck, lit soffit, glazed bridge over Atherton. ----
+  const deckRing = strip(tIn - 0.4, tOut + 0.4, -CORR_HALF - 0.4, CORR_HALF + 0.4);
+  const deckPoly: RingPolygon = { outer: deckRing, holes: [] };
+  push(buildFootprintLid(deckPoly, deckY, 'up'), materials.trim);
+  push(buildFootprintLid(deckPoly, deckY - SLAB, 'down'), materials.trim, false);
+  push(plainWalls(deckRing, deckY - SLAB, deckY, true), materials.trim);
+  const soffitRing = strip(tIn - 0.2, tOut + 0.2, -CORR_HALF, CORR_HALF);
+  push(buildFootprintLid({ outer: soffitRing, holes: [] }, soffitY, 'down'), soffitMat, false);
+  // Rows of recessed lights along the passage ceiling.
+  const lamps = new QuadMesher();
+  for (let t = tIn + 1.5; t < tOut - 1; t += 3) {
+    for (const w of [-1.25, 1.25]) {
+      const r = strip(t - 0.7, t + 0.7, w - 0.16, w + 0.16);
+      lamps.quad(
+        [r[0]![0], soffitY - 0.03, r[0]![1]],
+        [r[1]![0], soffitY - 0.03, r[1]![1]],
+        [r[2]![0], soffitY - 0.03, r[2]![1]],
+        [r[3]![0], soffitY - 0.03, r[3]![1]],
+        [0, -1, 0],
+      );
     }
-    const tMid = (tMin + tMax) * 0.5;
-    const centre: P2 = [ROAD_A[0] + road[0] * tMid, ROAD_A[1] + road[1] * tMid];
-    // Long axis of the bridge runs across the road.
-    const span = ROAD_HALF + 1.0;
-    const walk = parallelogram(centre, across, road, -span, span, WALK_WIDTH * 0.5);
-    const walkPoly: RingPolygon = { outer: walk, holes: [] };
-    push(
-      buildFacadeWalls(walkPoly, {
-        bottomY: y0 + SLAB_TOP,
-        baseY: y0 + SLAB_TOP,
-        topY: y0 + WALK_TOP,
-        archetype: FACADE_ARCHETYPES.modern_glass,
-        levels: 1,
-        seed: 0.12,
-        wallColor: new THREE.Color(WALK_FRAME),
-      }),
-      smooth,
-    );
-    push(buildFootprintLid(walkPoly, y0 + WALK_TOP, 'up'), materials.roofs.metal, false);
-    // Pale concrete deck slab, a little wider than the glass.
-    const slab = parallelogram(centre, across, road, -span, span, WALK_WIDTH * 0.5 + 0.9);
-    const slabPoly: RingPolygon = { outer: slab, holes: [] };
-    push(plainWalls(slab, y0 + SLAB_BOTTOM, y0 + SLAB_TOP, true), materials.trim);
-    push(buildFootprintLid(slabPoly, y0 + SLAB_TOP, 'up'), materials.trim);
-    push(buildFootprintLid(slabPoly, y0 + SLAB_BOTTOM, 'down'), materials.trim, false);
-    // Dark recess between walkway roof and ribbon soffit.
-    const recess = parallelogram(centre, across, road, -span, span, WALK_WIDTH * 0.5 - 1.4);
-    push(plainWalls(recess, y0 + WALK_TOP, y0 + BASE_TOP + 0.05, true), materials.roofs.slate, false);
+  }
+  push(lamps.geometry(), lampMat, false);
+  // Over the road: glass sides, a metal roof, a dark recess up to the ribbon.
+  const tube = strip(tRoadA - 0.6, tRoadB + 0.6, -CORR_HALF, CORR_HALF);
+  push(
+    keepByNormal(
+      buildFacadeWalls(
+        { outer: tube, holes: [] },
+        {
+          bottomY: deckY,
+          baseY: deckY,
+          topY: soffitY,
+          archetype: FACADE_ARCHETYPES.modern_glass,
+          levels: 1,
+          seed: 0.12,
+          wallColor: new THREE.Color(TUBE_FRAME),
+        },
+      ),
+      (nx, nz) => Math.abs(nx * dir[0] + nz * dir[1]) < 0.5,
+    ),
+    smooth,
+  );
+  push(buildFootprintLid({ outer: tube, holes: [] }, soffitY + 0.25, 'up'), materials.roofs.metal, false);
+  push(plainWalls(tube, soffitY, soffitY + 0.25, true), materials.frame);
+  const recess = strip(tRoadA - 0.6, tRoadB + 0.6, -CORR_HALF + 1.2, CORR_HALF - 1.2);
+  push(plainWalls(recess, soffitY + 0.25, y0 + BASE_TOP + 0.05, true), materials.roofs.slate, false);
+  for (const sgn of [1, -1]) {
+    // Glass sides stop walkers on the bridge, not traffic beneath it.
+    solid(strip(tRoadA - 0.6, tRoadB + 0.6, sgn * CORR_HALF, sgn * (CORR_HALF + 0.3)), {
+      minY: deckY - 1.5,
+    });
   }
 
+  // ---- Open approach bridges down to grade at both ends. ----
+  const walkDecks: WalkDeck[] = [];
+  const deckAt = (t0: number, t1: number, ya: number, yb: number, half: number) => {
+    const a = at(t0, 0);
+    const b = at(t1, 0);
+    walkDecks.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], halfWidth: half, ya, yb });
+  };
+  deckAt(tIn - 0.4, tOut + 0.4, deckY, deckY, CORR_HALF);
+  const groundAtT = (t: number) => {
+    const p = at(t, 0);
+    return sampleGround(p[0], p[1]);
+  };
+  const deck = new QuadMesher();
+  const rail = new QuadMesher();
+  const led = new QuadMesher();
+  const coping2 = new QuadMesher();
+  for (const outward of [-1, 1]) {
+    const tStart = outward < 0 ? tIn - 0.4 : tOut + 0.4;
+    let len = 0;
+    let minGround = Infinity;
+    while (len < 90) {
+      len += 0.5;
+      const g = groundAtT(tStart + outward * len);
+      minGround = Math.min(minGround, g);
+      if (deckY - len * RAMP_GRADE <= g + 0.04) break;
+    }
+    const tEnd = tStart + outward * len;
+    const yEnd = Math.max(groundAtT(tEnd), deckY - len * RAMP_GRADE);
+    const ta = Math.min(tStart, tEnd);
+    const tb = Math.max(tStart, tEnd);
+    const hAt = (t: number) => deckY + ((yEnd - deckY) * Math.abs(t - tStart)) / len;
+    deckAt(tStart, tEnd, deckY, yEnd, RAMP_HALF);
+    const ha = hAt(ta);
+    const hb = hAt(tb);
+    const v = (t: number, w: number, y: number): V3 => {
+      const p = at(t, w);
+      return [p[0], y, p[1]];
+    };
+    // Walking surface.
+    deck.quad(v(ta, -RAMP_HALF, ha), v(tb, -RAMP_HALF, hb), v(tb, RAMP_HALF, hb), v(ta, RAMP_HALF, ha), [0, 1, 0]);
+    const bottom = minGround - 0.8;
+    for (const sgn of [-1, 1]) {
+      const wi = sgn * RAMP_HALF;
+      const wo = sgn * (RAMP_HALF + WALL_T);
+      const wallRing = [at(ta, wi), at(tb, wi), at(tb, wo), at(ta, wo)];
+      // Brick embankment and parapet in one sloped wall.
+      push(slopedBrick(wallRing, bottom, (x, z) => hAt(tOf([x, z])) + PARAPET_H), brick);
+      solid(wallRing);
+      // Stone coping, a little proud both sides.
+      const ci = sgn * (RAMP_HALF - 0.05);
+      const co = sgn * (RAMP_HALF + WALL_T + 0.05);
+      const c0 = PARAPET_H;
+      const c1 = PARAPET_H + 0.1;
+      coping2.quad(v(ta, ci, ha + c1), v(tb, ci, hb + c1), v(tb, co, hb + c1), v(ta, co, ha + c1), [0, 1, 0]);
+      for (const [w, n] of [
+        [ci, -sgn],
+        [co, sgn],
+      ] as const) {
+        coping2.quad(v(ta, w, ha + c0), v(tb, w, hb + c0), v(tb, w, hb + c1), v(ta, w, ha + c1), [
+          side[0] * n,
+          0,
+          side[1] * n,
+        ]);
+      }
+      // LED strip tucked under the coping on the walk side.
+      const wl = sgn * (RAMP_HALF - 0.01);
+      led.quad(v(ta, wl, ha + c0 - 0.07), v(tb, wl, hb + c0 - 0.07), v(tb, wl, hb + c0 - 0.01), v(ta, wl, ha + c0 - 0.01), [
+        -side[0] * sgn,
+        0,
+        -side[1] * sgn,
+      ]);
+      // Dark steel handrail on posts above the coping.
+      const wr = sgn * (RAMP_HALF + WALL_T * 0.5);
+      rail.bar(v(ta, wr, ha + 1.36), v(tb, wr, hb + 1.36), 0.03);
+      for (let t = ta + 0.3; t <= tb - 0.2; t += 2.4) {
+        const h = hAt(t);
+        rail.bar(v(t, wr, h + c1), v(t, wr, h + 1.36), 0.022);
+      }
+    }
+  }
+  push(deck.geometry(), materials.trim);
+  push(coping2.geometry(), materials.trim);
+  push(led.geometry(), ledMat, false);
+  push(rail.geometry(), steelMat);
+
   // ---- Brick box columns through and above the ribbon. ----
+  const crossesWalk = (ring: P2[]) => {
+    const ws = ring.map(wOf);
+    const ts = ring.map(tOf);
+    return (
+      Math.min(...ws) < CORR_HALF + 0.2 &&
+      Math.max(...ws) > -CORR_HALF - 0.2 &&
+      Math.max(...ts) > tIn - 1 &&
+      Math.min(...ts) < tOut + 1
+    );
+  };
+  const addTower = (ring: P2[], top: number) => {
+    // A column standing in the passage starts above it.
+    const over = crossesWalk(ring);
+    push(brickWalls(ring, over ? soffitY : bottomY, over ? soffitY : y0, y0 + top), brick);
+    push(buildFootprintLid({ outer: ring, holes: [] }, y0 + top, 'up'), materials.roofs.flat);
+    if (over) push(buildFootprintLid({ outer: ring, holes: [] }, soffitY, 'down'), soffitMat, false);
+    else towerRings.push(ring);
+  };
   for (const t of TOWER_GROUPS) {
     const ring = towerRing(osm, t.idx);
-    if (!ring) continue;
-    towerRings.push(ring);
-    push(brickWalls(ring, bottomY, y0, y0 + t.top), brick);
-    push(buildFootprintLid({ outer: ring, holes: [] }, y0 + t.top, 'up'), materials.roofs.flat);
+    if (ring) addTower(ring, t.top);
   }
   // Inferred (photos, no OSM notch): two box columns on the curved north face.
   for (const [i, top] of [
-    [10, 19.4],
-    [13, 19.0],
+    [10, 25.4],
+    [13, 25.0],
   ] as const) {
     const a = osm[i]!;
     const b = osm[(i + 1) % osm.length]!;
-    const ring = faceTower(osm, a, b, 6.2, 4.6, CANTILEVER + 0.9);
-    towerRings.push(ring);
-    push(brickWalls(ring, bottomY, y0, y0 + top), brick);
-    push(buildFootprintLid({ outer: ring, holes: [] }, y0 + top, 'up'), materials.roofs.flat);
+    addTower(faceTower(osm, a, b, 6.2, 4.6, CANTILEVER + 0.9), top);
   }
+  for (const r of towerRings) solid(r);
 
   const merged = mergePiecesByChunkMaterial(pieces, 'LandmarkWestgate', { groupByShadow: true });
   for (const mesh of merged.meshes) group.add(mesh);
@@ -297,21 +521,101 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   group.userData.disposeExtras = () => {
     merged.dispose();
     facade.dispose();
+    for (const m of ownMats) m.dispose();
   };
-
-  // Walk-under: solid only where the base stands, plus piers and towers.
-  const extraCollision: number[][][] = [];
-  if (baseEast.length >= 3) extraCollision.push(baseEast);
-  if (baseWest.length >= 3) extraCollision.push(baseWest);
-  for (const r of towerRings) extraCollision.push(r);
 
   return {
     group,
     windowSpecs: [],
     triangleEstimate: merged.triangleEstimate,
     extraCollision,
+    extraCollisionLimits,
+    walkDecks,
     replaceOutlineCollision: true,
   };
+}
+
+/** Flat-shaded quads and bars (position + normal only). */
+class QuadMesher {
+  private readonly pos: number[] = [];
+  private readonly nor: number[] = [];
+
+  /** Quad a-b-c-d, wound so its normal points along `want`. */
+  quad(a: V3, b: V3, c: V3, d: V3, want: V3): void {
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const vx = d[0] - a[0];
+    const vy = d[1] - a[1];
+    const vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    let order = [a, b, c, a, c, d];
+    if (nx * want[0] + ny * want[1] + nz * want[2] < 0) {
+      order = [a, c, b, a, d, c];
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    for (const p of order) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nor.push(nx, ny, nz);
+    }
+  }
+
+  /** Square bar of half-size `r` from p to q. */
+  bar(p: V3, q: V3, r: number): void {
+    const d = new THREE.Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]).normalize();
+    const s = Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-d.z, 0, d.x).normalize();
+    const u = new THREE.Vector3().crossVectors(s, d).normalize();
+    const corner = (o: V3, a: number, b: number): V3 => [
+      o[0] + (s.x * a + u.x * b) * r,
+      o[1] + (s.y * a + u.y * b) * r,
+      o[2] + (s.z * a + u.z * b) * r,
+    ];
+    const faces: Array<[number, number, number, number]> = [
+      [1, -1, 1, 1],
+      [-1, 1, -1, -1],
+      [-1, 1, 1, 1],
+      [1, -1, -1, -1],
+    ];
+    for (const [a0, a1, b0, b1] of faces) {
+      const want: V3 = [
+        s.x * (a0 + a1) + u.x * (b0 + b1),
+        s.y * (a0 + a1) + u.y * (b0 + b1),
+        s.z * (a0 + a1) + u.z * (b0 + b1),
+      ];
+      this.quad(corner(p, a0, b0), corner(q, a0, b0), corner(q, a1, b1), corner(p, a1, b1), want);
+    }
+  }
+
+  geometry(): THREE.BufferGeometry | null {
+    if (this.pos.length === 0) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    return geo;
+  }
+}
+
+/** Brick walls around `ring` whose top follows `topAt(x, z)` (ramps). */
+function slopedBrick(
+  ring: P2[],
+  bottomY: number,
+  topAt: (x: number, z: number) => number,
+): THREE.BufferGeometry | null {
+  const geo = brickWalls(ring, bottomY, bottomY, bottomY + 40);
+  if (!geo) return null;
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) > bottomY + 1) pos.setY(i, topAt(pos.getX(i), pos.getZ(i)));
+  }
+  return geo;
 }
 
 // ---------------------------------------------------------------------------
@@ -546,15 +850,15 @@ function ringBand(inner: readonly P2[], outer: readonly P2[], y: number, facing:
   return geo;
 }
 
-/** Keep only the wall triangles whose outward normal z passes `test`. */
+/** Keep only the wall triangles whose outward normal (x, z) passes `test`. */
 function keepByNormal(
   geo: THREE.BufferGeometry | null,
-  test: (nz: number) => boolean,
+  test: (nx: number, nz: number) => boolean,
 ): THREE.BufferGeometry | null {
   if (!geo) return null;
   const nor = geo.getAttribute('normal');
   const keep: number[] = [];
-  for (let t = 0; t < nor.count; t += 3) if (test(nor.getZ(t))) keep.push(t);
+  for (let t = 0; t < nor.count; t += 3) if (test(nor.getX(t), nor.getZ(t))) keep.push(t);
   if (keep.length === 0) {
     geo.dispose();
     return null;

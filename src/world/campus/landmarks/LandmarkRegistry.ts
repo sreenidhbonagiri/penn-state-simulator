@@ -1,3 +1,4 @@
+import type { WalkDeck } from '../../walkDecks';
 import type * as THREE from 'three';
 import type { WorldBuilding, WorldData } from '../../../data/WorldData';
 import type { ArchitectureMaterials } from '../architecture/MaterialPalette';
@@ -43,6 +44,10 @@ export interface LandmarkResult {
    * (e.g. Westgate, whose outline spans a street the player walks under).
    */
   replaceOutlineCollision?: boolean;
+  /** Height limits for `extraCollision` rings, by index (absolute Y). */
+  extraCollisionLimits?: Array<{ minHeight?: number; minY?: number } | undefined>;
+  /** Raised walking surfaces in world XZ / absolute Y. */
+  walkDecks?: WalkDeck[];
 }
 
 export type LandmarkBuilder = (ctx: LandmarkContext) => LandmarkResult;

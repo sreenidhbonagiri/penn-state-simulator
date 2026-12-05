@@ -1,3 +1,4 @@
+import type { WalkDeck } from './walkDecks';
 import * as THREE from 'three';
 import type { WorldData } from '../data/WorldData';
 import { pointInSolid, ringToVec2, type PolygonFootprint } from './Collision';
@@ -68,6 +69,7 @@ export interface CampusWorldResult {
   terrainSampler: TerrainSampler;
   /** Walkable ground: terrain plus the drawn pavement lift on paths/roads. */
   sampleGround: (x: number, z: number) => number;
+  walkDecks: WalkDeck[];
   setChunkDebugVisible: (visible: boolean) => void;
   /** Per-frame: grass patch follows the viewer, wind time advances. */
   update: (x: number, z: number, timeSeconds: number) => void;
@@ -347,6 +349,7 @@ export function createCampusWorld(
       : { text: 'Elevation: USGS 3DEP', url: 'https://www.usgs.gov/3d-elevation-program' },
     terrainSampler,
     sampleGround: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
+    walkDecks: buildings.walkDecks,
     setChunkDebugVisible: (visible: boolean) => {
       chunkDebug.visible = visible;
     },

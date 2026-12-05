@@ -50,6 +50,7 @@ import { createBeaverStadiumLandmark } from './landmarks/BeaverStadium';
 import { LANDMARK_BUILDERS } from './landmarks/LandmarkRegistry';
 import { ensureFacadeDetailInTree } from '../facadeDetail';
 import { findCoplanarInsets, visualFootprint } from './coplanarWalls';
+import type { WalkDeck } from '../walkDecks';
 import {
   mergePiecesByChunkMaterial,
   meshToMergePieces,
@@ -66,6 +67,7 @@ export interface BuildingGenerationResult {
   windowCount: number;
   detailed: boolean;
   disposeExtras: () => void;
+  walkDecks: WalkDeck[];
 }
 
 export interface BuildingGenerationOptions {
@@ -96,6 +98,7 @@ export function generateBuildings(
   const windowSpecs: FacadeWindowSpec[] = [];
   const disposers: Array<() => void> = [];
   const collisionIds = new Set<string>();
+  const walkDecks: WalkDeck[] = [];
 
   const archMats: ArchitectureMaterials | null = detailed
     ? createArchitectureMaterials()
@@ -267,12 +270,16 @@ export function generateBuildings(
         addCollision(outline, collisionFootprints, collisionIds);
       }
       (result.extraCollision ?? []).forEach((ring, i) => {
+        const limits = result.extraCollisionLimits?.[i];
         collisionFootprints.push({
           id: `${id}:extra${i}`,
           vertices: ringToVec2(ring),
           holes: [],
+          ...(limits?.minHeight !== undefined ? { minHeight: limits.minHeight } : {}),
+          ...(limits?.minY !== undefined ? { minY: limits.minY } : {}),
         });
       });
+      walkDecks.push(...(result.walkDecks ?? []));
     }
   }
 
@@ -554,6 +561,7 @@ export function generateBuildings(
     triangleEstimate,
     windowCount: windowSpecs.length,
     detailed,
+    walkDecks,
     disposeExtras: () => {
       for (const dispose of disposers) dispose();
     },

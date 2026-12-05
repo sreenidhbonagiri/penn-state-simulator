@@ -8,13 +8,25 @@ export interface PolygonFootprint {
   id: string;
   vertices: readonly Vec2[];
   holes?: readonly (readonly Vec2[])[];
-  /** If set, this solid only collides when the player center is below this Y. */
+  /** If set, this solid only collides when the body's height is below this Y. */
   minHeight?: number;
+  /** If set, this solid only collides when the body's height is at or above this Y. */
+  minY?: number;
+}
+
+/** False when a height-limited footprint does not apply to a body at `y`. */
+export function footprintAppliesAt(fp: PolygonFootprint, y: number | undefined): boolean {
+  if (y === undefined) return fp.minY === undefined;
+  if (fp.minHeight !== undefined && y >= fp.minHeight) return false;
+  if (fp.minY !== undefined && y < fp.minY) return false;
+  return true;
 }
 
 export interface CollisionBody {
   position: Vec2;
   radius: number;
+  /** Feet height; height-limited footprints are filtered against it. */
+  y?: number;
 }
 
 export interface CollisionResolveResult {
@@ -245,6 +257,7 @@ export function resolveCircleAgainstFootprints(
   for (let iteration = 0; iteration < iterations; iteration++) {
     let moved = false;
     for (const footprint of footprints) {
+      if (!footprintAppliesAt(footprint, body.y)) continue;
       const result = separateCircleFromPolygon(
         { position, radius: body.radius },
         footprint,
@@ -290,7 +303,7 @@ export function moveCircleWithCollisions(
       z: position.z + desiredDelta.z / steps,
     };
     const resolved = resolveCircleAgainstFootprints(
-      { position, radius: body.radius },
+      body.y === undefined ? { position, radius: body.radius } : { position, radius: body.radius, y: body.y },
       footprints,
       iterations,
     );

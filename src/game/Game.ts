@@ -258,6 +258,7 @@ export class Game {
       spawnYaw: this.world.spawnYaw,
       bounds: this.world.bounds,
       groundSampler: (x, z) => this.world.sampleGround(x, z),
+      surfaceSampler: (x, z, refY) => this.world.sampleSurface(x, z, refY),
       rig: avatarParam === 'classic' ? 'classic' : 'stylized',
     });
     this.world.scene.add(this.player.object);
