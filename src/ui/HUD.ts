@@ -3,13 +3,20 @@ import {
   type GameSettings,
   type GraphicsQuality,
 } from './Settings';
+import {
+  LOOK_OPTIONS,
+  LOOK_PARTS,
+  DEFAULT_LOOK,
+  type Look,
+  type LookPart,
+} from '../game/character/appearance';
 
 export type GameScreen =
   | 'loading'
   | 'title'
+  | 'customize'
   | 'playing'
   | 'paused'
-  | 'controls'
   | 'settings'
   | 'error';
 
@@ -17,16 +24,50 @@ export interface HUDHandlers {
   onPlay: () => void;
   onResume: () => void;
   onReturnToTitle: () => void;
-  onOpenControls: () => void;
+  onOpenCustomize: () => void;
   onOpenSettings: () => void;
   onCloseOverlay: () => void;
   onSettingsChanged: (settings: GameSettings) => void;
+  onLookChanged: (look: Look) => void;
+  onTimeOfDay: (hour: number) => void;
 }
 
 export interface AttributionInfo {
   text: string;
   url: string;
 }
+
+/** Times offered in Settings (and cycled by N). */
+export const TIME_CHOICES: Array<{ hour: number; label: string }> = [
+  { hour: 9, label: 'Morning · 9:00' },
+  { hour: 13, label: 'Midday · 13:00' },
+  { hour: 16.5, label: 'Afternoon · 16:30' },
+  { hour: 17.8, label: 'Golden hour · 17:48' },
+  { hour: 18.6, label: 'Sunset · 18:36' },
+  { hour: 19.3, label: 'Dusk · 19:18' },
+  { hour: 22, label: 'Night · 22:00' },
+];
+
+const PART_LABELS: Record<LookPart, string> = {
+  skin: 'Skin',
+  hair: 'Hair',
+  hoodie: 'Hoodie',
+  pants: 'Pants',
+  shoes: 'Shoes',
+};
+
+const CONTROLS: Array<[string[], string]> = [
+  [['W', 'A', 'S', 'D'], 'Walk · steer the bike'],
+  [['Shift'], 'Run · pedal harder'],
+  [['Space'], 'Jump'],
+  [['B'], 'Get on or off the bike'],
+  [['Mouse'], 'Look · wheel to zoom'],
+  [['V'], 'First or third person'],
+  [['M'], 'Campus map'],
+  [['N'], 'Next time of day'],
+  [['R'], 'Back to the start'],
+  [['Esc'], 'Pause'],
+];
 
 /**
  * CSS degrees for the compass N marker. Player yaw uses Three.js −Z forward
@@ -36,15 +77,19 @@ export function compassRotationDegrees(playerYaw: number): number {
   return (playerYaw * 180) / Math.PI;
 }
 
+function hex(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+
 /**
- * Minimal DOM overlay: title, controls, settings, pause, map hook, FPS, attribution.
+ * DOM overlay. Brand rules: one font, one text colour (hierarchy by opacity
+ * only), one glass panel style. All player options live in one Settings panel.
  */
 export class HUD {
   private readonly root: HTMLElement;
-  private readonly loadingScreen: HTMLElement;
   private readonly titleScreen: HTMLElement;
+  private readonly customizeScreen: HTMLElement;
   private readonly pauseScreen: HTMLElement;
-  private readonly controlsScreen: HTMLElement;
   private readonly settingsScreen: HTMLElement;
   private readonly errorScreen: HTMLElement;
   private readonly fpsLabel: HTMLElement;
@@ -52,11 +97,14 @@ export class HUD {
   private readonly compassLabel: HTMLElement;
   private readonly hudChrome: HTMLElement;
   private readonly attributionLabel: HTMLAnchorElement;
+  private readonly titleFade: HTMLElement;
   private settings: GameSettings = { ...DEFAULT_SETTINGS };
+  private look: Look = { ...DEFAULT_LOOK };
   private showFps = false;
   private fpsFrames = 0;
   private fpsTimer = 0;
   private shownFps = 0;
+  private shotName = '';
   private readonly handlers: HUDHandlers;
 
   constructor(root: HTMLElement, handlers: HUDHandlers) {
@@ -65,116 +113,147 @@ export class HUD {
     this.root.innerHTML = '';
     this.root.className = 'ui-root';
 
-    this.loadingScreen = document.createElement('section');
-    this.loadingScreen.className = 'overlay loading-screen';
-    this.loadingScreen.innerHTML = `
-      <div class="panel">
-        <p class="eyebrow">University Park</p>
-        <h1>Loading campus</h1>
-        <p class="subtitle" data-role="loading-message">Reading OpenStreetMap world data…</p>
+    this.titleScreen = document.createElement('section');
+    this.titleScreen.className = 'screen title-screen hidden';
+    this.titleScreen.innerHTML = `
+      <div class="title-shade" aria-hidden="true"></div>
+      <div class="title-column">
+        <p class="eyebrow">University Park, Pennsylvania</p>
+        <h1 class="title-wordmark">Penn State<br />Simulator</h1>
+        <p class="tagline">Walk or ride across campus on a calm October afternoon.</p>
+        <nav class="title-menu" aria-label="Main menu">
+          <button type="button" class="button primary" data-action="play">Play</button>
+          <button type="button" class="button" data-action="customize">Customize</button>
+          <button type="button" class="button" data-action="settings">Settings</button>
+        </nav>
+        <p class="fineprint">An unofficial fan project, not affiliated with The Pennsylvania State University.
+          Built from OpenStreetMap and USGS public data.</p>
+      </div>
+      <div class="title-caption" aria-live="polite">
+        <span class="caption-name" data-role="shot-name"></span>
+        <span class="caption-text" data-role="shot-caption"></span>
       </div>
     `;
+    this.titleFade = document.createElement('div');
+    this.titleFade.className = 'title-fade';
+    this.titleFade.setAttribute('aria-hidden', 'true');
+    this.titleScreen.append(this.titleFade);
 
-    this.titleScreen = document.createElement('section');
-    this.titleScreen.className = 'overlay title-screen hidden';
-    this.titleScreen.innerHTML = `
-      <div class="panel title-panel">
-        <p class="eyebrow">Unofficial fan project</p>
-        <h1>Penn State Simulator</h1>
-        <p class="subtitle">University Park, Pennsylvania</p>
-        <p class="disclaimer">Not affiliated with The Pennsylvania State University. Built from OpenStreetMap and USGS public data for free exploration.</p>
+    this.customizeScreen = document.createElement('section');
+    this.customizeScreen.className = 'screen customize-screen hidden';
+    this.customizeScreen.innerHTML = `
+      <div class="glass customize-panel">
+        <p class="eyebrow">Customize</p>
+        <h2>Your student</h2>
+        ${LOOK_PARTS.map(
+          (part) => `
+          <div class="look-row">
+            <span class="look-label">${PART_LABELS[part]}<span class="look-value" data-look-value="${part}"></span></span>
+            <div class="swatches" role="radiogroup" aria-label="${PART_LABELS[part]}">
+              ${LOOK_OPTIONS[part]
+                .map(
+                  (s, i) =>
+                    `<button type="button" class="swatch" role="radio" data-part="${part}" data-index="${i}"
+                      aria-label="${s.label}" title="${s.label}" style="--swatch:${hex(s.color)}"></button>`,
+                )
+                .join('')}
+            </div>
+          </div>`,
+        ).join('')}
         <div class="button-row">
-          <button type="button" class="primary-button" data-action="play">Play</button>
-          <button type="button" class="secondary-button" data-action="controls">Controls</button>
-          <button type="button" class="secondary-button" data-action="settings">Settings</button>
+          <button type="button" class="button" data-action="randomize">Surprise me</button>
+          <button type="button" class="button primary" data-action="close-overlay">Done</button>
         </div>
       </div>
     `;
 
     this.pauseScreen = document.createElement('section');
-    this.pauseScreen.className = 'overlay pause-screen hidden';
+    this.pauseScreen.className = 'screen overlay pause-screen hidden';
     this.pauseScreen.innerHTML = `
-      <div class="panel">
-        <h1>Paused</h1>
-        <p class="subtitle">Pointer lock released.</p>
-        <div class="button-row">
-          <button type="button" class="primary-button" data-action="resume">Resume</button>
-          <button type="button" class="secondary-button" data-action="settings">Settings</button>
-          <button type="button" class="secondary-button" data-action="title">Title</button>
+      <div class="glass menu-panel">
+        <p class="eyebrow">Paused</p>
+        <h2>Take a breather</h2>
+        <div class="stack">
+          <button type="button" class="button primary" data-action="resume">Resume</button>
+          <button type="button" class="button" data-action="settings">Settings</button>
+          <button type="button" class="button" data-action="title">Title screen</button>
         </div>
       </div>
     `;
 
-    this.controlsScreen = document.createElement('section');
-    this.controlsScreen.className = 'overlay controls-screen hidden';
-    this.controlsScreen.innerHTML = `
-      <div class="panel">
-        <h1>Controls</h1>
-        <ul class="controls-list">
-          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
-          <li><kbd>Shift</kbd> Sprint</li>
-          <li><kbd>Space</kbd> Jump</li>
-          <li>Mouse Look · wheel Zoom</li>
-          <li><kbd>V</kbd> First / third person</li>
-          <li><kbd>M</kbd> Campus map</li>
-          <li><kbd>Esc</kbd> Pause</li>
-          <li><kbd>R</kbd> Reset to spawn</li>
-        </ul>
-        <button type="button" class="primary-button" data-action="close-overlay">Back</button>
-      </div>
-    `;
-
     this.settingsScreen = document.createElement('section');
-    this.settingsScreen.className = 'overlay settings-screen hidden';
+    this.settingsScreen.className = 'screen overlay settings-screen hidden';
     this.settingsScreen.innerHTML = `
-      <div class="panel">
-        <h1>Settings</h1>
-        <label class="setting-row">Mouse sensitivity
-          <input data-setting="mouseSensitivity" type="range" min="0.0008" max="0.005" step="0.0001" />
-        </label>
-        <label class="setting-row">Camera distance
-          <input data-setting="cameraDistance" type="range" min="2.2" max="14" step="0.1" />
-        </label>
-        <label class="setting-row">Graphics quality
-          <select data-setting="graphicsQuality">
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </label>
-        <label class="setting-row checkbox-row">
-          <input data-setting="showFps" type="checkbox" /> Show FPS
-        </label>
-        <button type="button" class="primary-button" data-action="close-overlay">Done</button>
+      <div class="glass settings-panel">
+        <p class="eyebrow">Settings</p>
+        <div class="settings-columns">
+          <div>
+            <h2>Game</h2>
+            <label class="setting-row">Time of day
+              <select data-setting="timeOfDay">
+                ${TIME_CHOICES.map((t) => `<option value="${t.hour}">${t.label}</option>`).join('')}
+              </select>
+            </label>
+            <label class="setting-row">Graphics
+              <select data-setting="graphicsQuality">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label class="setting-row">Mouse sensitivity
+              <input data-setting="mouseSensitivity" type="range" min="0.0008" max="0.005" step="0.0001" />
+            </label>
+            <label class="setting-row">Camera distance
+              <input data-setting="cameraDistance" type="range" min="2.2" max="14" step="0.1" />
+            </label>
+            <label class="setting-row toggle-row">
+              <input data-setting="showFps" type="checkbox" /> Show frame rate
+            </label>
+          </div>
+          <div>
+            <h2>Controls</h2>
+            <ul class="controls-list">
+              ${CONTROLS.map(
+                ([keys, what]) =>
+                  `<li><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</span><span>${what}</span></li>`,
+              ).join('')}
+            </ul>
+          </div>
+        </div>
+        <div class="button-row end">
+          <button type="button" class="button primary" data-action="close-overlay">Done</button>
+        </div>
       </div>
     `;
 
     this.errorScreen = document.createElement('section');
-    this.errorScreen.className = 'overlay error-screen hidden';
+    this.errorScreen.className = 'screen overlay error-screen hidden';
     this.errorScreen.innerHTML = `
-      <div class="panel">
-        <h1>Unable to start</h1>
-        <p class="subtitle" data-role="error-message">This browser could not create a WebGL context.</p>
+      <div class="glass menu-panel">
+        <p class="eyebrow">Something went wrong</p>
+        <h2>Unable to start</h2>
+        <p class="body-text" data-role="error-message">This browser could not create a WebGL context.</p>
       </div>
     `;
 
     this.hudChrome = document.createElement('div');
     this.hudChrome.className = 'hud-chrome hidden';
     this.hudChrome.innerHTML = `
-      <div class="hud-chip">M Map · B Bike · V Camera · N Time · Esc Pause</div>
+      <div class="glass chip"><kbd>M</kbd> Map <kbd>B</kbd> Bike <kbd>V</kbd> Camera <kbd>N</kbd> Time <kbd>Esc</kbd> Pause</div>
     `;
 
     this.fpsLabel = document.createElement('div');
-    this.fpsLabel.className = 'fps-label hidden';
-    this.fpsLabel.textContent = 'FPS --';
+    this.fpsLabel.className = 'glass chip fps-label hidden';
+    this.fpsLabel.textContent = '-- fps';
 
     this.hintLabel = document.createElement('div');
-    this.hintLabel.className = 'hint-label hidden';
-    this.hintLabel.textContent = 'Click the game to capture the mouse';
+    this.hintLabel.className = 'glass chip hint-label hidden';
+    this.hintLabel.textContent = 'Click to look around with the mouse';
 
     this.compassLabel = document.createElement('div');
-    this.compassLabel.className = 'compass-label hidden';
-    this.compassLabel.textContent = 'N';
+    this.compassLabel.className = 'glass compass-label hidden';
+    this.compassLabel.innerHTML = '<span>N</span>';
 
     this.attributionLabel = document.createElement('a');
     this.attributionLabel.className = 'attribution-label hidden';
@@ -184,10 +263,9 @@ export class HUD {
     this.attributionLabel.href = 'https://www.openstreetmap.org/copyright';
 
     this.root.append(
-      this.loadingScreen,
       this.titleScreen,
+      this.customizeScreen,
       this.pauseScreen,
-      this.controlsScreen,
       this.settingsScreen,
       this.errorScreen,
       this.hudChrome,
@@ -197,39 +275,62 @@ export class HUD {
       this.attributionLabel,
     );
 
-    this.bindActions(this.titleScreen);
-    this.bindActions(this.pauseScreen);
-    this.bindActions(this.controlsScreen);
-    this.bindActions(this.settingsScreen);
+    for (const screen of [this.titleScreen, this.customizeScreen, this.pauseScreen, this.settingsScreen]) {
+      this.bindActions(screen);
+    }
     this.wireSettingsInputs();
+    this.wireSwatches();
   }
 
   setSettings(settings: GameSettings): void {
     this.settings = { ...settings };
     this.showFps = settings.showFps;
     this.syncSettingsForm();
-    this.fpsLabel.classList.toggle(
-      'hidden',
-      !this.showFps || this.fpsLabel.classList.contains('force-hidden'),
-    );
   }
 
   getSettings(): GameSettings {
     return { ...this.settings };
   }
 
-  setLoadingMessage(message: string): void {
-    const el = this.loadingScreen.querySelector('[data-role="loading-message"]');
-    if (el) el.textContent = message;
+  setLook(look: Look): void {
+    this.look = { ...look };
+    for (const part of LOOK_PARTS) {
+      this.customizeScreen.querySelectorAll<HTMLElement>(`[data-part="${part}"]`).forEach((el) => {
+        const on = Number(el.dataset.index) === look[part];
+        el.classList.toggle('selected', on);
+        el.setAttribute('aria-checked', String(on));
+      });
+      const value = this.customizeScreen.querySelector(`[data-look-value="${part}"]`);
+      if (value) value.textContent = LOOK_OPTIONS[part][look[part]]!.label;
+    }
   }
 
+  /** Select the Settings time choice closest to `hour`. */
+  setTimeOfDay(hour: number): void {
+    const select = this.settingsScreen.querySelector<HTMLSelectElement>('[data-setting="timeOfDay"]');
+    if (!select) return;
+    let best = TIME_CHOICES[0]!;
+    for (const t of TIME_CHOICES) if (Math.abs(t.hour - hour) < Math.abs(best.hour - hour)) best = t;
+    select.value = String(best.hour);
+  }
+
+  /** Title flyover caption and fade (0 clear .. 1 dark). */
+  setTitleShot(name: string, caption: string, fade: number): void {
+    if (name !== this.shotName) {
+      this.shotName = name;
+      const n = this.titleScreen.querySelector('[data-role="shot-name"]');
+      const c = this.titleScreen.querySelector('[data-role="shot-caption"]');
+      if (n) n.textContent = name;
+      if (c) c.textContent = caption;
+    }
+    this.titleFade.style.opacity = fade.toFixed(3);
+  }
+
+  /** Kept for the sandbox environment's title copy. */
   setEnvironmentCopy(environment: 'campus' | 'sandbox'): void {
-    const subtitle = this.titleScreen.querySelector('.subtitle');
-    if (subtitle) {
-      subtitle.textContent =
-        environment === 'sandbox'
-          ? 'Temporary sandbox · University Park campus is the default.'
-          : 'University Park, Pennsylvania';
+    const tagline = this.titleScreen.querySelector('.tagline');
+    if (tagline && environment === 'sandbox') {
+      tagline.textContent = 'Temporary sandbox · University Park campus is the default.';
     }
   }
 
@@ -245,21 +346,24 @@ export class HUD {
 
   setScreen(screen: GameScreen, errorMessage?: string): void {
     const playing = screen === 'playing';
-    this.loadingScreen.classList.toggle('hidden', screen !== 'loading');
     this.titleScreen.classList.toggle('hidden', screen !== 'title');
+    this.customizeScreen.classList.toggle('hidden', screen !== 'customize');
     this.pauseScreen.classList.toggle('hidden', screen !== 'paused');
-    this.controlsScreen.classList.toggle('hidden', screen !== 'controls');
     this.settingsScreen.classList.toggle('hidden', screen !== 'settings');
     this.errorScreen.classList.toggle('hidden', screen !== 'error');
     this.hudChrome.classList.toggle('hidden', !playing);
     this.compassLabel.classList.toggle('hidden', !playing);
     this.hintLabel.classList.toggle('hidden', !playing);
     this.fpsLabel.classList.toggle('hidden', !playing || !this.showFps);
+    this.root.dataset.screen = screen;
 
     if (screen === 'error' && errorMessage) {
       const message = this.errorScreen.querySelector('[data-role="error-message"]');
       if (message) message.textContent = errorMessage;
     }
+    // Keyboard users land on the screen's first button.
+    const first = this.root.querySelector<HTMLElement>(`.screen:not(.hidden) .button.primary`);
+    if (first && screen !== 'playing') first.focus({ preventScroll: true });
   }
 
   setPointerHintVisible(visible: boolean): void {
@@ -276,7 +380,7 @@ export class HUD {
     this.fpsTimer += deltaSeconds;
     if (this.fpsTimer >= 0.5) {
       this.shownFps = Math.round(this.fpsFrames / this.fpsTimer);
-      this.fpsLabel.textContent = `FPS ${this.shownFps}`;
+      this.fpsLabel.textContent = `${this.shownFps} fps`;
       this.fpsFrames = 0;
       this.fpsTimer = 0;
     }
@@ -293,26 +397,40 @@ export class HUD {
         if (action === 'play') this.handlers.onPlay();
         if (action === 'resume') this.handlers.onResume();
         if (action === 'title') this.handlers.onReturnToTitle();
-        if (action === 'controls') this.handlers.onOpenControls();
+        if (action === 'customize') this.handlers.onOpenCustomize();
         if (action === 'settings') this.handlers.onOpenSettings();
         if (action === 'close-overlay') this.handlers.onCloseOverlay();
+        if (action === 'randomize') {
+          const look = { ...this.look };
+          for (const part of LOOK_PARTS) look[part] = Math.floor(Math.random() * LOOK_OPTIONS[part].length);
+          this.setLook(look);
+          this.handlers.onLookChanged(look);
+        }
       });
     });
   }
 
+  private wireSwatches(): void {
+    this.customizeScreen.querySelectorAll<HTMLElement>('.swatch').forEach((el) => {
+      el.addEventListener('click', () => {
+        const part = el.dataset.part as LookPart;
+        const look = { ...this.look, [part]: Number(el.dataset.index) };
+        this.setLook(look);
+        this.handlers.onLookChanged(look);
+      });
+    });
+  }
+
+  private field<T extends HTMLElement>(name: string): T | null {
+    return this.settingsScreen.querySelector<T>(`[data-setting="${name}"]`);
+  }
+
   private wireSettingsInputs(): void {
-    const sens = this.settingsScreen.querySelector<HTMLInputElement>(
-      '[data-setting="mouseSensitivity"]',
-    );
-    const dist = this.settingsScreen.querySelector<HTMLInputElement>(
-      '[data-setting="cameraDistance"]',
-    );
-    const quality = this.settingsScreen.querySelector<HTMLSelectElement>(
-      '[data-setting="graphicsQuality"]',
-    );
-    const fps = this.settingsScreen.querySelector<HTMLInputElement>(
-      '[data-setting="showFps"]',
-    );
+    const sens = this.field<HTMLInputElement>('mouseSensitivity');
+    const dist = this.field<HTMLInputElement>('cameraDistance');
+    const quality = this.field<HTMLSelectElement>('graphicsQuality');
+    const fps = this.field<HTMLInputElement>('showFps');
+    const time = this.field<HTMLSelectElement>('timeOfDay');
     const emit = (): void => {
       this.settings = {
         mouseSensitivity: Number(sens?.value ?? this.settings.mouseSensitivity),
@@ -327,21 +445,14 @@ export class HUD {
     dist?.addEventListener('input', emit);
     quality?.addEventListener('change', emit);
     fps?.addEventListener('change', emit);
+    time?.addEventListener('change', () => this.handlers.onTimeOfDay(Number(time.value)));
   }
 
   private syncSettingsForm(): void {
-    const sens = this.settingsScreen.querySelector<HTMLInputElement>(
-      '[data-setting="mouseSensitivity"]',
-    );
-    const dist = this.settingsScreen.querySelector<HTMLInputElement>(
-      '[data-setting="cameraDistance"]',
-    );
-    const quality = this.settingsScreen.querySelector<HTMLSelectElement>(
-      '[data-setting="graphicsQuality"]',
-    );
-    const fps = this.settingsScreen.querySelector<HTMLInputElement>(
-      '[data-setting="showFps"]',
-    );
+    const sens = this.field<HTMLInputElement>('mouseSensitivity');
+    const dist = this.field<HTMLInputElement>('cameraDistance');
+    const quality = this.field<HTMLSelectElement>('graphicsQuality');
+    const fps = this.field<HTMLInputElement>('showFps');
     if (sens) sens.value = String(this.settings.mouseSensitivity);
     if (dist) dist.value = String(this.settings.cameraDistance);
     if (quality) quality.value = this.settings.graphicsQuality;

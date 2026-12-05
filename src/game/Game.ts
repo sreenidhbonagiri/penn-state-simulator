@@ -3,7 +3,10 @@ import { InputManager } from './InputManager';
 import { Player, dampAngle } from './Player';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 import { World, type WorldEnvironment } from '../world/World';
-import { HUD, type GameScreen } from '../ui/HUD';
+import { HUD, TIME_CHOICES, type GameScreen } from '../ui/HUD';
+import type { BootScreen } from '../ui/BootScreen';
+import { flyoverFrame } from './TitleFlyover';
+import { applyLook, loadLook, saveLook, type Look } from './character/appearance';
 import { loadWorldData } from '../data/loadWorldData';
 import type { WorldData } from '../data/WorldData';
 import { loadTerrainGrid, type TerrainGrid } from '../world/terrain/TerrainData';
@@ -22,7 +25,7 @@ import { parseHour, sampleTimeOfDay } from '../world/timeOfDay';
 installTwoToneLighting();
 
 /** Hours the N key steps through: morning, noon, afternoon, golden hour, sunset, dusk, night. */
-const TIME_PRESETS = [9, 13, 16.5, 17.8, 18.6, 19.3, 22];
+const TIME_PRESETS = TIME_CHOICES.map((t) => t.hour);
 import { SkinnedStudent, loadSkinnedStudentAssets } from './character/SkinnedStudent';
 
 export interface GameOptions {
@@ -34,6 +37,8 @@ export interface GameOptions {
   topDown?: boolean;
   detailedBuildings?: boolean;
   debugWindows?: boolean;
+  /** Boot screen painted by index.html (progress and load errors). */
+  boot?: BootScreen;
 }
 
 function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
@@ -167,23 +172,13 @@ export class Game {
 
   static async create(options: GameOptions): Promise<Game> {
     const environment = resolveEnvironment(options.environment);
-    const hudBootstrap = new HUD(options.uiRoot, {
-      onPlay: () => undefined,
-      onResume: () => undefined,
-      onReturnToTitle: () => undefined,
-      onOpenControls: () => undefined,
-      onOpenSettings: () => undefined,
-      onCloseOverlay: () => undefined,
-      onSettingsChanged: () => undefined,
-    });
-    hudBootstrap.setScreen('loading');
-
+    const boot = options.boot;
+    const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     try {
       let worldData = options.worldData;
       let terrainGrid = options.terrainGrid;
       if (environment === 'campus') {
-        hudBootstrap.setLoadingMessage('Fetching campus world + terrain…');
-        const started = performance.now();
+        boot?.setProgress(0.12, 'Downloading the campus map and terrain…');
         const [world, terrain] = await Promise.all([
           worldData ? Promise.resolve(worldData) : loadWorldData('/data/world.json'),
           terrainGrid
@@ -192,20 +187,24 @@ export class Game {
         ]);
         worldData = world;
         terrainGrid = terrain;
-        const fetchMs = performance.now() - started;
-        hudBootstrap.setLoadingMessage(
-          `Building campus geometry… (${fetchMs.toFixed(0)} ms data load)`,
+        boot?.setProgress(
+          0.55,
+          `Raising ${world.buildings.length.toLocaleString()} buildings, paths and trees…`,
         );
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        // Two frames so the message paints before the main thread is busy.
+        await nextFrame();
+        await nextFrame();
       }
       const next: GameOptions = { ...options, environment };
       if (worldData) next.worldData = worldData;
       if (terrainGrid) next.terrainGrid = terrainGrid;
-      return new Game(next);
+      const game = new Game(next);
+      boot?.setProgress(0.92, 'Lighting the sky…');
+      return game;
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Failed to load campus world data.';
-      hudBootstrap.setScreen('error', message);
+      boot?.fail(`Could not load the campus: ${message}`, 'Check your connection, then reload the page.');
       throw error;
     }
   }
@@ -287,11 +286,16 @@ export class Game {
       onPlay: () => this.startPlaying(),
       onResume: () => this.resume(),
       onReturnToTitle: () => this.returnToTitle(),
-      onOpenControls: () => this.openControls(),
+      onOpenCustomize: () => this.openCustomize(),
       onOpenSettings: () => this.openSettings(),
       onCloseOverlay: () => this.closeOverlay(),
       onSettingsChanged: (settings) => this.applySettings(settings),
+      onLookChanged: (look) => this.setLook(look),
+      onTimeOfDay: (hour) => this.setTimeOfDay(hour),
     });
+    this.hud.setLook(this.look);
+    this.hud.setTimeOfDay(this.timeOfDay);
+    applyLook(this.player.rig, this.look);
     // Create map after HUD so uiRoot.innerHTML wipe does not remove the canvas.
     this.campusMap =
       environment === 'campus' && this.worldData
@@ -597,19 +601,59 @@ export class Game {
     };
   }
 
-  /** Attractive in-engine composition of Old Main + lawn for the title screen. */
+  /** Seconds the title flyover has run. */
+  private titleTime = 0;
+  private look: Look = loadLook();
+
+  /** Title: drift around each landmark in turn (see TitleFlyover.ts). */
   private composeTitleCamera(): void {
-    const oldMain = this.world.campusStats?.landmarks.find((l) => l.name === 'Old Main');
-    const targetX = oldMain?.x ?? 0.75;
-    const targetZ = oldMain?.z ?? 3.88;
-    const ground = this.world.sampleGround(targetX + 10, targetZ + 75);
-    // Elevated lawn establishing shot: full facade + tower with surrounding green.
-    this.titleCamera.fov = 40;
+    this.titleCamera.fov = 42;
     this.titleCamera.updateProjectionMatrix();
-    this.titleCamera.position.set(targetX + 16, ground + 24, targetZ + 105);
+    const frame = flyoverFrame(this.titleTime, this.titleCamera, (x, z) => this.world.sampleGround(x, z));
+    this.hud?.setTitleShot(frame.shot.name, frame.shot.caption, frame.fade);
+  }
+
+  /**
+   * Customize: the camera turns to face the student, framed left of the panel,
+   * and the student sways slowly so its sides show.
+   */
+  private composeCustomizeCamera(): void {
+    const p = this.player.getPosition();
+    const yaw = this.player.getYaw();
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    // Camera's right when facing the student is the student's left.
+    const rx = -Math.cos(yaw);
+    const rz = Math.sin(yaw);
+    this.titleCamera.fov = 34;
+    this.titleCamera.updateProjectionMatrix();
+    this.titleCamera.position.set(p.x + fx * 4.4 - rx * 0.1, p.y + 1.35, p.z + fz * 4.4 - rz * 0.1);
     this.titleCamera.up.set(0, 1, 0);
-    this.titleCamera.lookAt(targetX + 1, ground + 12, targetZ + 8);
+    this.titleCamera.lookAt(p.x + rx * 0.8, p.y + 0.9, p.z + rz * 0.8);
     this.titleCamera.updateMatrixWorld(true);
+    this.player.object.rotation.y = yaw + Math.sin(this.titleTime * 0.6) * 0.55;
+    this.player.object.visible = true;
+  }
+
+  /** Settings opened from the title keeps the flyover running behind it. */
+  private titleBackdrop(): boolean {
+    return this.screen === 'settings' && this.previousScreen === 'title';
+  }
+
+  private openCustomize(): void {
+    this.previousScreen = this.screen;
+    this.screen = 'customize';
+    this.input.setEnabled(false);
+    this.player.reset();
+    this.cameraRig.setMode('third');
+    this.player.setFirstPersonVisible(false);
+    this.hud.setScreen('customize');
+  }
+
+  private setLook(look: Look): void {
+    this.look = look;
+    applyLook(this.player.rig, look);
+    saveLook(look);
   }
 
   private applySettings(settings: GameSettings): void {
@@ -737,13 +781,6 @@ export class Game {
     this.hud.setScreen('title');
   }
 
-  private openControls(): void {
-    this.previousScreen = this.screen;
-    this.screen = 'controls';
-    this.input.setEnabled(false);
-    this.hud.setScreen('controls');
-  }
-
   private openSettings(): void {
     this.previousScreen = this.screen;
     this.screen = 'settings';
@@ -752,6 +789,13 @@ export class Game {
   }
 
   private closeOverlay(): void {
+    if (this.screen === 'customize') {
+      saveLook(this.look);
+      this.player.reset();
+      this.screen = 'title';
+      this.hud.setScreen('title');
+      return;
+    }
     if (this.previousScreen === 'paused') {
       this.screen = 'paused';
       this.hud.setScreen('paused');
@@ -830,8 +874,12 @@ export class Game {
       const p = this.player.getPosition();
       this.campusMap?.setPlayer({ x: p.x, z: p.z, yaw: this.player.getYaw() });
       this.hud.updateFps(deltaSeconds);
-    } else if (this.screen === 'title') {
+    } else if (this.screen === 'title' || this.titleBackdrop()) {
+      this.titleTime += deltaSeconds;
       this.composeTitleCamera();
+    } else if (this.screen === 'customize') {
+      this.titleTime += deltaSeconds;
+      this.composeCustomizeCamera();
     } else if (!this.topDown) {
       this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
     } else if (!this.freeLook) {
@@ -839,7 +887,7 @@ export class Game {
     }
 
     const camera =
-      this.screen === 'title'
+      this.screen === 'title' || this.screen === 'customize' || this.titleBackdrop()
         ? this.titleCamera
         : this.topDown
           ? this.topDownCamera
@@ -900,6 +948,7 @@ export class Game {
   setTimeOfDay(hour: number): void {
     const s = sampleTimeOfDay(hour);
     this.timeOfDay = s.hour;
+    this.hud?.setTimeOfDay(s.hour);
     this.world.applyTimeOfDay(s);
     this.renderer.toneMappingExposure = s.exposure;
     this.skyDispose?.();

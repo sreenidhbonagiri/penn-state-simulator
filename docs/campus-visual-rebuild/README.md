@@ -229,3 +229,34 @@ back), A/D steer, Shift pedals harder. Cruise is 7.5 m/s (about 27 km/h), sprint
 Frame time (2560×1440, High, `benchmark(90)`, avg / p95 ms): walking 17.5 / 18.8, riding 17.2 / 18.0 at the same
 spot. Not done: the bike is not left parked on dismount (it simply goes away), there is no bell sound, and a
 centred collision circle lets the front wheel touch a wall before the bike stops.
+
+## Title and UI
+
+- **Boot** (`index.html`, `src/ui/BootScreen.ts`): the title, a progress bar and a status line are inline in the
+  page, so they paint before any script runs. The bar steps through "Downloading the campus map and terrain",
+  "Raising N buildings, paths and trees" and "Lighting the sky". After 12 s it adds a "still building" note. With
+  no WebGL 2, or when a fetch fails, it says so and what to try, instead of showing a stuck bar.
+- **Title** (`src/game/TitleFlyover.ts`): a live flyover drifts on a slow arc around Old Main, Pattee/Paterno,
+  the HUB, Eisenhower, Westgate and Beaver Stadium, about 11 s each, with a short fade between shots and a
+  caption naming each one. The menu is Play, Customize and Settings, with the fan-project disclaimer and the
+  OSM/USGS credit.
+- **Customize** (`src/game/character/appearance.ts`): the camera turns to face the student, who sways slowly so
+  the sides show. There are swatches for skin, hair, hoodie, pants and shoes, plus "Surprise me". The look is
+  saved to localStorage, and the chest print turns navy on light hoodies.
+- **Settings**: everything is in one panel: time of day, graphics, mouse sensitivity, camera distance, a frame
+  rate toggle and the full controls list. Opened from the title, the flyover keeps running behind it.
+- **Brand rules** (`src/styles.css`): one font stack (Avenir Next, falling back to Segoe UI or the system
+  font, with no font download) and one text colour, with hierarchy by opacity only. One glass panel style is
+  shared by menus, chips, the compass and the map. Nittany navy and white are the only accents. Buttons are
+  keyboard-focusable and each screen focuses its main button.
+
+| Title (Old Main) | Title (Beaver Stadium) | Customize |
+|---|---|---|
+| ![](ui/title-old-main.jpg) | ![](ui/title-stadium.jpg) | ![](ui/customize.jpg) |
+
+| Settings | Pause | In game |
+|---|---|---|
+| ![](ui/settings.jpg) | ![](ui/pause.jpg) | ![](ui/in-game.jpg) |
+
+Not done: the look applies to the stylized student only (the opt-in rigged student keeps its own clothes), there
+is no place-name banner yet, and the boot bar shows stages rather than download bytes.

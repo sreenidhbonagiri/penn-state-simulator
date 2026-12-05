@@ -1,44 +1,36 @@
 import './styles.css';
 import { Game } from './game/Game';
-
-function showBootstrapError(message: string): void {
-  const uiRoot = document.querySelector<HTMLElement>('#ui-root');
-  if (!uiRoot) {
-    document.body.textContent = message;
-    return;
-  }
-  uiRoot.innerHTML = `
-    <section class="overlay error-screen">
-      <div class="panel">
-        <h1>Unable to start</h1>
-        <p class="subtitle">${message}</p>
-      </div>
-    </section>
-  `;
-}
+import { BootScreen, hasWebGL2 } from './ui/BootScreen';
 
 async function main(): Promise<void> {
+  const boot = new BootScreen();
   const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
   const uiRoot = document.querySelector<HTMLElement>('#ui-root');
 
   if (!canvas || !uiRoot) {
-    showBootstrapError('Missing #game-canvas or #ui-root in index.html.');
+    boot.fail('The page is missing its game canvas.', 'Reload the page; if this persists the build is broken.');
+    return;
+  }
+  if (!hasWebGL2()) {
+    boot.fail(
+      'This browser cannot run WebGL 2, which the campus needs.',
+      'Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration turned on.',
+    );
     return;
   }
 
   try {
     const existing = (window as Window & { __pennStateGame?: Game }).__pennStateGame;
     existing?.dispose();
-    const game = await Game.create({ canvas, uiRoot });
+    const game = await Game.create({ canvas, uiRoot, boot });
     (window as Window & { __pennStateGame?: Game }).__pennStateGame = game;
+    // Fade the boot screen once the first title frame is on screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => boot.done()));
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'WebGL initialization failed for an unknown reason.';
-    // Game.create already paints the HUD error for data failures; keep a fallback.
-    if (!uiRoot.querySelector('.error-screen:not(.hidden)')) {
-      showBootstrapError(message);
+    // Game.create already reported data failures on the boot screen.
+    const message = error instanceof Error ? error.message : 'Unknown error.';
+    if (!document.getElementById('boot')?.classList.contains('failed')) {
+      boot.fail(`The campus failed to start: ${message}`);
     }
     console.error(error);
   }
