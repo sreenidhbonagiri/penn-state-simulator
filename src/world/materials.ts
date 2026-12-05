@@ -10,6 +10,14 @@ export interface CampusMaterials {
   water: THREE.MeshStandardMaterial;
   road: THREE.MeshStandardMaterial;
   path: THREE.MeshStandardMaterial;
+  /** Asphalt footways / cycleways (surface=asphalt). */
+  pathAsphalt: THREE.MeshStandardMaterial;
+  /** Brick / paving-stone plazas and walks. */
+  pathPavers: THREE.MeshStandardMaterial;
+  /** Gravel, dirt and compacted trails. */
+  pathGravel: THREE.MeshStandardMaterial;
+  /** White crosswalk paint over roads. */
+  crosswalk: THREE.MeshStandardMaterial;
   buildingWall: THREE.MeshStandardMaterial;
   buildingRoof: THREE.MeshStandardMaterial;
   buildingAccent: THREE.MeshStandardMaterial;
@@ -71,6 +79,16 @@ export function createCampusMaterials(): CampusMaterials {
     metalness: 0.0,
   });
   applySurfaceDetail(path, 'concrete');
+  // Footway asphalt is a touch lighter and greyer than road asphalt (less oil).
+  const pathAsphalt = new THREE.MeshStandardMaterial({ color: 0x5f5e5c, roughness: 0.9, metalness: 0.0 });
+  applySurfaceDetail(pathAsphalt, 'asphalt');
+  // Warm red-brown campus pavers.
+  const pathPavers = new THREE.MeshStandardMaterial({ color: 0x9a7d6a, roughness: 0.86, metalness: 0.0 });
+  applySurfaceDetail(pathPavers, 'pavers');
+  const pathGravel = new THREE.MeshStandardMaterial({ color: 0x9d8f78, roughness: 0.96, metalness: 0.0 });
+  applySurfaceDetail(pathGravel, 'gravel');
+  const crosswalk = new THREE.MeshStandardMaterial({ color: 0xd9d6cc, roughness: 0.7, metalness: 0.0 });
+  applySurfaceDetail(crosswalk, 'asphalt');
   const buildingWall = new THREE.MeshStandardMaterial({
     color: 0xd2c6b4,
     roughness: 0.84,
@@ -106,6 +124,10 @@ export function createCampusMaterials(): CampusMaterials {
     water,
     road,
     path,
+    pathAsphalt,
+    pathPavers,
+    pathGravel,
+    crosswalk,
     buildingWall,
     buildingRoof,
     buildingAccent,
@@ -120,6 +142,10 @@ export function createCampusMaterials(): CampusMaterials {
       water.dispose();
       road.dispose();
       path.dispose();
+      pathAsphalt.dispose();
+      pathPavers.dispose();
+      pathGravel.dispose();
+      crosswalk.dispose();
       buildingWall.dispose();
       buildingRoof.dispose();
       buildingAccent.dispose();

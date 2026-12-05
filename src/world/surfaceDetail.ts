@@ -11,7 +11,15 @@ import * as THREE from 'three';
  * fades with distance so far ground stays calm and cheap.
  */
 
-export type SurfaceKind = 'lawn' | 'garden' | 'wood' | 'pitch' | 'concrete' | 'asphalt';
+export type SurfaceKind =
+  | 'lawn'
+  | 'garden'
+  | 'wood'
+  | 'pitch'
+  | 'concrete'
+  | 'asphalt'
+  | 'pavers'
+  | 'gravel';
 
 /** Deterministic hash → [0, 1). */
 function hash(ix: number, iy: number, seed: number): number {
@@ -106,6 +114,32 @@ function makeDetail(kind: SurfaceKind, size = 256): THREE.DataTexture {
         const fine = fbm(x, y, size, 32, 2, 43);
         return [0.5 + (mottle - 0.5) * 0.55 + (fine - 0.5) * 0.25, aggregate, fine];
       });
+    case 'pavers':
+      return dataTexture(size, (x, y) => {
+        // Running-bond pavers: 4 columns x 8 rows per tile (0.6 m x 0.3 m at
+        // a 2.4 m tile), dark sand joints, per-paver tone and wear.
+        const rowH = size / 8;
+        const colW = size / 4;
+        const row = Math.floor(y / rowH);
+        const xo = x + (row % 2 ? colW / 2 : 0);
+        const col = Math.floor(xo / colW) % 4;
+        const jx = Math.min(xo % colW, colW - (xo % colW));
+        const jy = Math.min(y % rowH, rowH - (y % rowH));
+        const joint = Math.min(1, Math.min(jx, jy) / 2.2);
+        const tone = hash(col, row, 81);
+        const wear = fbm(x, y, size, 16, 2, 83);
+        return [
+          (0.5 + (tone - 0.5) * 0.35 + (wear - 0.5) * 0.25) * (0.55 + 0.45 * joint),
+          hash(x, y, 85),
+          1 - joint * 0.6,
+        ];
+      });
+    case 'gravel':
+      return dataTexture(size, (x, y) => {
+        const stones = fbm(x, y, size, 64, 2, 91);
+        const patch = fbm(x, y, size, 5, 3, 93);
+        return [0.5 + (stones - 0.5) * 1.1 + (patch - 0.5) * 0.4, hash(x, y, 95), stones];
+      });
     case 'asphalt':
     default:
       return dataTexture(size, (x, y) => {
@@ -151,6 +185,8 @@ const PARAMS: Record<SurfaceKind, DetailParams> = {
   wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0 },
   pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6 },
   concrete: { tile: 3.2, grain: 0.18, speck: 0.07, macroTile: 70, macro: 0.35, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0 },
+  pavers: { tile: 2.4, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.08, 0.98, 0.92], roughVar: 0.08, stripe: 0 },
+  gravel: { tile: 2.0, grain: 0.3, speck: 0.1, macroTile: 40, macro: 0.4, macroTint: [1.1, 1.02, 0.9], roughVar: 0.06, stripe: 0 },
   asphalt: { tile: 3.0, grain: 0.2, speck: 0.09, macroTile: 60, macro: 0.4, macroTint: [1.12, 1.1, 1.08], roughVar: 0.05, stripe: 0 },
 };
 

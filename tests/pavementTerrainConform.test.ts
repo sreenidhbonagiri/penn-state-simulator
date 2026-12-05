@@ -204,9 +204,12 @@ describe('pavement conforms to the rendered terrain grid', () => {
     const solids = generateBuildings(world, materials, sampler, { detailed: false })
       .collisionFootprints;
     const surfaces = generateSurfaces(world, materials, sampler, solids);
-    const pavementMeshes = ['Paths', 'Roads'].map(
-      (n) => surfaces.group.getObjectByName(n) as THREE.Mesh,
+    // Paths are batched per surface class (concrete / asphalt / pavers / gravel).
+    const pavementMeshes = surfaces.group.children.filter(
+      (o): o is THREE.Mesh =>
+        o instanceof THREE.Mesh && (o.name === 'Roads' || o.name.startsWith('Paths')),
     );
+    expect(pavementMeshes.length).toBeGreaterThanOrEqual(3);
 
     // Old Main east footway + neighbouring cycleway (was ~1.6 m under terrain),
     // the junction north of it, and HUB plaza / service road / road.
