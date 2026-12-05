@@ -35,6 +35,7 @@ import { createHubLandmark } from './landmarks/Hub';
 import { createCreameryLandmark } from './landmarks/Creamery';
 import { createBeaverStadiumLandmark } from './landmarks/BeaverStadium';
 import { ensureFacadeDetailInTree } from '../facadeDetail';
+import { findCoplanarInsets, visualFootprint } from './coplanarWalls';
 import {
   mergePiecesByChunkMaterial,
   meshToMergePieces,
@@ -228,7 +229,14 @@ export function generateBuildings(
     }
   }
 
-  for (const building of data.buildings) {
+  // Overlapping outlines that share a same-facing wall would z-fight: draw
+  // the shorter one a few centimetres inside (collision keeps the outline).
+  const insetIds = findCoplanarInsets(data.buildings.filter((b) => !replacedIds.has(b.id)));
+
+  for (const osmBuilding of data.buildings) {
+    const building = insetIds.has(osmBuilding.id)
+      ? { ...osmBuilding, footprint: visualFootprint(osmBuilding, insetIds) }
+      : osmBuilding;
     if (replacedIds.has(building.id)) {
       skipped.push({ id: building.id, reason: 'landmark_replaced' });
       continue;
@@ -417,7 +425,7 @@ export function generateBuildings(
     if (minHeight >= PLAYER_CLEARANCE) {
       continue;
     }
-    addCollision(building, collisionFootprints, collisionIds);
+    addCollision(osmBuilding, collisionFootprints, collisionIds);
   }
 
   // Merge ordinary static façades/roofs/cornices that share a material inside

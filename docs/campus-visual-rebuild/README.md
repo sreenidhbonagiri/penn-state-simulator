@@ -55,3 +55,11 @@ available with `?avatar=classic` (and loads if the models fail).
   in idle/walk/sprint, same as the rest pose (it sank 4 cm before grounding).
 - **Cost:** Old Main gameplay view, 2560×1440 High: 11.6–12.0 ms vs
   11.1–11.4 ms with the classic avatar; update cost unchanged (1.43 vs 1.40 ms).
+
+## Overlapping outlines (`src/world/campus/coplanarWalls.ts`)
+Where two OSM outlines overlap in plan and height and share a wall line with
+both interiors on the same side, their walls were coplanar and z-fought. The
+shorter building is now drawn inside its outline (0.1 m, stepped 0.2/0.3/0.4 m
+when several outlines share one line); collision keeps the OSM outline.
+34 buildings are affected, most with the shared wall buried inside a neighbour;
+3 are visible from outside. Party walls (faces pointing apart) are untouched.
