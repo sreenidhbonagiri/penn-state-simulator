@@ -189,7 +189,12 @@ export class ThirdPersonCamera {
       idealDistance,
       footprints,
     );
-    const targetDistance = Math.max(this.config.minDistance, blockedDistance);
+    // A wall behind the player may pull the camera closer than the zoom
+    // minimum; otherwise it sat inside the building with walls culled.
+    const targetDistance =
+      blockedDistance < idealDistance
+        ? Math.max(0.12, blockedDistance)
+        : Math.max(this.config.minDistance, blockedDistance);
 
     this.desiredPosition
       .copy(this.lookAtPoint)
@@ -215,11 +220,12 @@ export class ThirdPersonCamera {
     } else {
       const followT =
         1 - Math.exp(-this.config.followResponsiveness * Math.max(0, deltaSeconds));
-      this.currentDistance = THREE.MathUtils.lerp(
-        this.currentDistance,
-        targetDistance,
-        followT,
-      );
+      // Snap in front of walls at once; ease back out when they clear.
+      this.currentDistance =
+        targetDistance < this.currentDistance
+          ? targetDistance
+          : THREE.MathUtils.lerp(this.currentDistance, targetDistance, followT);
+      const snappedIn = targetDistance < idealDistance && this.currentDistance === targetDistance;
       this.desiredPosition
         .copy(this.lookAtPoint)
         .addScaledVector(this.sphericalOffset, this.currentDistance);
@@ -234,10 +240,14 @@ export class ThirdPersonCamera {
           terrainY + this.config.terrainClearance,
         );
       }
-      this.camera.position.lerp(this.desiredPosition, followT);
+      if (snappedIn) this.camera.position.copy(this.desiredPosition);
+      else this.camera.position.lerp(this.desiredPosition, followT);
     }
 
     this.camera.lookAt(this.lookAtPoint);
+    // Pressed against a wall the camera ends up at the head: hide the avatar
+    // instead of filling the screen with the back of it.
+    player.object.visible = this.camera.position.distanceTo(this.lookAtPoint) > 0.75;
   }
 
   private updateFirstPerson(player: Player): void {
@@ -281,7 +291,7 @@ export class ThirdPersonCamera {
           );
           allowed = Math.min(
             allowed,
-            Math.max(this.config.minDistance, edgeHit - this.config.obstructionPadding),
+            Math.max(0.12, edgeHit - this.config.obstructionPadding),
           );
           return allowed;
         }

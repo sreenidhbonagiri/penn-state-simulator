@@ -1,0 +1,6 @@
+{
+  "method": "__pennStateDebug.benchmark(90): synchronous render + 1px readPixels sync per frame, 10 warm-up frames; graphicsQuality=high; viewport 1280x720 @ DPR 2 (2560x1440); built-in browser pane; same views as before/",
+  "worldBuildMs": 2065.5,
+  "bench": {"oldmain":{"avgMs":11.3,"p95Ms":12.1,"calls":442,"triangles":3505482},"hub":{"avgMs":10.86,"p95Ms":14.4,"calls":376,"triangles":3247158},"creamery":{"avgMs":10.67,"p95Ms":11.7,"calls":362,"triangles":3249630},"stadium":{"avgMs":8.72,"p95Ms":11.5,"calls":116,"triangles":2142343},"street":{"avgMs":10.91,"p95Ms":11.7,"calls":450,"triangles":3622614}},
+  "assets": {"dist": "5.8 MB", "js": "718 KB (191.5 KB gzip)", "world.json": "2.77 MB (unchanged)", "terrain.bin": "1.56 MB (unchanged)", "downloadedArt": "none (all textures generated in code)"}
+}
