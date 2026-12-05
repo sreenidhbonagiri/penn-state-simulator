@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
-from shapely.ops import unary_union
+from shapely.ops import linemerge, polygonize, unary_union
 
 from .config import DERIVED_DIR, PUBLIC_DATA_DIR, ensure_dirs, load_config
 from .fetch_osm import cache_paths, fetch_region, load_cache
@@ -141,6 +141,100 @@ def _assemble_relation_polygon(rel, data: OsmData) -> Polygon | MultiPolygon | N
     else:
         geom = outer_union
     return ensure_polygon(geom)
+
+
+def campus_area_polygon(rel, data: OsmData):
+    """Area relation (lon/lat) whose outer boundary is split over many open ways."""
+    outer_lines = []
+    inner_lines = []
+    for member in rel.members:
+        if member.type != "way" or member.ref not in data.ways:
+            continue
+        coords = way_coords(data.ways[member.ref], data.nodes)
+        if len(coords) < 2:
+            continue
+        (inner_lines if member.role == "inner" else outer_lines).append(LineString(coords))
+    if not outer_lines:
+        return None
+    outer = unary_union(list(polygonize(linemerge(outer_lines))))
+    if inner_lines:
+        holes = list(polygonize(linemerge(inner_lines)))
+        if holes:
+            outer = outer.difference(unary_union(holes))
+    return None if outer.is_empty else outer
+
+
+def clip_to_campus(
+    world_parts: dict[str, list[dict[str, Any]]],
+    mask_build: Any,
+    mask_ways: Any,
+) -> dict[str, int]:
+    """Keep only what lies on campus: buildings and trees inside the mask, roads,
+    paths and areas cut to it. Returns how many features each list dropped."""
+    from shapely.geometry import shape  # noqa: F401  (kept for clarity)
+
+    dropped: dict[str, int] = {}
+
+    def rings_poly(rings: dict[str, Any]) -> Polygon | None:
+        try:
+            p = Polygon(rings["outer"], rings.get("holes") or [])
+        except Exception:  # noqa: BLE001
+            return None
+        return p if p.is_valid else p.buffer(0)
+
+    kept = []
+    for b in world_parts["buildings"]:
+        p = rings_poly(b["footprint"])
+        if p is not None and mask_build.contains(p.representative_point()):
+            kept.append(b)
+    dropped["buildings"] = len(world_parts["buildings"]) - len(kept)
+    world_parts["buildings"][:] = kept
+
+    for key in ("roads", "paths"):
+        kept = []
+        for r in world_parts[key]:
+            line = LineString(r["centerline"]) if len(r["centerline"]) >= 2 else None
+            if line is None or not line.intersects(mask_ways):
+                continue
+            poly = rings_poly(r["polygon"])
+            if poly is None:
+                continue
+            if not mask_ways.contains(poly):
+                parts = _iter_polygonal_parts(ensure_polygon(poly.intersection(mask_ways)))
+                if not parts:
+                    continue
+                poly = max(parts, key=lambda g: g.area)
+                cut = line.intersection(mask_ways)
+                pieces = [g for g in getattr(cut, "geoms", [cut]) if isinstance(g, LineString) and g.length > 0.3]
+                if not pieces:
+                    continue
+                line = max(pieces, key=lambda g: g.length)
+                r["centerline"] = [[round_meters(x), round_meters(z)] for x, z in line.coords]
+                r["polygon"] = polygon_to_rings(poly)
+            kept.append(r)
+        dropped[key] = len(world_parts[key]) - len(kept)
+        world_parts[key][:] = kept
+
+    kept = []
+    for a in world_parts["areas"]:
+        poly = rings_poly(a["polygon"])
+        if poly is None:
+            continue
+        if mask_ways.contains(poly):
+            kept.append(a)
+            continue
+        for i, part in enumerate(_iter_polygonal_parts(ensure_polygon(poly.intersection(mask_ways)))):
+            if part.area < 12:
+                continue
+            kept.append({**a, "id": a["id"] + (f"~{i}" if i else ""), "polygon": polygon_to_rings(part)})
+    dropped["areas"] = len(world_parts["areas"]) - len(kept)
+    world_parts["areas"][:] = kept
+
+    for key in ("trees", "landmarks"):
+        before = len(world_parts[key])
+        world_parts[key][:] = [t for t in world_parts[key] if mask_build.contains(Point(t["x"], t["z"]))]
+        dropped[key] = before - len(world_parts[key])
+    return dropped
 
 
 def _iter_polygonal_parts(geom) -> list[Polygon]:
@@ -572,6 +666,30 @@ def bake_region(region_id: str | None = None, *, offline: bool = False) -> Path:
             continue
         seen_landmark_names.add(key)
         unique_landmarks.append(lm)
+
+    # --- Clip to the campus itself (no downtown, no town neighbourhoods) ---
+    if region.campus_relation_id is not None:
+        rel = data.relations.get(region.campus_relation_id)
+        area_wgs = campus_area_polygon(rel, data) if rel is not None else None
+        if area_wgs is None:
+            raise RuntimeError(
+                f"campus relation {region.campus_relation_id} missing from the OSM cache; refetch"
+            )
+        area_local = project_poly_wgs(area_wgs).intersection(bbox_poly)
+        # Buildings by centroid with a small margin; streets on the edge stay whole.
+        dropped = clip_to_campus(
+            {
+                "buildings": buildings_out,
+                "roads": roads,
+                "paths": paths,
+                "areas": areas,
+                "trees": trees,
+                "landmarks": unique_landmarks,
+            },
+            mask_build=area_local.buffer(12),
+            mask_ways=area_local.buffer(40),
+        )
+        print(f"[bake] Clipped to campus relation {region.campus_relation_id}: dropped {dropped}")
 
     spawn_x, spawn_z = projector.lonlat_to_local(region.spawn_lon, region.spawn_lat)
     # Face north => toward -Z; yaw 0 in our player faces +Z, so north is pi.

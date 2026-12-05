@@ -203,9 +203,9 @@ describe('campus generation with architecture', () => {
 
     expect(detailed.detailed).toBe(true);
     expect(detailed.windowCount).toBeGreaterThan(200);
-    // Chunked InstancedMesh batches; soft budget grows with stadium-pilot extent.
-    // Flagged for review: stadium shell drives a large façade window batch.
-    expect(detailed.windowCount).toBeLessThan(120000);
+    // Chunked InstancedMesh batches; soft budget scales with the map (full main
+    // campus, ~1,900 buildings). The stadium shell is still the largest batch.
+    expect(detailed.windowCount).toBeLessThan(220000);
     expect(detailed.group.getObjectByName('CampusWindows')).toBeTruthy();
     expect(detailed.group.getObjectByName('LandmarkOldMain')).toBeTruthy();
     expect(

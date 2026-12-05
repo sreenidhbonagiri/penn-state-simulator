@@ -6,14 +6,16 @@ describe('public/data/world.json', () => {
   it('passes schema validation and includes key landmarks', () => {
     const world = validateWorldData(worldJson);
     expect(world.version).toBe(1);
-    expect(world.region.id).toBe('creamery-beaver-stadium-pilot');
+    expect(world.region.id).toBe('main-campus');
     expect(world.attribution.text).toMatch(/OpenStreetMap/i);
     expect(world.projection.epsg).toBe(32618);
     expect(world.coordinateConvention.negZ).toBe('north');
     expect(world.origin.lat).toBe(40.7965);
     expect(world.origin.lon).toBe(-77.8628);
-    expect(world.region.bbox.north).toBe(40.8138);
-    expect(world.region.bbox.east).toBe(-77.854);
+    expect(world.region.bbox.north).toBe(40.815);
+    expect(world.region.bbox.east).toBe(-77.8455);
+    expect(world.region.bbox.south).toBe(40.7915);
+    expect(world.region.bbox.west).toBe(-77.876);
 
     const names = new Set(
       world.buildings.map((b) => b.name).filter((n): n is string => Boolean(n)),
@@ -25,6 +27,11 @@ describe('public/data/world.json', () => {
     expect(names.has('Erickson Food Science Building')).toBe(true);
     expect(names.has('Beaver Stadium')).toBe(true);
     expect(names.has('Bryce Jordan Center')).toBe(true);
+    // The rest of the six key landmarks from DESIGN.md, now inside the map.
+    expect(names.has('Westgate Building')).toBe(true);
+    expect([...names].some((n) => /Pattee/.test(n))).toBe(true);
+    expect(names.has('Paterno Library')).toBe(true);
+    expect([...names].some((n) => /Eisenhower Auditorium$/.test(n))).toBe(true);
 
     const oldMain = world.buildings.find((b) => b.name === 'Old Main');
     expect(oldMain?.heightSource).toBe('levels');

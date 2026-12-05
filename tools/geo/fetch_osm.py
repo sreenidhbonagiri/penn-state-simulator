@@ -20,13 +20,15 @@ USER_AGENT = "penn-state-simulator-geo/0.2 (offline campus bake; educational)"
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
 MAP_API = "https://api.openstreetmap.org/api/0.6/map"
 SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 
 
-def _overpass_query(bbox: BBox) -> str:
+def _overpass_query(bbox: BBox, campus_relation_id: int | None = None) -> str:
     bb = bbox.as_overpass()
+    campus = f"  relation({campus_relation_id});\n" if campus_relation_id else ""
     return f"""
 [out:xml][timeout:180];
 (
@@ -46,7 +48,11 @@ def _overpass_query(bbox: BBox) -> str:
   way["leisure"="park"]({bb});
   way["leisure"="pitch"]({bb});
   way["natural"="water"]({bb});
-);
+  // Named points of interest (e.g. the Berkey Creamery shop node) for landmarks.
+  node["name"]["shop"]({bb});
+  node["name"]["amenity"]({bb});
+  node["name"]["tourism"]({bb});
+{campus});
 (._;>;);
 out meta;
 """.strip()
@@ -63,14 +69,19 @@ def _http_get(url: str, *, timeout: float = 120.0, data: bytes | None = None) ->
         return resp.read()
 
 
-def fetch_overpass(bbox: BBox, *, retries: int = 3) -> bytes:
-    query = _overpass_query(bbox)
+def fetch_overpass(bbox: BBox, *, retries: int = 3, campus_relation_id: int | None = None) -> bytes:
+    query = _overpass_query(bbox, campus_relation_id)
     body = urllib.parse.urlencode({"data": query}).encode("utf-8")
     last_error: Exception | None = None
     for endpoint in OVERPASS_ENDPOINTS:
         for attempt in range(1, retries + 1):
             try:
-                return _http_get(endpoint, data=body, timeout=180.0)
+                payload = _http_get(endpoint, data=body, timeout=180.0)
+                head = payload[:4000]
+                # Some mirrors answer 200 with an HTML error page; never cache that.
+                if b"<osm" not in head or b"runtime error" in head or b"<html" in head:
+                    raise RuntimeError(f"not OSM data ({len(payload)} bytes)")
+                return payload
             except Exception as exc:  # noqa: BLE001 - network resilience
                 last_error = exc
                 sleep_s = min(30, attempt * 4)
@@ -163,7 +174,7 @@ def fetch_region(region_id: str | None = None, *, force: bool = False, method: s
     if method in {"auto", "overpass"}:
         try:
             print(f"[fetch] Trying Overpass for region {region.id} ...")
-            xml_bytes = fetch_overpass(region.bbox)
+            xml_bytes = fetch_overpass(region.bbox, campus_relation_id=region.campus_relation_id)
             used_method = "overpass"
         except Exception as exc:  # noqa: BLE001
             if method == "overpass":

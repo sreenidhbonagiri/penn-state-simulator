@@ -35,6 +35,8 @@ class RegionConfig:
     spawn_lat: float
     spawn_lon: float
     spawn_yaw_degrees: float
+    # Optional OSM relation (e.g. the university area) the bake clips to.
+    campus_relation_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ def load_config(path: Path | None = None) -> GeoConfig:
             spawn_lat=float(spawn.get("lat", data["origin"]["lat"])),
             spawn_lon=float(spawn.get("lon", data["origin"]["lon"])),
             spawn_yaw_degrees=float(spawn.get("yawDegrees", 0.0)),
+            campus_relation_id=int(r["campusRelationId"]) if r.get("campusRelationId") else None,
         )
     height = data["height"]
     simplify = data["simplify"]

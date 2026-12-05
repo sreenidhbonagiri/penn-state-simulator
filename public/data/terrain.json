@@ -1,23 +1,23 @@
 {
   "version": 1,
   "schema": "terrain-grid-v1",
-  "regionId": "creamery-beaver-stadium-pilot",
-  "generatedAt": "2026-12-02T06:41:51.037130+00:00",
+  "regionId": "main-campus",
+  "generatedAt": "2026-12-05T09:02:45.895552+00:00",
   "encoding": "int16_cm",
   "quantizationMeters": 0.01,
   "maxQuantErrorMeters": 0.005,
   "spacingMeters": 2.0,
-  "width": 689,
-  "height": 1134,
+  "width": 1371,
+  "height": 1389,
   "originLocal": {
-    "x": -530.0,
-    "z": -1978.0
+    "x": -1172.0,
+    "z": -2132.0
   },
   "boundsLocal": {
-    "minX": -530.0,
-    "maxX": 846.0,
-    "minZ": -1978.0,
-    "maxZ": 288.0
+    "minX": -1172.0,
+    "maxX": 1568.0,
+    "minZ": -2132.0,
+    "maxZ": 644.0
   },
   "rowAxis": "+Z south (row index increases with +Z)",
   "colAxis": "+X east (column index increases with +X)",
@@ -28,16 +28,16 @@
     "name": "Old Main lawn (near building centroid)"
   },
   "continuity": {
-    "from": "data/cache/backup-hub-creamery-pilot-public/terrain.json",
-    "copiedCells": 302841
+    "from": "data/cache/backup-creamery-beaver-stadium-pilot-public/terrain.json",
+    "copiedCells": 781326
   },
   "absoluteElevationRangeMeters": {
-    "min": 323.3681945800781,
-    "max": 374.5562438964844
+    "min": 302.3199768066406,
+    "max": 378.3835754394531
   },
   "localElevationRangeMeters": {
-    "min": -31.649993896484375,
-    "max": 19.540008544921875
+    "min": -52.70001220703125,
+    "max": 23.3699951171875
   },
   "validFraction": 1.0,
   "nodataPolicy": "filled_with_reference_elevation",
@@ -55,16 +55,18 @@
     "license": "US Government work / USGS public domain",
     "licenseUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
     "catalog": "https://data.usgs.gov/datacatalog/data/USGS:77ae0551-c61e-4979-aedd-d797abdcde0e",
-    "acquiredAt": "2026-12-02T06:40:51.244243+00:00",
+    "acquiredAt": "2026-12-05T09:02:40.045750+00:00",
     "nativeResolutionMeters": 1.0,
     "resampledToMeters": 2.0,
     "resampling": "bilinear",
     "tiles": [
       "USGS_1M_17_x76y453_PA_Northcentral_2019_B19.tif",
       "USGS_1M_18_x25y452_PA_Northcentral_2019_B19.tif",
-      "USGS_1M_18_x25y453_PA_Northcentral_2019_B19.tif"
+      "USGS_1M_18_x25y453_PA_Northcentral_2019_B19.tif",
+      "USGS_1M_18_x26y452_PA_Northcentral_2019_B19.tif",
+      "USGS_1M_18_x26y453_PA_Northcentral_2019_B19.tif"
     ],
-    "cacheMosaic": "terrain/creamery-beaver-stadium-pilot/creamery-beaver-stadium-pilot.3dep.1m.32618.tif"
+    "cacheMosaic": "terrain/main-campus/main-campus.3dep.1m.32618.tif"
   },
   "files": {
     "heights": "terrain.bin",

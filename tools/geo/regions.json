@@ -1,5 +1,5 @@
 {
-  "defaultRegionId": "old-main-block",
+  "defaultRegionId": "main-campus",
   "origin": {
     "name": "Old Main lawn (near building centroid)",
     "lat": 40.7965,
@@ -68,7 +68,11 @@
     "HUB-Robeson Center",
     "HUB",
     "Berkey Creamery",
-    "Beaver Stadium"
+    "Beaver Stadium",
+    "Westgate Building",
+    "Pattee Library",
+    "Paterno Library",
+    "Eisenhower Auditorium"
   ],
   "regions": {
     "old-main-block": {
@@ -85,7 +89,7 @@
       }
     },
     "hub-creamery-pilot": {
-      "label": "Old Main–HUB–Creamery pilot (north bump)",
+      "label": "Old Main\u2013HUB\u2013Creamery pilot (north bump)",
       "south": 40.7945,
       "west": -77.8685,
       "north": 40.8048,
@@ -98,11 +102,11 @@
       }
     },
     "creamery-beaver-stadium-pilot": {
-      "label": "Creamery–Beaver Stadium pilot (NE bump)",
+      "label": "Creamery\u2013Beaver Stadium pilot (NE bump)",
       "south": 40.7945,
       "west": -77.8685,
       "north": 40.8138,
-      "east": -77.8540,
+      "east": -77.854,
       "spawn": {
         "lat": 40.7962,
         "lon": -77.8628,
@@ -121,6 +125,21 @@
         "lon": -77.8628,
         "yawDegrees": 0
       }
+    },
+    "main-campus": {
+      "label": "Main campus (all four sides, no downtown/farms)",
+      "south": 40.7915,
+      "west": -77.876,
+      "north": 40.815,
+      "east": -77.8455,
+      "spawn": {
+        "lat": 40.7962,
+        "lon": -77.8628,
+        "yawDegrees": 0,
+        "notes": "Old Main lawn; origin unchanged."
+      },
+      "campusRelationId": 14073946,
+      "notes": "Clipped to the OSM university area (relation 14073946) inside this bbox: no downtown, no town neighbourhoods."
     }
   }
 }
