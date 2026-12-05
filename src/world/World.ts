@@ -11,6 +11,7 @@ import {
   DETAIL_BY_QUALITY,
   type DetailDistances,
 } from './chunk/ChunkGrid';
+import { applyOldMainApproachAtmosphere } from './campus/oldMainApproachPolish';
 
 export type WorldEnvironment = 'campus' | 'sandbox';
 
@@ -40,6 +41,7 @@ export class World {
   readonly attribution: WorldData['attribution'] | null;
   readonly terrainAttribution: { text: string; url: string } | null;
   readonly terrainSampler: TerrainSampler;
+  private readonly groundSampler: (x: number, z: number) => number;
 
   private readonly sun: THREE.DirectionalLight;
   private readonly hemi: THREE.HemisphereLight;
@@ -94,12 +96,14 @@ export class World {
       this.attribution = campus.attribution;
       this.terrainAttribution = campus.terrainAttribution;
       this.terrainSampler = campus.terrainSampler;
+      this.groundSampler = campus.sampleGround;
       this.contentDispose = campus.dispose;
       this.setChunkDebugVisibleImpl = campus.setChunkDebugVisible;
       this.scene.add(campus.group);
       this.sun.target.position.copy(this.spawn);
       // Slightly lower / more southerly key light for Old Main limestone modeling.
       this.sun.position.set(this.spawn.x + 70, this.spawn.y + 105, this.spawn.z + 55);
+      applyOldMainApproachAtmosphere(this.scene, this.sun, this.hemi);
     } else {
       const environment = createTestEnvironment();
       this.footprints = environment.footprints;
@@ -113,6 +117,8 @@ export class World {
       this.attribution = null;
       this.terrainAttribution = null;
       this.terrainSampler = createFlatSampler(0);
+      const flat = this.terrainSampler;
+      this.groundSampler = (x, z) => flat.sample(x, z);
       // Keep a trivial flat grid available for systems that expect one.
       void createFlatTerrainGrid(this.bounds, 8);
       this.scene.add(environment.group);
@@ -128,7 +134,7 @@ export class World {
   }
 
   sampleGround(x: number, z: number): number {
-    return this.terrainSampler.sample(x, z);
+    return this.groundSampler(x, z);
   }
 
   setChunkDebugVisible(visible: boolean): void {

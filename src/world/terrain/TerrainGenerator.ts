@@ -212,7 +212,7 @@ function buildChunkGeometry(
       const i10 = i00 + 1;
       const i01 = i00 + chunkW;
       const i11 = i01 + 1;
-      // Diagonal i00—i11, matching TerrainSampler. CCW from +Y.
+      // Diagonal i10—i01 (tx + tz = 1), matching TerrainSampler. CCW from +Y.
       indices[cursor++] = i00;
       indices[cursor++] = i01;
       indices[cursor++] = i10;

@@ -1,0 +1,24 @@
+{
+  "settings": {
+    "graphicsQuality": "high",
+    "pixelRatio": 2,
+    "fogNear": 70,
+    "fogFar": 320
+  },
+  "scripted": true,
+  "frameTimesMs": {
+    "turn-face": {
+      "avg": 8.33,
+      "p95": 9.0
+    },
+    "sidewalk-walk": {
+      "avg": 8.33,
+      "p95": 9.0
+    },
+    "stairs-approach": {
+      "avg": 8.33,
+      "p95": 9.2
+    }
+  },
+  "notes": "Matched high quality. Timings from requestAnimationFrame deltas while tab focused via CDP scripted setGameplayView / player.update."
+}

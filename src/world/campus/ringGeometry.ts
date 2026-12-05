@@ -73,6 +73,53 @@ export function densifyPolygon(
   };
 }
 
+/**
+ * Expand a closed XZ ring outward by `amount` metres using averaged edge normals.
+ * Fills small OSM coverage gaps (sidewalk wedges) without changing baked data.
+ */
+export function expandRing(ring: number[][], amount: number): number[][] {
+  if (ring.length < 3 || amount === 0) {
+    return ring.map((p) => [p[0]!, p[1]!]);
+  }
+  // Signed area: positive => CCW in XZ. Interior is to the left while walking,
+  // so outward uses the right-hand normal of each edge.
+  let area2 = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    area2 += a[0]! * b[1]! - b[0]! * a[1]!;
+  }
+  const outwardSign = area2 >= 0 ? 1 : -1;
+  const out: number[][] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const prev = ring[(i - 1 + ring.length) % ring.length]!;
+    const cur = ring[i]!;
+    const next = ring[(i + 1) % ring.length]!;
+    const e0x = cur[0]! - prev[0]!;
+    const e0z = cur[1]! - prev[1]!;
+    const e1x = next[0]! - cur[0]!;
+    const e1z = next[1]! - cur[1]!;
+    const l0 = Math.hypot(e0x, e0z) || 1;
+    const l1 = Math.hypot(e1x, e1z) || 1;
+    // Right-hand normals averaged at the vertex (outward for CCW rings).
+    let nx = (e0z / l0 + e1z / l1) * outwardSign;
+    let nz = (-e0x / l0 + -e1x / l1) * outwardSign;
+    const nl = Math.hypot(nx, nz) || 1;
+    nx /= nl;
+    nz /= nl;
+    out.push([cur[0]! + nx * amount, cur[1]! + nz * amount]);
+  }
+  return out;
+}
+
+export function expandPolygon(polygon: RingPolygon, amount: number): RingPolygon {
+  return {
+    outer: expandRing(polygon.outer, amount),
+    // Shrink holes so the solid pavement grows into gaps.
+    holes: polygon.holes.map((hole) => expandRing(hole, -amount)),
+  };
+}
+
 export function createExtrudedMesh(
   polygon: RingPolygon,
   height: number,
@@ -122,27 +169,171 @@ export function createFlatSurfaceGeometry(
 
 /**
  * Drape a polygon onto terrain with densified edges. Y = terrain + offset.
+ *
+ * With `conformToTerrain`, triangles are also clipped along the terrain grid
+ * (cell edges and the cell diagonal TerrainSampler uses) so every face lies in
+ * exactly one terrain triangle and sits on its plane + offset. Without it, flat
+ * triangles between outline vertices can cut below convex ground.
  */
 export function createDrapedSurfaceGeometry(
   polygon: RingPolygon,
   sampler: TerrainSampler,
   yOffset: number,
   maxSegment = 2.0,
+  options?: { conformToTerrain?: boolean },
 ): THREE.BufferGeometry | null {
-  const dense = densifyPolygon(polygon, maxSegment);
+  // Conforming clips along the terrain grid itself, so outline densify would
+  // only add slivers; keep the source outline (mapped widths unchanged).
+  const dense = options?.conformToTerrain ? polygon : densifyPolygon(polygon, maxSegment);
   const geometry = createFlatSurfaceGeometry(dense, 0);
   if (!geometry) {
     return null;
   }
-  const positions = geometry.getAttribute('position');
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i);
-    const z = positions.getZ(i);
-    positions.setY(i, sampler.sample(x, z) + yOffset);
+  if (options?.conformToTerrain) {
+    const conformed = conformToTerrainGrid(geometry, sampler, yOffset);
+    geometry.dispose();
+    return conformed;
   }
-  positions.needsUpdate = true;
+  applyTerrainDrape(geometry, sampler, yOffset);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function applyTerrainDrape(
+  geometry: THREE.BufferGeometry,
+  sampler: TerrainSampler,
+  yOffset: number,
+): void {
+  const positions = geometry.getAttribute('position');
+  for (let i = 0; i < positions.count; i++) {
+    positions.setY(i, sampler.sample(positions.getX(i), positions.getZ(i)) + yOffset);
+  }
+  positions.needsUpdate = true;
+}
+
+/** XZ point in terrain grid units (fx, fz). */
+type GridPoint = [number, number];
+
+/**
+ * Split a convex polygon by the line `a*fx + b*fz = c`. Intersections are
+ * computed from endpoints in a fixed order so two faces sharing an edge get
+ * bit-identical split points (no T-junction cracks).
+ */
+function splitConvex(
+  poly: GridPoint[],
+  a: number,
+  b: number,
+  c: number,
+): [GridPoint[], GridPoint[]] {
+  const lo: GridPoint[] = [];
+  const hi: GridPoint[] = [];
+  const side = (p: GridPoint) => a * p[0] + b * p[1] - c;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    const sp = side(p);
+    const sq = side(q);
+    if (sp <= 0) lo.push(p);
+    if (sp >= 0) hi.push(p);
+    if ((sp < 0 && sq > 0) || (sp > 0 && sq < 0)) {
+      // Order endpoints canonically before interpolating.
+      const swap = p[0] > q[0] || (p[0] === q[0] && p[1] > q[1]);
+      const u = swap ? q : p;
+      const v = swap ? p : q;
+      const su = swap ? sq : sp;
+      const sv = swap ? sp : sq;
+      const t = su / (su - sv);
+      const m: GridPoint = [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t];
+      lo.push(m);
+      hi.push(m);
+    }
+  }
+  return [lo, hi];
+}
+
+function polyArea2(poly: GridPoint[]): number {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a;
+}
+
+/**
+ * Clip every triangle of a flat XZ geometry along the terrain grid lines
+ * (fx = i, fz = j and the diagonal fx + fz = k that TerrainSampler and
+ * TerrainGenerator split cells on), then drape each vertex. Every output face
+ * then lies on a single terrain triangle's plane + `yOffset`, so terrain can
+ * never rise through it, and shared edges split identically (crack-free).
+ * Returns a non-indexed position + normal geometry.
+ */
+export function conformToTerrainGrid(
+  geometry: THREE.BufferGeometry,
+  sampler: TerrainSampler,
+  yOffset: number,
+): THREE.BufferGeometry {
+  const { spacingMeters: s, originLocal: o } = sampler.grid.meta;
+  const src = geometry.getAttribute('position');
+  const idx = geometry.index;
+  const count = idx ? idx.count : src.count;
+  const out: number[] = [];
+  // Cell edges, plus the split TerrainSampler / TerrainGenerator actually use:
+  // tx + tz = 1, i.e. the (ix+1,iz)—(ix,iz+1) diagonal, so fx + fz = k.
+  const families: Array<[number, number]> = [
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ];
+
+  for (let t = 0; t + 2 < count; t += 3) {
+    let tri: GridPoint[] = [];
+    for (let k = 0; k < 3; k++) {
+      const i = idx ? idx.getX(t + k) : t + k;
+      tri.push([(src.getX(i) - o.x) / s, (src.getZ(i) - o.z) / s]);
+    }
+    if (polyArea2(tri) < 0) tri = [tri[0]!, tri[2]!, tri[1]!];
+    let pieces: GridPoint[][] = [tri];
+    for (const [a, b] of families) {
+      const next: GridPoint[][] = [];
+      for (const poly of pieces) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (const p of poly) {
+          const v = a * p[0] + b * p[1];
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+        let rest = poly;
+        for (let c = Math.floor(min) + 1; c < max; c++) {
+          const [lo, hi] = splitConvex(rest, a, b, c);
+          if (lo.length >= 3) next.push(lo);
+          rest = hi;
+        }
+        if (rest.length >= 3) next.push(rest);
+      }
+      pieces = next;
+    }
+    for (const poly of pieces) {
+      if (Math.abs(polyArea2(poly)) < 1e-6) continue;
+      const world = poly.map((p) => {
+        const x = o.x + p[0] * s;
+        const z = o.z + p[1] * s;
+        return [x, sampler.sample(x, z) + yOffset, z] as const;
+      });
+      // Fan; output winding matches the source (CCW in fx/fz => faces +Y
+      // after ShapeGeometry's rotateX(-PI/2)).
+      for (let i = 1; i + 1 < world.length; i++) {
+        out.push(...world[0]!, ...world[i + 1]!, ...world[i]!);
+      }
+    }
+  }
+
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
+  result.computeVertexNormals();
+  return result;
 }
 
 /**

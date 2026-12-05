@@ -13,6 +13,7 @@ import {
 import { TerrainSampler } from './terrain/TerrainSampler';
 import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
 import { CollisionSpatialIndex } from './CollisionSpatialIndex';
+import { polishOldMainApproachSurfaces } from './campus/oldMainApproachPolish';
 
 export interface CampusBuildStats {
   buildingsRendered: number;
@@ -61,6 +62,8 @@ export interface CampusWorldResult {
   attribution: WorldData['attribution'];
   terrainAttribution: { text: string; url: string } | null;
   terrainSampler: TerrainSampler;
+  /** Walkable ground: terrain plus the drawn pavement lift on paths/roads. */
+  sampleGround: (x: number, z: number) => number;
   setChunkDebugVisible: (visible: boolean) => void;
   dispose: () => void;
 }
@@ -209,6 +212,9 @@ export function createCampusWorld(
   root.add(buildings.group);
   root.add(vegetation.group);
 
+  // Local Old Main lawn look: subtle grass variation inside the approach bbox.
+  polishOldMainApproachSurfaces(root);
+
   const collisionIndex = new CollisionSpatialIndex(buildings.collisionFootprints, {
     cellSize: 32,
   });
@@ -286,6 +292,7 @@ export function createCampusWorld(
         }
       : { text: 'Elevation: USGS 3DEP', url: 'https://www.usgs.gov/3d-elevation-program' },
     terrainSampler,
+    sampleGround: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
     setChunkDebugVisible: (visible: boolean) => {
       chunkDebug.visible = visible;
     },

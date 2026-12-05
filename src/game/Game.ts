@@ -374,6 +374,8 @@ export class Game {
         });
         return true;
       },
+      // TEMPORARY (sidewalk green strip): remove once the cause is known.
+      ...(import.meta.env.DEV ? { pavementXray: this.createPavementXray() } : {}),
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
       setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
         this.applySettings({ ...this.settings, graphicsQuality: q });
@@ -424,6 +426,53 @@ export class Game {
           distance: this.cameraRig.getDistance(),
         };
       },
+    };
+  }
+
+  /**
+   * TEMPORARY (sidewalk green strip): terrain turns flat magenta and Paths flat
+   * cyan with depth testing off. Cyan in the strip means pavement geometry is
+   * there; magenta means it is not. Call with false to restore.
+   */
+  private createPavementXray(): (enabled?: boolean) => object {
+    const flat = { fog: false, toneMapped: false, side: THREE.DoubleSide };
+    const terrainMat = new THREE.MeshBasicMaterial({ ...flat, color: 0xff00ff });
+    const pathMat = new THREE.MeshBasicMaterial({
+      ...flat,
+      color: 0x00ffff,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const originals = new Map<THREE.Mesh, Pick<THREE.Mesh, 'material' | 'renderOrder'>>();
+
+    return (enabled = true) => {
+      for (const [mesh, original] of originals) Object.assign(mesh, original);
+      originals.clear();
+
+      const swap = (mesh: THREE.Mesh, material: THREE.Material) => {
+        originals.set(mesh, { material: mesh.material, renderOrder: mesh.renderOrder });
+        mesh.material = material;
+      };
+      if (enabled) {
+        this.world.scene.getObjectByName('TerrainChunks')?.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) swap(obj, terrainMat);
+        });
+        const paths = this.world.scene.getObjectByName('Paths');
+        if (paths instanceof THREE.Mesh) {
+          swap(paths, pathMat);
+          paths.renderOrder = 999;
+        }
+      }
+
+      const round = (values: number[]) => values.map((v) => Number(v.toFixed(2)));
+      return {
+        enabled,
+        meshesChanged: originals.size,
+        player: round(this.player.getPosition().toArray()),
+        camera: round(this.cameraRig.camera.position.toArray()),
+        cameraYaw: Number(this.cameraRig.getYaw().toFixed(3)),
+        cameraPitch: Number(this.cameraRig.getPitch().toFixed(3)),
+      };
     };
   }
 

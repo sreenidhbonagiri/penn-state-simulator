@@ -8,6 +8,7 @@ export interface CharacterMaterials {
   pants: THREE.MeshStandardMaterial;
   shoes: THREE.MeshStandardMaterial;
   backpack: THREE.MeshStandardMaterial;
+  eyeDark: THREE.MeshStandardMaterial;
   dispose: () => void;
 }
 
@@ -50,6 +51,14 @@ export function createCharacterRig(height = 1.72): CharacterRig {
     pants: new THREE.MeshStandardMaterial({ color: 0x2c3340, roughness: 0.88, metalness: 0.03 }),
     shoes: new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.55, metalness: 0.08 }),
     backpack: new THREE.MeshStandardMaterial({ color: 0x3a4554, roughness: 0.82, metalness: 0.04 }),
+    eyeDark: new THREE.MeshStandardMaterial({
+      color: 0x1a1a1e,
+      roughness: 0.55,
+      metalness: 0.04,
+      // Slightly unlit so painted eyes read at gameplay distance.
+      emissive: new THREE.Color(0x0a0a0c),
+      emissiveIntensity: 0.15,
+    }),
     dispose() {
       this.skin.dispose();
       this.hair.dispose();
@@ -58,6 +67,7 @@ export function createCharacterRig(height = 1.72): CharacterRig {
       this.pants.dispose();
       this.shoes.dispose();
       this.backpack.dispose();
+      this.eyeDark.dispose();
     },
   };
 
@@ -120,13 +130,15 @@ export function createCharacterRig(height = 1.72): CharacterRig {
   hoodTip.position.set(0, 0.455, -0.19);
   torso.add(hoodTip);
 
-  // Daypack — flap sits under the tapered hood tip.
+  // Daypack on local −Z (back). After root yaw π that is behind the chest/toes.
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.12), materials.backpack);
   pack.position.set(0, 0.26, -0.18);
   pack.castShadow = true;
+  pack.name = 'Backpack';
   torso.add(pack);
   const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.055, 0.13), materials.backpack);
   packFlap.position.set(0, 0.415, -0.18);
+  packFlap.name = 'BackpackFlap';
   torso.add(packFlap);
   const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.02), materials.backpack);
   strapL.position.set(-0.12, 0.3, 0.02);
@@ -144,13 +156,41 @@ export function createCharacterRig(height = 1.72): CharacterRig {
   torso.add(head);
   const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), materials.skin);
   headMesh.castShadow = true;
+  headMesh.name = 'HeadMesh';
   head.add(headMesh);
+  // Cap on crown + back (−Z) so the +Z forehead/face stays clear.
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.135, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.136, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
     materials.hair,
   );
-  hair.position.set(0, 0.035, -0.015);
+  hair.position.set(0, 0.048, -0.028);
+  hair.name = 'Hair';
   head.add(hair);
+
+  // Face on local +Z — same side as chest pocket and toe tip. Root yaw π keeps
+  // that as movement-forward; backpack stays on −Z behind the body.
+  const faceZ = 0.118;
+  for (const side of [-1, 1] as const) {
+    // Thin dark boxes flush on the face — readable at gameplay distance without
+    // protruding white spheres.
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.015, 0.008), materials.eyeDark);
+    eye.position.set(side * 0.04, 0.02, faceZ);
+    eye.name = 'EyePupil';
+    head.add(eye);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.007, 0.008), materials.hair);
+    brow.position.set(side * 0.04, 0.048, faceZ - 0.002);
+    brow.rotation.z = side * -0.18;
+    brow.name = 'Brow';
+    head.add(brow);
+  }
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.028, 0.034), materials.skin);
+  nose.position.set(0, -0.002, faceZ + 0.016);
+  nose.name = 'Nose';
+  head.add(nose);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.008, 0.008), materials.eyeDark);
+  mouth.position.set(0, -0.048, faceZ - 0.002);
+  mouth.name = 'Mouth';
+  head.add(mouth);
 
   const shoulderY = 0.44;
   const shoulderX = 0.3;

@@ -252,34 +252,22 @@ export function createOldMainLandmark(
   const stairTopY = stairCount * stairRise;
   const stairs = new THREE.Group();
   stairs.name = 'OldMainStairs';
+  // Full-height slabs from the lawn up to each tread — no coplanar tread/riser
+  // pairs (which striped) and solid lower faces from the flanks.
   for (let step = 0; step < stairCount; step++) {
     const width = 15.5 - step * 0.15;
-    // Slightly darker riser face via a second thin box so treads read as a flight.
-    const riser = new THREE.Mesh(
-      new THREE.BoxGeometry(width, stairRise, 0.14),
-      wingMat,
-    );
-    riser.position.set(
-      0,
-      stairRise * 0.5 + step * stairRise,
-      stairBottomZ - step * stairRun + stairRun * 0.5 - 0.07,
-    );
-    riser.castShadow = true;
-    stairs.add(riser);
-    const tread = new THREE.Mesh(
-      new THREE.BoxGeometry(width, 0.09, stairRun),
+    const height = (step + 1) * stairRise;
+    const solid = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, stairRun),
       trimMat,
     );
     // Local +Z is facade outward (toward lawn); steps climb inward toward columns.
-    tread.position.set(
-      0,
-      stairRise * (step + 1) - 0.045,
-      stairBottomZ - step * stairRun,
-    );
-    tread.castShadow = true;
-    tread.receiveShadow = true;
-    stairs.add(tread);
-    triangleEstimate += 24;
+    solid.position.set(0, height * 0.5, stairBottomZ - step * stairRun);
+    solid.castShadow = true;
+    solid.receiveShadow = true;
+    solid.name = 'OldMainStairTread';
+    stairs.add(solid);
+    triangleEstimate += 12;
   }
   // Cheek walls flanking the flight (stop at the bottom tread — avoid a front slab).
   const cheekH = stairTopY + 0.4;
@@ -356,21 +344,23 @@ export function createOldMainLandmark(
   southFacade.name = 'OldMainSouthFacade';
   porticoGroup.add(southFacade);
 
-  // Three dark arched door openings on the recessed face (visual only — not walkable).
+  // Three dark arched door openings recessed into the south face (visual only).
+  // Keep them flush with the façade so they do not read as floating slabs.
   const doorMat = materials.glass;
   const archPositions = [-5.2, 0, 5.2];
+  const doorZ = -recessDepth + 0.12;
   for (const ax of archPositions) {
-    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.4, 0.35), doorMat);
-    door.position.set(ax, colBaseY + 2.2, -recessDepth + 0.35);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 4.4, 0.22), doorMat);
+    door.position.set(ax, colBaseY + 2.2, doorZ);
     door.name = 'OldMainDoor';
     porticoGroup.add(door);
     const arch = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.3, 1.3, 0.35, 12, 1, false, 0, Math.PI),
+      new THREE.CylinderGeometry(1.3, 1.3, 0.22, 12, 1, false, 0, Math.PI),
       doorMat,
     );
     arch.rotation.z = Math.PI / 2;
     arch.rotation.y = Math.PI / 2;
-    arch.position.set(ax, colBaseY + 4.4, -recessDepth + 0.35);
+    arch.position.set(ax, colBaseY + 4.4, doorZ);
     porticoGroup.add(arch);
     triangleEstimate += 12 + 24;
   }

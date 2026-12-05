@@ -18,18 +18,21 @@ export interface CampusMaterials {
 }
 
 export function createCampusMaterials(): CampusMaterials {
+  // Shared restrained lawn albedo (Old Main approach polish may vertex-tint
+  // inside its bbox; keep the base muted so seams do not flash neon).
+  const lawnGreen = 0x5c8748;
   const ground = new THREE.MeshStandardMaterial({
-    color: 0x5f8648,
+    color: lawnGreen,
     roughness: 0.97,
     metalness: 0.0,
   });
   const grass = new THREE.MeshStandardMaterial({
-    color: 0x6a9650,
+    color: lawnGreen,
     roughness: 0.96,
     metalness: 0.0,
   });
   const garden = new THREE.MeshStandardMaterial({
-    color: 0x62984a,
+    color: 0x5f8f48,
     roughness: 0.94,
     metalness: 0.0,
   });

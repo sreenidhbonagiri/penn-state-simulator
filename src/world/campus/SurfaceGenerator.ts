@@ -14,9 +14,17 @@ import type { TerrainSampler } from '../terrain/TerrainSampler';
 import {
   createDrapedSurfaceGeometry,
   createLevelWaterGeometry,
+  expandPolygon,
   footprintAreaApprox,
   polygonCentroid,
 } from './ringGeometry';
+
+/** Path Y lift above terrain — keep small so feet (terrain-grounded) do not sink. */
+export const PATH_SURFACE_LIFT = 0.05;
+/** Slight outward grow of path rings to close OSM sidewalk wedges. */
+export const PATH_COVERAGE_EXPAND = 0.85;
+/** Road Y lift above terrain (just above paths so roads win where they overlap). */
+export const ROAD_SURFACE_LIFT = 0.06;
 
 export interface SurfaceGenerationResult {
   group: THREE.Group;
@@ -31,6 +39,13 @@ export interface SurfaceGenerationResult {
     paths: number;
   };
   skipped: Array<{ id: string; reason: string }>;
+  /**
+   * Height of drawn pavement above bare terrain at (x, z): ROAD_SURFACE_LIFT /
+   * PATH_SURFACE_LIFT on roads / paths, else 0. Pavement is conformed to the
+   * terrain grid, so terrain + this is exactly the drawn surface — use it for
+   * grounding so feet stand on sidewalks instead of 5 cm inside them.
+   */
+  pavementOffsetAt: (x: number, z: number) => number;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 
@@ -61,12 +76,25 @@ export function isIndoorOrSubsurfacePath(path: WorldPathLike): string | null {
   return null;
 }
 
-function pathInsideSolid(
+/**
+ * True when a path is enclosed by building solids (indoor corridors). The
+ * vertex-mean centroid alone is not enough: a sidewalk wrapping a building
+ * corner has its centroid inside the building while the pavement is outside,
+ * and was dropped (green gaps). Require most outline vertices inside as well.
+ */
+export function pathInsideSolid(
   path: WorldPathLike,
   solids: readonly PolygonFootprint[],
 ): boolean {
   const centroid = polygonCentroid(path.polygon);
-  return solids.some((fp) => pointInSolid(centroid, fp));
+  if (!solids.some((fp) => pointInSolid(centroid, fp))) return false;
+  const outer = path.polygon.outer;
+  let inside = 0;
+  for (const p of outer) {
+    const point = { x: p[0]!, z: p[1]! };
+    if (solids.some((fp) => pointInSolid(point, fp))) inside += 1;
+  }
+  return inside / outer.length >= 0.5;
 }
 
 function polygonToFootprint(id: string, polygon: RingPolygon): PolygonFootprint {
@@ -105,7 +133,7 @@ export function pointOnOrNearPavement(
 /**
  * Pull land-cover verts that sit under sidewalks/roads down to terrain level so
  * coarse grass chords cannot paint through pavement — without gouging the lawn
- * beside the path (do not drag exterior triangle verts into a trench).
+ * beside the path (only bury verts that are on/near pavement).
  */
 export function buryLandCoverUnderPavement(
   geometry: THREE.BufferGeometry,
@@ -124,8 +152,6 @@ export function buryLandCoverUnderPavement(
     const x = positions.getX(i);
     const z = positions.getZ(i);
     if (underPavement(x, z)) {
-      // Keep buried verts at bare terrain so lawn edges stay flush; path lift
-      // + polygonOffset are what clear the sidewalk surface.
       positions.setY(i, terrain.sample(x, z));
     }
   }
@@ -230,6 +256,8 @@ export function generateSurfaces(
   counts.ground = 1;
 
   // Pavement footprints first — used to bury overlapping land-cover chords.
+  // Paths use the same outward expand as the draped meshes so grass under the
+  // filled wedges is pulled down too.
   const pavementFootprints: PolygonFootprint[] = [];
   for (const road of data.roads) {
     if (footprintAreaApprox(road.polygon) >= 0.5) {
@@ -240,8 +268,10 @@ export function generateSurfaces(
     if (isIndoorOrSubsurfacePath(path)) continue;
     if (buildingSolids.length > 0 && pathInsideSolid(path, buildingSolids)) continue;
     if (footprintAreaApprox(path.polygon) < 0.5) continue;
-    pavementFootprints.push(polygonToFootprint(path.id, path.polygon));
+    const expanded = expandPolygon(path.polygon, PATH_COVERAGE_EXPAND);
+    pavementFootprints.push(polygonToFootprint(path.id, expanded));
   }
+  const roadIds = new Set(data.roads.map((r) => r.id));
   const pavementIndex = new CollisionSpatialIndex(pavementFootprints, {
     cellSize: 24,
   });
@@ -254,6 +284,7 @@ export function generateSurfaces(
     meshName: string,
     maxSegment = 2.5,
     buryUnderPavement = false,
+    conform = false,
   ) => {
     const geometries: THREE.BufferGeometry[] = [];
     let featureCount = 0;
@@ -267,6 +298,7 @@ export function generateSurfaces(
         terrain,
         yOffset,
         maxSegment,
+        conform ? { conformToTerrain: true } : undefined,
       );
       if (!geometry) {
         skipped.push({ id: item.id, reason: 'surface_shape_failed' });
@@ -284,9 +316,11 @@ export function generateSurfaces(
 
   // Land cover sits above terrain; bury verts under pavement so coarse grass
   // chords on slopes cannot cut green strips through sidewalks.
+  // Zero lift: same lawn albedo as terrain, so overlay edges do not read as a
+  // second green band across the Old Main lawn.
   collectDraped(
     data.areas.filter((a) => a.kind === 'grass'),
-    0.02,
+    0,
     'grass',
     materials.grass,
     'GrassAreas',
@@ -295,7 +329,7 @@ export function generateSurfaces(
   );
   collectDraped(
     data.areas.filter((a) => a.kind === 'garden'),
-    0.025,
+    0.02,
     'garden',
     materials.garden,
     'GardenAreas',
@@ -344,11 +378,13 @@ export function generateSurfaces(
 
   collectDraped(
     data.roads.map((r) => ({ id: r.id, polygon: r.polygon })),
-    0.1,
+    ROAD_SURFACE_LIFT,
     'roads',
     materials.road,
     'Roads',
     1.5,
+    false,
+    true,
   );
 
   const pathGeometries: THREE.BufferGeometry[] = [];
@@ -367,23 +403,52 @@ export function generateSurfaces(
       skipped.push({ id: path.id, reason: 'degenerate_surface' });
       continue;
     }
-    // Smallest lift that still clears terrain/grass chords at player height
-    // (player grounds on terrain, so large lifts sink feet into pavement).
-    const geometry = createDrapedSurfaceGeometry(path.polygon, terrain, 0.12, 1.5);
+    // Expand slightly so OSM ribbon gaps (green wedges) fill; keep lift low so
+    // terrain-grounded feet stay flush with pavement at player height.
+    // Conform to the terrain grid so faces sit exactly on the rendered terrain
+    // + lift; flat triangles between outline verts used to cut below convex
+    // ground and let terrain show through (green strips).
+    const draped = expandPolygon(path.polygon, PATH_COVERAGE_EXPAND);
+    const geometry = createDrapedSurfaceGeometry(
+      draped,
+      terrain,
+      PATH_SURFACE_LIFT,
+      1.0,
+      { conformToTerrain: true },
+    );
     if (!geometry) {
       skipped.push({ id: path.id, reason: 'surface_shape_failed' });
       continue;
     }
-    pathGeometries.push(geometry);
+    // Conformed geometry is non-indexed position+normal; normalize so
+    // mergeGeometries can batch every path.
+    const forMerge = geometry.index ? geometry.toNonIndexed() : geometry;
+    if (forMerge !== geometry) geometry.dispose();
+    forMerge.deleteAttribute('uv');
+    forMerge.deleteAttribute('uv1');
+    forMerge.deleteAttribute('uv2');
+    if (!forMerge.getAttribute('normal')) forMerge.computeVertexNormals();
+    pathGeometries.push(forMerge);
     pathCount += 1;
   }
   mergeOrSkip(pathGeometries, materials.path, 'Paths', group);
   counts.paths = pathCount;
 
+  const pavementOffsetAt = (x: number, z: number): number => {
+    let best = 0;
+    for (const fp of pavementIndex.query({ x, z }, 0)) {
+      if (!pointInSolid({ x, z }, fp)) continue;
+      const lift = roadIds.has(fp.id) ? ROAD_SURFACE_LIFT : PATH_SURFACE_LIFT;
+      if (lift > best) best = lift;
+    }
+    return best;
+  };
+
   return {
     group,
     counts,
     skipped,
+    pavementOffsetAt,
     bounds,
   };
 }

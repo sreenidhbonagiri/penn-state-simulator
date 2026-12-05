@@ -4,7 +4,7 @@ import type { TerrainGrid } from './TerrainData';
  * Samples local terrain Y using the same triangle split as TerrainGenerator,
  * so gameplay grounding agrees with the rendered mesh.
  *
- * Each cell is split along the diagonal (ix,iz) → (ix+1,iz+1).
+ * Each cell is split along the diagonal (ix+1,iz) → (ix,iz+1), i.e. tx + tz = 1.
  */
 export class TerrainSampler {
   readonly grid: TerrainGrid;
@@ -61,7 +61,7 @@ export class TerrainSampler {
       return h11 * (tx + tz - 1) + h01 * (1 - tx) + h10 * (1 - tz);
     }
 
-    // Match mesh triangulation: diagonal h00—h11.
+    // Match mesh triangulation: diagonal h10—h01 (tx + tz = 1).
     // Lower-left triangle when tx + tz <= 1: (h00, h10, h01)
     // Upper-right otherwise: (h10, h11, h01)
     if (tx + tz <= 1) {

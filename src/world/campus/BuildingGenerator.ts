@@ -4,7 +4,11 @@ import type { PolygonFootprint } from '../Collision';
 import { ringToVec2 } from '../Collision';
 import type { CampusMaterials } from '../materials';
 import type { TerrainSampler } from '../terrain/TerrainSampler';
-import { createExtrudedMesh, footprintAreaApprox } from './ringGeometry';
+import {
+  createExtrudedMesh,
+  expandPolygon,
+  footprintAreaApprox,
+} from './ringGeometry';
 import {
   createArchitectureMaterials,
   type ArchitectureMaterials,
@@ -163,10 +167,22 @@ export function generateBuildings(
           }
         }
       }
-      // Preserve collision for the replaced OSM steps plinth (visual stairs only).
+      // Preserve collision for the replaced OSM steps plinth. Grow it slightly so
+      // the stop lines up with the wider decorative stair stone (not past it).
       const oldMainSteps = data.buildings.find((b) => b.id === 'w387468599');
       if (oldMainSteps && footprintAreaApprox(oldMainSteps.footprint) >= 1) {
-        addCollision(oldMainSteps, collisionFootprints, collisionIds);
+        if (collisionIds.has(oldMainSteps.id)) {
+          // already added
+        } else {
+          collisionIds.add(oldMainSteps.id);
+          const grown = expandPolygon(oldMainSteps.footprint, 0.85);
+          collisionFootprints.push({
+            id: oldMainSteps.id,
+            vertices: ringToVec2(grown.outer),
+            holes: grown.holes.map((hole) => ringToVec2(hole)),
+            minHeight: oldMainSteps.minHeight,
+          });
+        }
       }
     }
 
