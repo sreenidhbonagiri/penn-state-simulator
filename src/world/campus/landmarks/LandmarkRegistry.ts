@@ -38,6 +38,11 @@ export interface LandmarkResult {
   replacedIds?: string[];
   /** Extra solid rings in local XZ (e.g. a plinth or steps outside the outline). */
   extraCollision?: number[][][];
+  /**
+   * When true, the outline itself is not solid: only `extraCollision` is
+   * (e.g. Westgate, whose outline spans a street the player walks under).
+   */
+  replaceOutlineCollision?: boolean;
 }
 
 export type LandmarkBuilder = (ctx: LandmarkContext) => LandmarkResult;

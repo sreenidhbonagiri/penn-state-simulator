@@ -147,3 +147,27 @@ draw calls and triangles.
 
 Not yet researched from photos: the archetype assignment for unnamed buildings is a weighted guess (mostly red
 brick). The HUB and Creamery landmarks still have large blank walls; they belong to the landmark phase.
+
+## Landmarks (`landmarks/`)
+
+The six landmarks from `DESIGN.md` are hand-built, one file each under `src/world/campus/landmarks/`, each
+researched from real ground-level photos (mostly Wikimedia Commons; the sources are listed in each agent's notes
+below). New landmarks plug in through `LandmarkRegistry.ts`; a landmark can replace its outline's collision
+(Westgate does, so the player can walk along Atherton Street under its bridge).
+
+| Landmark | What reads now | Triangles / draws |
+| --- | --- | --- |
+| Old Main | 8 Ionic columns, flat entablature and attic (no pediment), slate mansard with dormers, arched ground-floor windows, staged tower with open belfry, dome and spire | ~9.3k / 13 |
+| HUB-Robeson | brick storeys with a light top storey, glass stair cylinder, curved glass Alumni Hall drum, Pollock Road porch; windows on every storey | ~3k / 8 |
+| Beaver Stadium | 2001–2024 bowl: lower ring, upper decks N/E/S, West press box, East suites, video boards, ramps and trusses | ~17.3k / 2 |
+| Westgate | brick base, overhanging silver ribbon with dark glass, brick towers, bridge over Atherton (walk-under) | ~1.2k / 9 |
+| Pattee and Paterno | Pattee's limestone loggia, attic and Mall steps; Paterno block and the East Entrance | ~8.9k / 9 |
+| Eisenhower Auditorium | faceted brick masses, fins with slot windows, canopy with lettering, terrace and steps | ~2k / 5 |
+
+Final pass with everything loaded (2560×1440, High, ms avg / p95): Old Main 18.4 / 20.6, HUB 16.9 / 19.8,
+Creamery 17.6 / 20.1, Stadium 14.4 / 16.2, Street 18.1 / 21.3, Westgate 17.0 / 18.7, East Halls 16.2 / 17.6,
+Pattee 15.4 / 16.9, Eisenhower 15.7 / 16.8. No console errors. World build 3.4 s.
+
+Still inferred or off: all heights not given by OSM are read from photos; the rear sides of most landmarks have
+no photo; Paterno's massing is unconfirmed; the new West tower at Beaver Stadium (under construction) is not
+modelled; Eisenhower's plaza is still grass; the HUB's ground floor is hidden by the terrain slope from the lawn.

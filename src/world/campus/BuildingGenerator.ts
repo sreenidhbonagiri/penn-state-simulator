@@ -261,7 +261,9 @@ export function generateBuildings(
       replacedIds.add(id);
       for (const p of parts) replacedIds.add(p.id);
       for (const extra of result.replacedIds ?? []) replacedIds.add(extra);
-      if (footprintAreaApprox(outline.footprint) >= 1) {
+      if (result.replaceOutlineCollision) {
+        collisionIds.add(id);
+      } else if (footprintAreaApprox(outline.footprint) >= 1) {
         addCollision(outline, collisionFootprints, collisionIds);
       }
       (result.extraCollision ?? []).forEach((ring, i) => {
