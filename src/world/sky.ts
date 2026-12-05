@@ -27,7 +27,47 @@ export const SKY_COLORS = {
   fog: 0xc4d3df,
 };
 
-export function createSkyTexture(params: CampusSkyParams, width = 512, height = 256): THREE.DataTexture {
+function lattice(ix: number, iz: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function valueNoise(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const a = lattice(ix, iz);
+  const b = lattice(ix + 1, iz);
+  const c = lattice(ix, iz + 1);
+  const d = lattice(ix + 1, iz + 1);
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+/** Fair-weather cumulus coverage (0..1) for a sky direction. */
+export function cloudCover(x: number, y: number, z: number): number {
+  if (y <= 0.02) return 0;
+  // Project onto a cloud deck so clouds shrink and flatten toward the horizon.
+  const k = 1 / (y + 0.12);
+  const px = x * k * 1.6 + 3.1;
+  const pz = z * k * 1.6 - 7.4;
+  let n = 0;
+  let amp = 0.55;
+  let f = 1;
+  for (let o = 0; o < 5; o++) {
+    n += valueNoise(px * f, pz * f) * amp;
+    f *= 2.07;
+    amp *= 0.5;
+  }
+  const cover = Math.min(1, Math.max(0, (n - 0.5) / 0.22));
+  // Thin out overhead and right at the horizon.
+  return cover * Math.min(1, (y - 0.02) / 0.08) * (1 - Math.max(0, y - 0.75) * 1.4);
+}
+
+export function createSkyTexture(params: CampusSkyParams, width = 1024, height = 512): THREE.DataTexture {
   const data = new Float32Array(width * height * 4);
   const zenith = lin(SKY_COLORS.zenith);
   const upper = lin(SKY_COLORS.upper);
@@ -36,6 +76,8 @@ export function createSkyTexture(params: CampusSkyParams, width = 512, height = 
   const ground = lin(SKY_COLORS.ground);
   const sun = params.sunDir.clone().normalize();
   const c = new THREE.Color();
+  const cloud = new THREE.Color();
+  const cloudBelly = new THREE.Color();
   for (let j = 0; j < height; j++) {
     const v = (j + 0.5) / height;
     const lat = (v - 0.5) * Math.PI;
@@ -58,6 +100,15 @@ export function createSkyTexture(params: CampusSkyParams, width = 512, height = 
         // (only seen by reflections and diffuse fill).
         const t = Math.min(1, -y / 0.25);
         c.copy(haze).lerp(ground, Math.pow(t, 0.6));
+      }
+      // Clouds: bright sunlit tops, soft blue-grey bellies.
+      const cover = y > 0 ? cloudCover(x, y, z) : 0;
+      if (cover > 0) {
+        const shade = 0.78 + 0.22 * Math.min(1, cover * 1.6);
+        cloud.setRGB(1.05 * shade, 1.04 * shade, 1.02 * shade);
+        cloudBelly.setRGB(0.62, 0.68, 0.76);
+        cloud.lerp(cloudBelly, Math.max(0, 0.55 - cover) * 0.6);
+        c.lerp(cloud, Math.min(1, cover * 1.25));
       }
       // Sun: soft wide glow everywhere, a tight bright core for speculars.
       const cosSun = x * sun.x + y * sun.y + z * sun.z;

@@ -16,6 +16,7 @@ import {
 } from '../world/CollisionSpatialIndex';
 import { createCharacterRig, type CharacterRig } from './character/CharacterModel';
 import { CharacterAnimator } from './character/CharacterAnimator';
+import { createStylizedStudentRig } from './character/StylizedStudent';
 import type { SkinnedStudent } from './character/SkinnedStudent';
 
 export interface PlayerMovementConfig {
@@ -64,13 +65,21 @@ export interface WorldBounds {
 
 export type GroundSampler = (x: number, z: number) => number;
 
+export type ProceduralRigKind = 'stylized' | 'classic';
+
+function buildRig(kind: ProceduralRigKind, height: number): CharacterRig {
+  return kind === 'classic' ? createCharacterRig(height) : createStylizedStudentRig(height);
+}
+
 /**
  * Locomotion + collision controller with a separate stylized character visual/rig.
  */
 export class Player {
   readonly object: THREE.Group;
   readonly config: PlayerMovementConfig;
-  readonly rig: CharacterRig;
+  rig: CharacterRig;
+  /** Which procedural rig is built: the stylized student (default) or the classic one. */
+  private rigKind: ProceduralRigKind = 'stylized';
 
   private readonly spawn = new THREE.Vector3();
   private spawnYaw = 0;
@@ -80,7 +89,7 @@ export class Player {
   private grounded = true;
   private horizontalSpeed = 0;
   private moving = false;
-  private readonly animator: CharacterAnimator;
+  private animator: CharacterAnimator;
   /** Rigged student; when null the procedural rig (fallback) is shown. */
   private skinned: SkinnedStudent | null = null;
   private bounds: WorldBounds | null = null;
@@ -94,6 +103,7 @@ export class Player {
       spawnYaw?: number;
       bounds?: WorldBounds;
       groundSampler?: GroundSampler;
+      rig?: ProceduralRigKind;
     },
   ) {
     this.config = { ...DEFAULT_PLAYER_CONFIG, ...config };
@@ -109,7 +119,8 @@ export class Player {
 
     this.object = new THREE.Group();
     this.object.name = 'Player';
-    this.rig = createCharacterRig(this.config.height);
+    this.rigKind = options?.rig ?? 'stylized';
+    this.rig = buildRig(this.rigKind, this.config.height);
     this.animator = new CharacterAnimator(this.rig);
     this.object.add(this.rig.root);
     this.syncTransform();
@@ -140,8 +151,21 @@ export class Player {
     this.syncTransform();
   }
 
-  getAvatarKind(): 'student' | 'classic' {
-    return this.skinned ? 'student' : 'classic';
+  getAvatarKind(): 'student' | ProceduralRigKind {
+    return this.skinned ? 'student' : this.rigKind;
+  }
+
+  /** Swap the procedural rig (drops any rigged student). */
+  setProceduralRig(kind: ProceduralRigKind): void {
+    this.detachSkinnedAvatar();
+    if (kind === this.rigKind) return;
+    this.rig.root.removeFromParent();
+    this.rig.materials.dispose();
+    this.rigKind = kind;
+    this.rig = buildRig(kind, this.config.height);
+    this.animator = new CharacterAnimator(this.rig);
+    this.object.add(this.rig.root);
+    this.syncTransform();
   }
 
   getAvatarClip(): string | null {

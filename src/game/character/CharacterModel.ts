@@ -30,6 +30,17 @@ export interface CharacterRig {
   rightFoot: THREE.Object3D;
   materials: CharacterMaterials;
   height: number;
+  /**
+   * Present on rigs whose feet are planted by IK (two-bone legs that hang
+   * straight down at rest). Lengths are in the rig's authored units.
+   */
+  gait?: {
+    hips: THREE.Object3D;
+    thigh: number;
+    shin: number;
+    /** Ankle joint height above the sole. */
+    ankleHeight: number;
+  };
 }
 
 /**

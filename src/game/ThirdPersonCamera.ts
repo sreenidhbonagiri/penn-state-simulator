@@ -66,7 +66,7 @@ export class ThirdPersonCamera {
   ) {
     this.config = { ...DEFAULT_CAMERA_CONFIG, ...config };
     this.currentDistance = this.config.distance;
-    this.camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA_FOV, aspect, 0.1, 1200);
+    this.camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA_FOV, aspect, 0.1, 1700);
   }
 
   getYaw(): number {

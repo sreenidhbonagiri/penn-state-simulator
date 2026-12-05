@@ -191,11 +191,15 @@ export function generateVegetation(
     const h = Math.abs(tree.osmId);
     const kind: CanopyKind =
       h % 11 === 0 ? 'cone' : h % 3 === 0 ? 'broad' : 'round';
-    // Summer greens from yellow-green honey locust to deep oak / maple.
+    // Early autumn: mostly rich greens, with maples and oaks turning
+    // orange, red and gold (about one broadleaf in four).
+    const autumn = kind !== 'cone' && (h >> 3) % 5 === 0;
     const palette =
       kind === 'cone'
-        ? [0x2f5636, 0x35603b, 0x3c6a44, 0x2c5034]
-        : [0x4f7f3a, 0x5a8a3e, 0x416f35, 0x4b7a3f, 0x63903f, 0x3a6532];
+        ? [0x24502e, 0x2b5a33, 0x30613a, 0x214a2b]
+        : autumn
+          ? [0xd0702a, 0xd9a12e, 0xc65a24, 0xb8432a, 0xe0b23a, 0xc98a2a]
+          : [0x4d8a34, 0x5a963a, 0x3f7a30, 0x4a8638, 0x68a13c, 0x3a6e2e];
     specs.push({
       id: tree.id,
       x: tree.x,
@@ -333,14 +337,16 @@ export function generateVegetation(
 
     list.forEach((spec, i) => {
       const groundY = terrain.sample(spec.x, spec.z);
-      const trunkHeight = spec.height * 0.42 * spec.trunkScale;
-      const canopyRadius = Math.max(0.8, spec.height * (kind === 'cone' ? 0.2 : 0.24));
+      // Full, low crowns: short trunks under big rounded canopies.
+      const trunkHeight = spec.height * (kind === 'cone' ? 0.16 : 0.3) * spec.trunkScale;
+      const canopyRadius = Math.max(1.1, spec.height * (kind === 'cone' ? 0.24 : 0.32));
       const lean = (hash01(spec.x * 12.3 + spec.z * 7.1) - 0.5) * 0.1;
       const yaw = hash01(spec.x * 3.1 + spec.z) * Math.PI * 2;
 
       position.set(spec.x, groundY, spec.z);
       quaternion.setFromEuler(new THREE.Euler(lean, yaw, 0, 'YXZ'));
-      scale.set(spec.trunkScale, trunkHeight, spec.trunkScale);
+      const girth = spec.trunkScale * Math.max(1, spec.height / 9);
+      scale.set(girth, trunkHeight, girth);
       matrix.compose(position, quaternion, scale);
       trunks.setMatrixAt(i, matrix);
 

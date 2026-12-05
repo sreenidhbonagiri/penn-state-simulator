@@ -201,8 +201,8 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.setClearColor(0xa8c8e4);
 
     const environment = resolveEnvironment(options.environment);
@@ -231,15 +231,17 @@ export class Game {
       `[Game] world build ${buildMs.toFixed(0)} ms (${environment}, style=${detailedBuildings ? 'detailed' : 'basic'})`,
     );
 
+    // Default avatar: the stylized student in a navy Penn State hoodie.
+    // ?avatar=student loads the rigged CC0 student; ?avatar=classic the old rig.
+    const avatarParam = new URLSearchParams(window.location.search).get('avatar');
     this.player = new Player(this.world.spawn, {}, {
       spawnYaw: this.world.spawnYaw,
       bounds: this.world.bounds,
       groundSampler: (x, z) => this.world.sampleGround(x, z),
+      rig: avatarParam === 'classic' ? 'classic' : 'stylized',
     });
     this.world.scene.add(this.player.object);
-    // Rigged student avatar (CC0). The procedural rig stays as the fallback:
-    // shown while loading, on failure, or with ?avatar=classic.
-    if (new URLSearchParams(window.location.search).get('avatar') !== 'classic') {
+    if (avatarParam === 'student') {
       void this.loadStudentAvatar();
     }
 
@@ -470,10 +472,10 @@ export class Game {
       },
       // TEMPORARY (sidewalk green strip): remove once the cause is known.
       ...(import.meta.env.DEV ? { pavementXray: this.createPavementXray() } : {}),
-      /** Switch avatar: 'classic' (procedural fallback) or 'student' (rigged). */
-      setAvatar: async (kind: 'classic' | 'student') => {
-        if (kind === 'classic') this.player.detachSkinnedAvatar();
-        else await this.loadStudentAvatar();
+      /** Switch avatar: 'stylized' (default), 'classic' or 'student' (rigged CC0). */
+      setAvatar: async (kind: 'stylized' | 'classic' | 'student') => {
+        if (kind === 'student') await this.loadStudentAvatar();
+        else this.player.setProceduralRig(kind);
         return this.player.getAvatarKind();
       },
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
@@ -820,6 +822,7 @@ export class Game {
           ? this.topDownCamera
           : this.cameraRig.camera;
     this.followSunFor(camera);
+    this.updateWorldAround(camera, timeMs / 1000);
     this.renderer.render(this.world.scene, camera);
     this.animationFrame = requestAnimationFrame(this.tick);
   }
@@ -832,6 +835,21 @@ export class Game {
     } catch (error) {
       console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
     }
+  }
+
+  private readonly grassFwd = new THREE.Vector3();
+  /** Grass patch centred a little ahead of the camera, where it is seen. */
+  private updateWorldAround(camera: THREE.Camera, timeSeconds: number): void {
+    camera.getWorldDirection(this.grassFwd);
+    this.grassFwd.y = 0;
+    if (this.grassFwd.lengthSq() < 1e-6) this.grassFwd.set(0, 0, -1);
+    this.grassFwd.normalize();
+    const ahead = this.topDown ? 0 : 9;
+    this.world.update(
+      camera.position.x + this.grassFwd.x * ahead,
+      camera.position.z + this.grassFwd.z * ahead,
+      timeSeconds,
+    );
   }
 
   private readonly sunFwd = new THREE.Vector3();

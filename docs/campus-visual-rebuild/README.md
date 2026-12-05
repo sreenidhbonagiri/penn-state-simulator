@@ -63,3 +63,52 @@ shorter building is now drawn inside its outline (0.1 m, stepped 0.2/0.3/0.4 m
 when several outlines share one line); collision keeps the OSM outline.
 34 buildings are affected, most with the shared wall buried inside a neighbour;
 3 are visible from outside. Party walls (faces pointing apart) are untouched.
+
+## Stylized pass (`stylized/`)
+
+Direction: a soft, stylized look in the spirit of cmu-simulator.vercel.app
+(saturated lawns, blade grass, full rounded trees, lamps and benches, a cloudy
+sky and distant hills). Nothing was copied from that site: its character is
+built in its own code with no published licence, so the student here is an
+original design built from primitives.
+
+- **Student** (`src/game/character/StylizedStudent.ts`), now the default avatar:
+  chunky build with a big round head, a navy Penn State hoodie (folded hood,
+  drawstrings, kangaroo pocket, "PENN STATE" chest print), backpack, dark jeans
+  and white sneakers. `?avatar=student` loads the rigged CC0 student, and
+  `?avatar=classic` the old procedural rig.
+- **Planted feet** (`CharacterAnimator`, rigs with `gait` metadata): foot
+  targets come from distance travelled. A stance foot moves back exactly as far
+  as the body moves forward, and legs are solved with two-bone IK. Measured
+  stance slip is 0 for both walk and sprint (`tests/stylizedStudent.test.ts`).
+  Sprint has a flight phase. Landing crouches through the IK, so the soles no
+  longer dip below the ground.
+- **Blade grass** (`GrassField.ts`): wind-swayed tufts within about 26 m of
+  the view. They come from a 4 m-cell ring buffer and skip pavement and
+  buildings. They fade out at the edge, so nothing pops in. The lawn colour
+  is fresher (`0x5f9a3c`).
+- **Trees**: shorter trunks with fuller crowns. About one broadleaf in five is
+  turning orange, gold or red (early autumn).
+- **Street furniture** (`StreetFurniture.ts`): lamp posts every ~28 m on the
+  lawn edge of footways, plus benches facing the walk, some with bins.
+  The pieces are instanced per chunk and have no collision.
+- **Depth**:
+  - Procedural cumulus in the sky texture.
+  - Distant land (`horizon.ts`) continues the campus terrain past the map
+    edge into farm fields, then Mount Nittany, Tussey Ridge and Bald Eagle
+    Ridge. These are stylized, not survey data. They are drawn as background
+    on a 1.5 km shell with true parallax.
+  - Gentler fog (300–2600 m) and a 1.7 km camera range.
+  - Neutral tone mapping, in place of ACES, for cleaner colour.
+
+Frame times (2560×1440, High, `benchmark(90)`, avg / p95 ms):
+
+| View | Avg | p95 |
+| --- | --- | --- |
+| Old Main | 13.8 | 15.0 |
+| HUB | 12.0 | 13.0 |
+| Creamery | 10.5 | 11.1 |
+| Stadium | 9.8 | 10.4 |
+| Street | 14.9 | 17.2 |
+
+These are within the session-to-session drift of the previous checkpoint.

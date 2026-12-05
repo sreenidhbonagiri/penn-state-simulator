@@ -47,6 +47,7 @@ export class World {
   private readonly hemi: THREE.HemisphereLight;
   private readonly contentDispose: (() => void) | null = null;
   private setChunkDebugVisibleImpl: ((visible: boolean) => void) | null = null;
+  private updateImpl: ((x: number, z: number, t: number) => void) | null = null;
   private detailDistances: DetailDistances = DETAIL_BY_QUALITY.high;
 
   constructor(options: WorldOptions = {}) {
@@ -57,7 +58,7 @@ export class World {
     // models façades; fog fades into the sky's horizon colour so depth reads
     // the same at Old Main, HUB, the Creamery and the stadium.
     this.scene.background = new THREE.Color(SKY_COLORS.fog);
-    this.scene.fog = new THREE.Fog(SKY_COLORS.fog, 110, 820);
+    this.scene.fog = new THREE.Fog(SKY_COLORS.fog, 300, 2600);
 
     this.hemi = new THREE.HemisphereLight(0xe8eef6, 0x6a7652, 0.45);
     this.scene.add(this.hemi);
@@ -102,6 +103,7 @@ export class World {
       this.groundSampler = campus.sampleGround;
       this.contentDispose = campus.dispose;
       this.setChunkDebugVisibleImpl = campus.setChunkDebugVisible;
+      this.updateImpl = campus.update;
       this.scene.add(campus.group);
       this.followSun(this.spawn.x, this.spawn.y, this.spawn.z);
     } else {
@@ -135,6 +137,11 @@ export class World {
 
   sampleGround(x: number, z: number): number {
     return this.groundSampler(x, z);
+  }
+
+  /** Per-frame world animation (grass around the viewer, wind). */
+  update(viewerX: number, viewerZ: number, timeSeconds: number): void {
+    this.updateImpl?.(viewerX, viewerZ, timeSeconds);
   }
 
   setChunkDebugVisible(visible: boolean): void {

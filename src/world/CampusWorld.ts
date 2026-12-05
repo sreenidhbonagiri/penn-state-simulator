@@ -5,6 +5,9 @@ import { createCampusMaterials, type CampusMaterials } from './materials';
 import { generateBuildings } from './campus/BuildingGenerator';
 import { generateSurfaces } from './campus/SurfaceGenerator';
 import { generateVegetation } from './campus/VegetationGenerator';
+import { GrassField } from './campus/GrassField';
+import { generateStreetFurniture } from './campus/StreetFurniture';
+import { createHorizon } from './horizon';
 import type { TerrainGrid } from './terrain/TerrainData';
 import {
   createChunkDebugOverlays,
@@ -64,6 +67,8 @@ export interface CampusWorldResult {
   /** Walkable ground: terrain plus the drawn pavement lift on paths/roads. */
   sampleGround: (x: number, z: number) => number;
   setChunkDebugVisible: (visible: boolean) => void;
+  /** Per-frame: grass patch follows the viewer, wind time advances. */
+  update: (x: number, z: number, timeSeconds: number) => void;
   dispose: () => void;
 }
 
@@ -215,6 +220,34 @@ export function createCampusWorld(
     cellSize: 32,
   });
 
+  const insideBuilding = (x: number, z: number) =>
+    collisionIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp));
+  const grass = new GrassField({
+    groundAt: (x, z) => terrainSampler.sample(x, z),
+    blocked: (x, z) => surfaces.pavementOffsetAt(x, z) > 0 || insideBuilding(x, z),
+    color: materials.lawnColor,
+  });
+  root.add(grass.mesh);
+
+  const furniture = generateStreetFurniture(data, {
+    groundAt: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
+    blocked: insideBuilding,
+    onPavement: (x, z) => surfaces.pavementOffsetAt(x, z) > 0,
+  });
+  root.add(furniture.group);
+
+  const tb = terrainGrid.meta;
+  const horizon = createHorizon({
+    nearGround: (x, z) => terrainSampler.sample(x, z),
+    bounds: {
+      minX: tb.originLocal.x,
+      maxX: tb.originLocal.x + (tb.width - 1) * tb.spacingMeters,
+      minZ: tb.originLocal.z,
+      maxZ: tb.originLocal.z + (tb.height - 1) * tb.spacingMeters,
+    },
+  });
+  root.add(horizon.object);
+
   const chunkDebug = createChunkDebugOverlays(
     terrainMesh.chunks,
     DEFAULT_CHUNK_SIZE_METERS,
@@ -292,7 +325,13 @@ export function createCampusWorld(
     setChunkDebugVisible: (visible: boolean) => {
       chunkDebug.visible = visible;
     },
+    update: (x, z, t) => {
+      grass.update(x, z, t);
+    },
     dispose: () => {
+      grass.dispose();
+      furniture.dispose();
+      horizon.dispose();
       const disposeDebug = chunkDebug.userData.dispose as (() => void) | undefined;
       disposeDebug?.();
       root.traverse((obj) => {

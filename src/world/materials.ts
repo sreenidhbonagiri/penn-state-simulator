@@ -23,13 +23,16 @@ export interface CampusMaterials {
   buildingAccent: THREE.MeshStandardMaterial;
   trunk: THREE.MeshStandardMaterial;
   foliage: THREE.MeshStandardMaterial;
+  /** Shared lawn colour (terrain, mapped grass, blade grass). */
+  lawnColor: number;
   dispose: () => void;
 }
 
 export function createCampusMaterials(): CampusMaterials {
   // One shared lawn look for terrain AND mapped OSM grass (same colour, same
   // world-space detail), so overlays never read as a second green.
-  const lawnGreen = 0x67873f;
+  // Fresh, saturated campus-lawn green (stylised, not olive).
+  const lawnGreen = 0x5f9a3c;
   const ground = new THREE.MeshStandardMaterial({
     color: lawnGreen,
     roughness: 0.95,
@@ -133,6 +136,7 @@ export function createCampusMaterials(): CampusMaterials {
     buildingAccent,
     trunk,
     foliage,
+    lawnColor: lawnGreen,
     dispose() {
       ground.dispose();
       grass.dispose();
