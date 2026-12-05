@@ -22,7 +22,7 @@ export type SurfaceKind =
   | 'gravel';
 
 /** Deterministic hash → [0, 1). */
-function hash(ix: number, iy: number, seed: number): number {
+export function hash(ix: number, iy: number, seed: number): number {
   let h = (ix * 374761393 + iy * 668265263 + seed * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
@@ -46,7 +46,7 @@ function valueNoise(x: number, y: number, period: number, seed: number): number 
 }
 
 /** Tileable fractal noise in [0, 1] over a texture of `size` px. */
-function fbm(px: number, py: number, size: number, baseCells: number, octaves: number, seed: number): number {
+export function fbm(px: number, py: number, size: number, baseCells: number, octaves: number, seed: number): number {
   let sum = 0;
   let amp = 1;
   let norm = 0;
@@ -60,7 +60,7 @@ function fbm(px: number, py: number, size: number, baseCells: number, octaves: n
   return sum / norm;
 }
 
-function dataTexture(size: number, fill: (x: number, y: number) => [number, number, number]): THREE.DataTexture {
+export function dataTexture(size: number, fill: (x: number, y: number) => [number, number, number]): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -152,7 +152,7 @@ function makeDetail(kind: SurfaceKind, size = 256): THREE.DataTexture {
 }
 
 /** Macro variation (one tile ≈ 60–180 m): R/G/B independent soft patches. */
-function makeMacro(size = 128): THREE.DataTexture {
+export function makeMacro(size = 128): THREE.DataTexture {
   return dataTexture(size, (x, y) => [
     fbm(x, y, size, 3, 4, 61),
     fbm(x, y, size, 5, 3, 67),
@@ -185,12 +185,14 @@ const PARAMS: Record<SurfaceKind, DetailParams> = {
   wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0 },
   pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6 },
   concrete: { tile: 3.2, grain: 0.18, speck: 0.07, macroTile: 70, macro: 0.35, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0 },
-  pavers: { tile: 2.4, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.08, 0.98, 0.92], roughVar: 0.08, stripe: 0 },
+  pavers: { tile: 2.4, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0 },
   gravel: { tile: 2.0, grain: 0.3, speck: 0.1, macroTile: 40, macro: 0.4, macroTint: [1.1, 1.02, 0.9], roughVar: 0.06, stripe: 0 },
   asphalt: { tile: 3.0, grain: 0.2, speck: 0.09, macroTile: 60, macro: 0.4, macroTint: [1.12, 1.1, 1.08], roughVar: 0.05, stripe: 0 },
 };
 
 let macroTexture: THREE.DataTexture | null = null;
+/** Per-material uniforms (not in userData, which Material.clone JSON-copies). */
+export const detailUniforms = new WeakMap<THREE.Material, Record<string, { value: unknown }>>();
 const detailTextures = new Map<SurfaceKind, THREE.DataTexture>();
 
 function getDetail(kind: SurfaceKind): THREE.DataTexture {
@@ -202,7 +204,7 @@ function getDetail(kind: SurfaceKind): THREE.DataTexture {
   return tex;
 }
 
-function getMacro(): THREE.DataTexture {
+export function getMacro(): THREE.DataTexture {
   if (!macroTexture) macroTexture = makeMacro();
   return macroTexture;
 }
@@ -235,8 +237,9 @@ export function applySurfaceDetail(material: THREE.MeshStandardMaterial, kind: S
     uSdRoughVar: { value: p.roughVar },
     uSdStripe: { value: p.stripe > 0 ? Math.PI / p.stripe : 0 },
   };
+  // userData is JSON-cloned by Material.clone(): keep only plain strings there.
   material.userData.surfaceKind = kind;
-  material.userData.surfaceUniforms = uniforms;
+  detailUniforms.set(material, uniforms);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader

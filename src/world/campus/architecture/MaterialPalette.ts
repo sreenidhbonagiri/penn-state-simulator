@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ArchitecturalStyleId } from './BuildingStyle';
+import { applyFacadeDetail, applyWindowGlass, type FacadeKind } from '../../facadeDetail';
 
 export interface ArchitectureMaterials {
   walls: Record<ArchitecturalStyleId, THREE.MeshStandardMaterial>;
@@ -76,15 +77,19 @@ export function createArchitectureMaterials(): ArchitectureMaterials {
     }),
   };
 
-  // Cool dark glass so panes read against both limestone and brick walls.
+  // Physically based glass: dark interior + Fresnel sky reflection from the
+  // scene environment map; frames, sash rails and blinds come from the shader.
   const glass = new THREE.MeshStandardMaterial({
-    color: 0x0e1824,
-    roughness: 0.28,
-    metalness: 0.25,
-    emissive: new THREE.Color(0x1a3048),
-    emissiveIntensity: 0.55,
+    color: 0x10161c,
+    roughness: 0.06,
+    metalness: 0.35,
+    envMapIntensity: 1.25,
+    // Base emissive stays black; the shader adds the occasional lit room.
+    emissive: new THREE.Color(0x000000),
+    emissiveIntensity: 1,
     side: THREE.DoubleSide,
   });
+  applyWindowGlass(glass);
   const frame = new THREE.MeshStandardMaterial({
     color: 0xf2ece4,
     roughness: 0.62,
@@ -108,6 +113,27 @@ export function createArchitectureMaterials(): ArchitectureMaterials {
     emissiveIntensity: 0.18,
     side: THREE.DoubleSide,
   });
+
+  // Shared procedural PBR detail (wall-aligned world space, batch-safe).
+  const wallKinds: Record<ArchitecturalStyleId, FacadeKind> = {
+    historic_stone: 'limestone',
+    historic_brick: 'brick',
+    modern_brick: 'brick',
+    modern_glass: 'curtain',
+    residential: 'brick',
+    utility: 'concrete',
+  };
+  for (const [id, mat] of Object.entries(walls) as Array<[ArchitecturalStyleId, THREE.MeshStandardMaterial]>) {
+    applyFacadeDetail(mat, wallKinds[id]);
+  }
+  walls.modern_glass.metalness = 0.45;
+  walls.modern_glass.roughness = 0.3;
+  applyFacadeDetail(roofs.flat, 'membrane');
+  applyFacadeDetail(roofs.shingle, 'shingle');
+  applyFacadeDetail(roofs.slate, 'slate');
+  applyFacadeDetail(roofs.metal, 'metal');
+  applyFacadeDetail(trim, 'smooth');
+  applyFacadeDetail(column, 'smooth');
 
   return {
     walls,

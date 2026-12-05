@@ -40,6 +40,8 @@ export function collectWallWindows(
     baseY: number;
     wallTopY: number;
     minWorldY: number;
+    /** Most edges to fill (longest first). Default 16. */
+    maxEdges?: number;
   },
 ): FacadeWindowSpec[] {
   const specs: FacadeWindowSpec[] = [];
@@ -62,47 +64,79 @@ export function collectWallWindows(
   // OSM bake rings are clockwise in local XZ; still handle both orientations.
   const outwardSign = ringSignedAreaXZ(ring) >= 0 ? 1 : -1;
 
-  const edges: Array<{ i: number; len: number }> = [];
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    const len = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!);
-    if (len >= win.windowWidth + win.edgeMargin * 2 + 0.5) {
-      edges.push({ i, len });
-    }
-  }
-  edges.sort((a, b) => b.len - a.len);
-  // Prefer covering most exterior walls so ordinary buildings do not look blank.
-  const maxEdges = Math.min(
-    edges.length,
-    ring.length <= 6 ? edges.length : Math.max(4, Math.min(8, edges.length)),
-  );
+  const minRun = win.windowWidth + win.edgeMargin * 2 + 0.5;
+  const stride = Math.max(win.windowWidth + win.gapX, win.windowWidth + 0.45);
+  // Glass sits just proud of the wall face (was 0.35 m out: boxes stuck on).
+  const PROUD = 0.1;
 
-  for (let e = 0; e < maxEdges; e++) {
-    const edge = edges[e]!;
-    const a = ring[edge.i]!;
-    const b = ring[(edge.i + 1) % ring.length]!;
+  // Group consecutive edges that turn by < 28° into runs, so curved and
+  // finely segmented walls (HUB's rounded tower, bay fronts) get a window
+  // rhythm too; straight walls are single-edge runs as before.
+  const n = ring.length;
+  const segs = ring.map((a, i) => {
+    const b = ring[(i + 1) % n]!;
     const dx = b[0]! - a[0]!;
     const dz = b[1]! - a[1]!;
-    const len = edge.len;
-    const dirX = dx / len;
-    const dirZ = dz / len;
-    // For CCW rings, outward is right-of-edge (dz, -dx). Flip for CW OSM rings.
-    const outX = outwardSign * (dz / len);
-    const outZ = outwardSign * (-dx / len);
-    const rotY = Math.atan2(outX, outZ);
+    const len = Math.hypot(dx, dz);
+    return { a, dx, dz, len, ang: Math.atan2(dz, dx) };
+  });
+  const turn = (i: number) => {
+    const d = segs[(i + 1) % n]!.ang - segs[i]!.ang;
+    return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+  };
+  // Start runs at a sharp corner so a run never wraps across one.
+  let startIdx = 0;
+  for (let i = 0; i < n; i++) {
+    if (turn((i + n - 1) % n) >= 0.49) {
+      startIdx = i;
+      break;
+    }
+  }
+  const runs: Array<{ idx: number[]; len: number }> = [];
+  let cur: number[] = [];
+  let curLen = 0;
+  for (let k = 0; k < n; k++) {
+    const i = (startIdx + k) % n;
+    if (segs[i]!.len < 1e-6) continue;
+    cur.push(i);
+    curLen += segs[i]!.len;
+    if (turn(i) >= 0.49 || k === n - 1) {
+      runs.push({ idx: cur, len: curLen });
+      cur = [];
+      curLen = 0;
+    }
+  }
+  const eligible = runs.filter((r) => r.len >= minRun).sort((a, b) => b.len - a.len);
+  // Prefer covering most exterior walls so ordinary buildings do not look
+  // blank (street views showed blank walls past the 8 longest edges);
+  // windows are instanced, so fill up to 16 runs by default.
+  const maxRuns = Math.min(eligible.length, options.maxEdges ?? 16);
 
-    const usable = len - win.edgeMargin * 2;
-    const stride = Math.max(win.windowWidth + win.gapX, win.windowWidth + 0.45);
-    let count = Math.max(1, Math.floor((usable + win.gapX) / stride));
-    count = Math.min(count, 14);
+  for (let e = 0; e < maxRuns; e++) {
+    const run = eligible[e]!;
+    const usable = run.len - win.edgeMargin * 2;
+    const count = Math.min(40, Math.max(1, Math.floor((usable + win.gapX) / stride)));
     const span = count * win.windowWidth + (count - 1) * (stride - win.windowWidth);
-    const start = (len - span) * 0.5;
+    const start = (run.len - span) * 0.5;
 
     for (let col = 0; col < count; col++) {
-      const along = start + col * stride + win.windowWidth * 0.5;
-      const x = a[0]! + dirX * along + outX * 0.35;
-      const z = a[1]! + dirZ * along + outZ * 0.35;
+      let along = start + col * stride + win.windowWidth * 0.5;
+      // Walk the run to the segment holding this arc position.
+      let seg = segs[run.idx[0]!]!;
+      for (const i of run.idx) {
+        seg = segs[i]!;
+        if (along <= seg.len || i === run.idx[run.idx.length - 1]) break;
+        along -= seg.len;
+      }
+      const dirX = seg.dx / seg.len;
+      const dirZ = seg.dz / seg.len;
+      // For CCW rings, outward is right-of-edge (dz, -dx). Flip for CW OSM rings.
+      const outX = outwardSign * dirZ;
+      const outZ = outwardSign * -dirX;
+      const rotY = Math.atan2(outX, outZ);
+      const t = Math.min(seg.len, Math.max(0, along));
+      const x = seg.a[0]! + dirX * t + outX * PROUD;
+      const z = seg.a[1]! + dirZ * t + outZ * PROUD;
 
       for (let floor = 0; floor < floors; floor++) {
         const y =

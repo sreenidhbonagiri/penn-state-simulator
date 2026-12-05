@@ -75,7 +75,9 @@ export function createHubLandmark(
 
   // Glass curtain + doors proud of the OSM face (collision stays on footprint).
   const bayW = Math.min(14, front.len * 0.55);
-  const curtain = new THREE.Mesh(new THREE.BoxGeometry(bayW, 9.2, 0.28), glassMat);
+  // Curtain wall: shared world-space mullion/spandrel material (one big pane
+  // with the per-window glass shader read as a pale slab).
+  const curtain = new THREE.Mesh(new THREE.BoxGeometry(bayW, 9.2, 0.28), materials.walls.modern_glass);
   curtain.position.set(0, 5.0, 0.22);
   curtain.name = 'HubGlassCurtain';
   detailRoot.add(curtain);

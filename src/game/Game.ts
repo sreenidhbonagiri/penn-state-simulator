@@ -14,6 +14,7 @@ import {
   type GameSettings,
 } from '../ui/Settings';
 import { DETAIL_BY_QUALITY } from '../world/chunk/ChunkGrid';
+import { installCampusSky } from '../world/sky';
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -87,6 +88,7 @@ export class Game {
   private animationFrame = 0;
   private lastTimeMs: number | null = null;
   private disposed = false;
+  private skyDispose: (() => void) | null = null;
   private topDown = false;
   private freeLook = false;
   private mapOpen = false;
@@ -216,6 +218,11 @@ export class Game {
     if (options.worldData) worldOptions.worldData = options.worldData;
     if (options.terrainGrid) worldOptions.terrainGrid = options.terrainGrid;
     this.world = new World(worldOptions);
+    if (environment === 'campus') {
+      this.skyDispose = installCampusSky(this.renderer, this.world.scene, {
+        sunDir: World.SUN_DIR,
+      });
+    }
     this.worldData = options.worldData ?? null;
     const buildMs = performance.now() - buildStarted;
     this.worldBuildMs = buildMs;
@@ -386,6 +393,7 @@ export class Game {
         const pixel = new Uint8Array(4);
         for (let i = 0; i < frames + 10; i++) {
           const t0 = performance.now();
+          this.followSunFor(camera);
           this.renderer.render(this.world.scene, camera);
           // readPixels forces the whole frame to finish (gl.finish may not).
           gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -438,6 +446,7 @@ export class Game {
           this.cameraRig.update(dt, this.player, this.world.getFootprints());
           states.add(this.player.getAnimatorState());
         }
+        this.followSunFor(this.cameraRig.camera);
         this.renderer.render(this.world.scene, this.cameraRig.camera);
         const p = this.player.getPosition();
         return {
@@ -793,8 +802,22 @@ export class Game {
         : this.topDown
           ? this.topDownCamera
           : this.cameraRig.camera;
+    this.followSunFor(camera);
     this.renderer.render(this.world.scene, camera);
     this.animationFrame = requestAnimationFrame(this.tick);
+  }
+
+  private readonly sunFwd = new THREE.Vector3();
+  /** Centre sun shadows a little ahead of the view so what is seen is shadowed. */
+  private followSunFor(camera: THREE.Camera): void {
+    camera.getWorldDirection(this.sunFwd);
+    this.sunFwd.y = 0;
+    if (this.sunFwd.lengthSq() < 1e-6) this.sunFwd.set(0, 0, -1);
+    this.sunFwd.normalize();
+    const ahead = this.topDown ? 0 : 70;
+    const x = camera.position.x + this.sunFwd.x * ahead;
+    const z = camera.position.z + this.sunFwd.z * ahead;
+    this.world.followSun(x, this.world.sampleGround(x, z), z);
   }
 
   dispose(): void {
@@ -806,6 +829,7 @@ export class Game {
     this.campusMap?.dispose();
     this.input.dispose();
     this.player.disposeVisual();
+    this.skyDispose?.();
     this.world.dispose();
     this.renderer.dispose();
   }

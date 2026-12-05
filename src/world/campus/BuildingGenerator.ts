@@ -34,6 +34,7 @@ import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
 import { createHubLandmark } from './landmarks/Hub';
 import { createCreameryLandmark } from './landmarks/Creamery';
 import { createBeaverStadiumLandmark } from './landmarks/BeaverStadium';
+import { ensureFacadeDetailInTree } from '../facadeDetail';
 import {
   mergePiecesByChunkMaterial,
   meshToMergePieces,
@@ -463,6 +464,9 @@ export function generateBuildings(
     for (const mat of wallMats.values()) mat.dispose();
     wallMats.clear();
   });
+  // Material.clone() drops shader hooks: re-attach the shared façade detail
+  // to every cloned wall / roof / trim material (landmarks clone a lot).
+  ensureFacadeDetailInTree(group);
 
   return {
     group,

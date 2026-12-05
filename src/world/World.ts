@@ -11,7 +11,7 @@ import {
   DETAIL_BY_QUALITY,
   type DetailDistances,
 } from './chunk/ChunkGrid';
-import { applyOldMainApproachAtmosphere } from './campus/oldMainApproachPolish';
+import { SKY_COLORS } from './sky';
 
 export type WorldEnvironment = 'campus' | 'sandbox';
 
@@ -52,16 +52,18 @@ export class World {
   constructor(options: WorldOptions = {}) {
     this.environment = options.environment ?? 'campus';
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9ec2e0);
-    // Slightly nearer fog adds depth on the Old Main lawn without hiding campus.
-    this.scene.fog = new THREE.Fog(0xb0cce4, 140, 520);
+    // One campus-wide daylight: the sky environment (installed by Game, it
+    // needs the renderer) gives sky fill and reflections; a warm low-ish sun
+    // models façades; fog fades into the sky's horizon colour so depth reads
+    // the same at Old Main, HUB, the Creamery and the stadium.
+    this.scene.background = new THREE.Color(SKY_COLORS.fog);
+    this.scene.fog = new THREE.Fog(SKY_COLORS.fog, 110, 820);
 
-    // Soft daylight with a warmer key so limestone and lawn separate cleanly.
-    this.hemi = new THREE.HemisphereLight(0xf4f7fc, 0x7f9460, 1.12);
+    this.hemi = new THREE.HemisphereLight(0xe8eef6, 0x6a7652, 0.45);
     this.scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xffe8c8, 1.22);
-    this.sun.position.set(70, 115, 55);
+    this.sun = new THREE.DirectionalLight(0xffe2bc, 2.6);
+    this.sun.position.copy(World.SUN_DIR).multiplyScalar(World.SUN_DISTANCE);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.camera.near = 1;
@@ -70,9 +72,10 @@ export class World {
     this.sun.shadow.camera.right = 220;
     this.sun.shadow.camera.top = 220;
     this.sun.shadow.camera.bottom = -220;
-    this.sun.shadow.bias = -0.00025;
-    this.sun.shadow.normalBias = 0.04;
-    this.sun.shadow.radius = 3.5;
+    this.sun.shadow.bias = -0.0002;
+    this.sun.shadow.normalBias = 0.05;
+    // Soft but grounded contact: PCF soft radius in shadow-map texels.
+    this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
@@ -100,10 +103,7 @@ export class World {
       this.contentDispose = campus.dispose;
       this.setChunkDebugVisibleImpl = campus.setChunkDebugVisible;
       this.scene.add(campus.group);
-      this.sun.target.position.copy(this.spawn);
-      // Slightly lower / more southerly key light for Old Main limestone modeling.
-      this.sun.position.set(this.spawn.x + 70, this.spawn.y + 105, this.spawn.z + 55);
-      applyOldMainApproachAtmosphere(this.scene, this.sun, this.hemi);
+      this.followSun(this.spawn.x, this.spawn.y, this.spawn.z);
     } else {
       const environment = createTestEnvironment();
       this.footprints = environment.footprints;
@@ -144,6 +144,36 @@ export class World {
   getSun(): THREE.DirectionalLight {
     return this.sun;
   }
+
+  /** Unit vector from the ground toward the sun (~40° elevation, from the south-east). */
+  static readonly SUN_DIR = new THREE.Vector3(70, 80, 55).normalize();
+  static readonly SUN_DISTANCE = 250;
+
+  /**
+   * Keep the sun's shadow frustum centred on the player so shadows exist
+   * everywhere on the map (it used to stay at spawn: no shadows at the
+   * Creamery or the stadium). The centre is snapped to whole shadow-map
+   * texels in light space so shadow edges do not shimmer while walking.
+   */
+  followSun(x: number, y: number, z: number): void {
+    const dir = World.SUN_DIR;
+    const cam = this.sun.shadow.camera;
+    const texel = (cam.right - cam.left) / Math.max(1, this.sun.shadow.mapSize.x);
+    const right = World.tmpRight.set(0, 1, 0).cross(dir).normalize();
+    const up = World.tmpUp.copy(dir).cross(right).normalize();
+    const p = World.tmpP.set(x, y, z);
+    const a = Math.round(p.dot(right) / texel) * texel;
+    const b = Math.round(p.dot(up) / texel) * texel;
+    const c = p.dot(dir);
+    p.copy(right).multiplyScalar(a).addScaledVector(up, b).addScaledVector(dir, c);
+    this.sun.target.position.copy(p);
+    this.sun.position.copy(p).addScaledVector(dir, World.SUN_DISTANCE);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  private static readonly tmpRight = new THREE.Vector3();
+  private static readonly tmpUp = new THREE.Vector3();
+  private static readonly tmpP = new THREE.Vector3();
 
   applyDetailDistances(distances: DetailDistances, viewer: { x: number; z: number }): void {
     this.detailDistances = distances;

@@ -425,13 +425,18 @@ export function createOldMainLandmark(
     baseY: groundY,
     wallTopY: groundY + mainHeight - 0.8,
     minWorldY: groundY,
+    maxEdges: Number.POSITIVE_INFINITY,
   });
   // Keep outline windows that sit clearly behind the portico plane.
   const porticoPlane =
     front.midX * front.outX + front.midZ * front.outZ;
+  // Only the portico's own width is cleared: the wings' south walls lie on or
+  // in front of that plane and used to lose every window (a blank 60 m wall).
+  const porticoHalfWidth = Math.min(front.len * 0.55, 14);
   const windowSpecs = collected.filter((w) => {
     const alongOut = w.x * front.outX + w.z * front.outZ;
-    return alongOut < porticoPlane - 1.2;
+    const lateral = (w.x - front.midX) * front.dirX + (w.z - front.midZ) * front.dirZ;
+    return alongOut < porticoPlane - 1.2 || Math.abs(lateral) > porticoHalfWidth;
   });
 
   // South facade windows in portico local space, clamped inside facade width.

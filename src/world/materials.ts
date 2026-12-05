@@ -67,7 +67,7 @@ export function createCampusMaterials(): CampusMaterials {
     metalness: 0.05,
   });
   const road = new THREE.MeshStandardMaterial({
-    color: 0x4f4f50,
+    color: 0x575757,
     roughness: 0.92,
     metalness: 0.0,
   });
@@ -83,7 +83,7 @@ export function createCampusMaterials(): CampusMaterials {
   const pathAsphalt = new THREE.MeshStandardMaterial({ color: 0x5f5e5c, roughness: 0.9, metalness: 0.0 });
   applySurfaceDetail(pathAsphalt, 'asphalt');
   // Warm red-brown campus pavers.
-  const pathPavers = new THREE.MeshStandardMaterial({ color: 0x9a7d6a, roughness: 0.86, metalness: 0.0 });
+  const pathPavers = new THREE.MeshStandardMaterial({ color: 0x927a62, roughness: 0.86, metalness: 0.0 });
   applySurfaceDetail(pathPavers, 'pavers');
   const pathGravel = new THREE.MeshStandardMaterial({ color: 0x9d8f78, roughness: 0.96, metalness: 0.0 });
   applySurfaceDetail(pathGravel, 'gravel');
