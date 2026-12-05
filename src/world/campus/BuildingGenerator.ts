@@ -47,6 +47,7 @@ import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
 import { createHubLandmark } from './landmarks/Hub';
 import { createCreameryLandmark } from './landmarks/Creamery';
 import { createBeaverStadiumLandmark } from './landmarks/BeaverStadium';
+import { LANDMARK_BUILDERS } from './landmarks/LandmarkRegistry';
 import { ensureFacadeDetailInTree } from '../facadeDetail';
 import { findCoplanarInsets, visualFootprint } from './coplanarWalls';
 import {
@@ -224,6 +225,52 @@ export function generateBuildings(
         | (() => void)
         | undefined;
       if (disposeStyled) disposers.push(disposeStyled);
+    }
+  }
+
+  // Hand-built landmarks from the registry (one file per landmark).
+  if (detailed && archMats) {
+    for (const [id, entry] of Object.entries(LANDMARK_BUILDERS)) {
+      const outline = data.buildings.find((b) => b.id === id);
+      if (!outline || replacedIds.has(id)) continue;
+      const parts = data.buildings.filter((b) => b.parentId === id);
+      const groundY = terrain.sampleFootprintBase(outline.footprint.outer);
+      let maxY = Number.NEGATIVE_INFINITY;
+      for (const p of outline.footprint.outer) {
+        maxY = Math.max(maxY, terrain.sample(p[0]!, p[1]!));
+      }
+      const slopeSpan = Number.isFinite(maxY) ? Math.max(0, maxY - groundY) : 0;
+      const foundation = Math.min(FOUNDATION_MAX, Math.max(FOUNDATION_MIN, slopeSpan + 0.5));
+      const result = entry.build({
+        building: outline,
+        parts,
+        style: resolveBuildingStyle(outline),
+        groundY,
+        foundation,
+        materials: archMats,
+        sampleGround: (x, z) => terrain.sample(x, z),
+        data,
+      });
+      result.group.userData.landmarkId = id;
+      group.add(result.group);
+      windowSpecs.push(...result.windowSpecs);
+      triangleEstimate += result.triangleEstimate;
+      renderedCount += 1;
+      const disposeExtras = result.group.userData.disposeExtras as (() => void) | undefined;
+      if (disposeExtras) disposers.push(disposeExtras);
+      replacedIds.add(id);
+      for (const p of parts) replacedIds.add(p.id);
+      for (const extra of result.replacedIds ?? []) replacedIds.add(extra);
+      if (footprintAreaApprox(outline.footprint) >= 1) {
+        addCollision(outline, collisionFootprints, collisionIds);
+      }
+      (result.extraCollision ?? []).forEach((ring, i) => {
+        collisionFootprints.push({
+          id: `${id}:extra${i}`,
+          vertices: ringToVec2(ring),
+          holes: [],
+        });
+      });
     }
   }
 

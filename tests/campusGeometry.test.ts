@@ -1,3 +1,4 @@
+import { LANDMARK_BUILDERS } from '../src/world/campus/landmarks/LandmarkRegistry';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { validateWorldData } from '../src/data/loadWorldData';
@@ -83,13 +84,13 @@ describe('building generation contracts', () => {
     // Landmark replacements collapse multi-part OSM piles into fewer meshes.
     expect(result.renderedCount).toBeGreaterThan(180);
     expect(result.skipped.some((s) => s.reason === 'landmark_replaced')).toBe(true);
-    // Suppress-extrusion outlines stay out of collision except Old Main's hull,
-    // which is added so landmark walls match the rendered shell.
+    // Suppress-extrusion outlines stay out of collision except Old Main's hull
+    // and registry landmarks, which collide on the outline they render.
     expect(
       result.collisionFootprints.every((fp) => {
         const building = world.buildings.find((b) => b.id === fp.id);
         if (!building?.suppressExtrusion) return true;
-        return fp.id === 'w35026793';
+        return fp.id === 'w35026793' || fp.id in LANDMARK_BUILDERS;
       }),
     ).toBe(true);
     expect(result.collisionFootprints.some((fp) => fp.id === 'w35026793')).toBe(true);
