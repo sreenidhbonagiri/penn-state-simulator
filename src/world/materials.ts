@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applySurfaceDetail } from './surfaceDetail';
 
 export interface CampusMaterials {
   ground: THREE.MeshStandardMaterial;
@@ -18,50 +19,58 @@ export interface CampusMaterials {
 }
 
 export function createCampusMaterials(): CampusMaterials {
-  // Shared restrained lawn albedo (Old Main approach polish may vertex-tint
-  // inside its bbox; keep the base muted so seams do not flash neon).
-  const lawnGreen = 0x5c8748;
+  // One shared lawn look for terrain AND mapped OSM grass (same colour, same
+  // world-space detail), so overlays never read as a second green.
+  const lawnGreen = 0x67873f;
   const ground = new THREE.MeshStandardMaterial({
     color: lawnGreen,
-    roughness: 0.97,
+    roughness: 0.95,
     metalness: 0.0,
   });
+  applySurfaceDetail(ground, 'lawn');
   const grass = new THREE.MeshStandardMaterial({
     color: lawnGreen,
-    roughness: 0.96,
+    roughness: 0.95,
     metalness: 0.0,
   });
+  applySurfaceDetail(grass, 'lawn');
+  // Planted beds: deeper green with warm mulch patches.
   const garden = new THREE.MeshStandardMaterial({
-    color: 0x5f8f48,
+    color: 0x55703a,
+    roughness: 0.93,
+    metalness: 0.0,
+  });
+  applySurfaceDetail(garden, 'garden');
+  const wood = new THREE.MeshStandardMaterial({
+    color: 0x4b5933,
     roughness: 0.94,
     metalness: 0.0,
   });
-  const wood = new THREE.MeshStandardMaterial({
-    color: 0x427240,
-    roughness: 0.92,
-    metalness: 0.0,
-  });
+  applySurfaceDetail(wood, 'wood');
   const pitch = new THREE.MeshStandardMaterial({
-    color: 0x568c4c,
-    roughness: 0.91,
+    color: 0x5a9140,
+    roughness: 0.9,
     metalness: 0.0,
   });
+  applySurfaceDetail(pitch, 'pitch');
   const water = new THREE.MeshStandardMaterial({
     color: 0x5a8cb0,
     roughness: 0.35,
     metalness: 0.05,
   });
   const road = new THREE.MeshStandardMaterial({
-    color: 0x585552,
-    roughness: 0.94,
+    color: 0x4f4f50,
+    roughness: 0.92,
     metalness: 0.0,
   });
+  applySurfaceDetail(road, 'asphalt');
   const path = new THREE.MeshStandardMaterial({
-    // Cooler concrete so lawn approaches read ahead of the camera.
-    color: 0xd2cdc4,
-    roughness: 0.9,
+    // Weathered broom-finish campus concrete.
+    color: 0xbfbab0,
+    roughness: 0.88,
     metalness: 0.0,
   });
+  applySurfaceDetail(path, 'concrete');
   const buildingWall = new THREE.MeshStandardMaterial({
     color: 0xd2c6b4,
     roughness: 0.84,

@@ -2,11 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RingPolygon, WorldData, WorldPathLike } from '../../data/WorldData';
 import {
-  closestPointOnSegment,
   pointInSolid,
   ringToVec2,
   type PolygonFootprint,
-  type Vec2,
 } from '../Collision';
 import { CollisionSpatialIndex } from '../CollisionSpatialIndex';
 import type { CampusMaterials } from '../materials';
@@ -25,6 +23,8 @@ export const PATH_SURFACE_LIFT = 0.05;
 export const PATH_COVERAGE_EXPAND = 0.85;
 /** Road Y lift above terrain (just above paths so roads win where they overlap). */
 export const ROAD_SURFACE_LIFT = 0.06;
+/** Garden / wood / pitch lift: above terrain, below every pavement. */
+export const LAND_COVER_LIFT = 0.02;
 
 export interface SurfaceGenerationResult {
   group: THREE.Group;
@@ -103,85 +103,6 @@ function polygonToFootprint(id: string, polygon: RingPolygon): PolygonFootprint 
     vertices: ringToVec2(polygon.outer),
     holes: polygon.holes.map((hole) => ringToVec2(hole)),
   };
-}
-
-function distanceToRing(point: Vec2, ring: readonly Vec2[]): number {
-  let best = Infinity;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    const hit = closestPointOnSegment(point, a, b);
-    if (hit.distanceSquared < best) best = hit.distanceSquared;
-  }
-  return Math.sqrt(best);
-}
-
-/** True when inside pavement or within a tight margin (edge-chord cases only). */
-export function pointOnOrNearPavement(
-  point: Vec2,
-  footprint: PolygonFootprint,
-  margin = 0.12,
-): boolean {
-  if (pointInSolid(point, footprint)) return true;
-  if (distanceToRing(point, footprint.vertices) <= margin) return true;
-  for (const hole of footprint.holes ?? []) {
-    if (distanceToRing(point, hole) <= margin) return true;
-  }
-  return false;
-}
-
-/**
- * Pull land-cover verts that sit under sidewalks/roads down to terrain level so
- * coarse grass chords cannot paint through pavement — without gouging the lawn
- * beside the path (only bury verts that are on/near pavement).
- */
-export function buryLandCoverUnderPavement(
-  geometry: THREE.BufferGeometry,
-  pavement: CollisionSpatialIndex,
-  terrain: TerrainSampler,
-): void {
-  const positions = geometry.getAttribute('position');
-  if (!positions) return;
-
-  const underPavement = (x: number, z: number): boolean => {
-    const candidates = pavement.query({ x, z }, 0.75);
-    return candidates.some((fp) => pointOnOrNearPavement({ x, z }, fp));
-  };
-
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i);
-    const z = positions.getZ(i);
-    if (underPavement(x, z)) {
-      positions.setY(i, terrain.sample(x, z));
-    }
-  }
-
-  // Mid-face: if centroid is on pavement, pull only corners that are also on/near it.
-  const index = geometry.index;
-  const maybeBury = (i: number) => {
-    const x = positions.getX(i);
-    const z = positions.getZ(i);
-    if (underPavement(x, z)) {
-      positions.setY(i, terrain.sample(x, z));
-    }
-  };
-  if (index) {
-    for (let t = 0; t < index.count; t += 3) {
-      const a = index.getX(t);
-      const b = index.getX(t + 1);
-      const c = index.getX(t + 2);
-      const cx = (positions.getX(a) + positions.getX(b) + positions.getX(c)) / 3;
-      const cz = (positions.getZ(a) + positions.getZ(b) + positions.getZ(c)) / 3;
-      if (underPavement(cx, cz)) {
-        maybeBury(a);
-        maybeBury(b);
-        maybeBury(c);
-      }
-    }
-  }
-
-  positions.needsUpdate = true;
-  geometry.computeVertexNormals();
 }
 
 function mergeOrSkip(
@@ -283,7 +204,6 @@ export function generateSurfaces(
     material: THREE.Material,
     meshName: string,
     maxSegment = 2.5,
-    buryUnderPavement = false,
     conform = false,
   ) => {
     const geometries: THREE.BufferGeometry[] = [];
@@ -304,9 +224,6 @@ export function generateSurfaces(
         skipped.push({ id: item.id, reason: 'surface_shape_failed' });
         continue;
       }
-      if (buryUnderPavement) {
-        buryLandCoverUnderPavement(geometry, pavementIndex, terrain);
-      }
       geometries.push(geometry);
       featureCount += 1;
     }
@@ -314,22 +231,16 @@ export function generateSurfaces(
     counts[counter] = featureCount;
   };
 
-  // Land cover sits above terrain; bury verts under pavement so coarse grass
-  // chords on slopes cannot cut green strips through sidewalks.
-  // Zero lift: same lawn albedo as terrain, so overlay edges do not read as a
-  // second green band across the Old Main lawn.
-  collectDraped(
-    data.areas.filter((a) => a.kind === 'grass'),
-    0,
-    'grass',
-    materials.grass,
-    'GrassAreas',
-    1,
-    true,
-  );
+  // Mapped lawn uses the exact terrain lawn material, so it is not drawn as a
+  // second overlay (coplanar overlays z-fought and shaded differently).
+  counts.grass = data.areas.filter(
+    (a) => a.kind === 'grass' && footprintAreaApprox(a.polygon) >= 0.5,
+  ).length;
+  // Distinct land cover is conformed to the terrain grid like pavement, so the
+  // stack is exact everywhere: terrain 0 < land cover < paths < roads.
   collectDraped(
     data.areas.filter((a) => a.kind === 'garden'),
-    0.02,
+    LAND_COVER_LIFT,
     'garden',
     materials.garden,
     'GardenAreas',
@@ -338,7 +249,7 @@ export function generateSurfaces(
   );
   collectDraped(
     data.areas.filter((a) => a.kind === 'wood'),
-    0.02,
+    LAND_COVER_LIFT,
     'wood',
     materials.wood,
     'WoodAreas',
@@ -347,7 +258,7 @@ export function generateSurfaces(
   );
   collectDraped(
     data.areas.filter((a) => a.kind === 'pitch'),
-    0.04,
+    LAND_COVER_LIFT + 0.005,
     'pitch',
     materials.pitch,
     'PitchAreas',
@@ -383,7 +294,6 @@ export function generateSurfaces(
     materials.road,
     'Roads',
     1.5,
-    false,
     true,
   );
 

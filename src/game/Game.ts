@@ -374,6 +374,80 @@ export class Game {
         });
         return true;
       },
+      /**
+       * Dev measurement: render `frames` frames synchronously with a GPU sync
+       * (1-pixel readPixels) after each, from the current camera. Returns ms per frame.
+       */
+      ...(import.meta.env.DEV ? { scene: this.world.scene, sun: this.world.getSun() } : {}),
+      benchmark: (frames = 120) => {
+        const gl = this.renderer.getContext();
+        const camera = this.topDown ? this.topDownCamera : this.cameraRig.camera;
+        const times: number[] = [];
+        const pixel = new Uint8Array(4);
+        for (let i = 0; i < frames + 10; i++) {
+          const t0 = performance.now();
+          this.renderer.render(this.world.scene, camera);
+          // readPixels forces the whole frame to finish (gl.finish may not).
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+          if (i >= 10) times.push(performance.now() - t0);
+        }
+        times.sort((a, b) => a - b);
+        const avg = times.reduce((a, b) => a + b, 0) / times.length;
+        return {
+          avgMs: Number(avg.toFixed(2)),
+          p95Ms: Number(times[Math.floor(times.length * 0.95)]!.toFixed(2)),
+          calls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+          pixelRatio: this.renderer.getPixelRatio(),
+          size: [this.renderer.domElement.width, this.renderer.domElement.height],
+        };
+      },
+      /**
+       * Dev check: step the real Player/camera with synthetic input (forward,
+       * sprint, jump on the first step, turning yaw rate) at 60 Hz, then render.
+       */
+      simulate: (opts: {
+        seconds: number;
+        forward?: number;
+        right?: number;
+        sprint?: boolean;
+        jump?: boolean;
+        yawRate?: number;
+      }) => {
+        const dt = 1 / 60;
+        const steps = Math.round(opts.seconds / dt);
+        const states = new Set<string>();
+        for (let i = 0; i < steps; i++) {
+          if (opts.yawRate) this.cameraRig.setYaw(this.cameraRig.getYaw() + opts.yawRate * dt);
+          this.player.update(
+            dt,
+            {
+              axes: { forward: opts.forward ?? 0, right: opts.right ?? 0 },
+              sprint: opts.sprint ?? false,
+              jumpPressed: (opts.jump ?? false) && i === 0,
+              escapePressed: false,
+              mouseDeltaX: 0,
+              mouseDeltaY: 0,
+              wheelDelta: 0,
+              pointerLocked: true,
+            },
+            this.cameraRig.getYaw(),
+            this.world.getFootprints(),
+            this.world.getCollisionIndex(),
+          );
+          this.cameraRig.update(dt, this.player, this.world.getFootprints());
+          states.add(this.player.getAnimatorState());
+        }
+        this.renderer.render(this.world.scene, this.cameraRig.camera);
+        const p = this.player.getPosition();
+        return {
+          states: [...states],
+          state: this.player.getAnimatorState(),
+          pos: [p.x, p.y, p.z].map((v) => Number(v.toFixed(2))),
+          footGap: Number((p.y - this.world.sampleGround(p.x, p.z)).toFixed(3)),
+          yaw: Number(this.player.getYaw().toFixed(2)),
+        };
+      },
       // TEMPORARY (sidewalk green strip): remove once the cause is known.
       ...(import.meta.env.DEV ? { pavementXray: this.createPavementXray() } : {}),
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),

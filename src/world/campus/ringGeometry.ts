@@ -267,7 +267,7 @@ function polyArea2(poly: GridPoint[]): number {
  * TerrainGenerator split cells on), then drape each vertex. Every output face
  * then lies on a single terrain triangle's plane + `yOffset`, so terrain can
  * never rise through it, and shared edges split identically (crack-free).
- * Returns a non-indexed position + normal geometry.
+ * Returns non-indexed positions with the terrain's smooth normals.
  */
 export function conformToTerrainGrid(
   geometry: THREE.BufferGeometry,
@@ -279,6 +279,7 @@ export function conformToTerrainGrid(
   const idx = geometry.index;
   const count = idx ? idx.count : src.count;
   const out: number[] = [];
+  const normals: number[] = [];
   // Cell edges, plus the split TerrainSampler / TerrainGenerator actually use:
   // tx + tz = 1, i.e. the (ix+1,iz)—(ix,iz+1) diagonal, so fx + fz = k.
   const families: Array<[number, number]> = [
@@ -325,14 +326,19 @@ export function conformToTerrainGrid(
       // Fan; output winding matches the source (CCW in fx/fz => faces +Y
       // after ShapeGeometry's rotateX(-PI/2)).
       for (let i = 1; i + 1 < world.length; i++) {
-        out.push(...world[0]!, ...world[i + 1]!, ...world[i]!);
+        for (const v of [world[0]!, world[i + 1]!, world[i]!]) {
+          out.push(...v);
+          normals.push(...sampler.sampleMeshNormal(v[0], v[2]));
+        }
       }
     }
   }
 
   const result = new THREE.BufferGeometry();
   result.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
-  result.computeVertexNormals();
+  // Smooth terrain normals (not per-face) so draped surfaces shade like the
+  // ground beneath them instead of looking faceted.
+  result.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
   return result;
 }
 

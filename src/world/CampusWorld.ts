@@ -13,7 +13,6 @@ import {
 import { TerrainSampler } from './terrain/TerrainSampler';
 import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
 import { CollisionSpatialIndex } from './CollisionSpatialIndex';
-import { polishOldMainApproachSurfaces } from './campus/oldMainApproachPolish';
 
 export interface CampusBuildStats {
   buildingsRendered: number;
@@ -211,9 +210,6 @@ export function createCampusWorld(
   root.add(surfaces.group);
   root.add(buildings.group);
   root.add(vegetation.group);
-
-  // Local Old Main lawn look: subtle grass variation inside the approach bbox.
-  polishOldMainApproachSurfaces(root);
 
   const collisionIndex = new CollisionSpatialIndex(buildings.collisionFootprints, {
     cellSize: 32,

@@ -15,8 +15,10 @@ import { CharacterAnimator } from '../src/game/character/CharacterAnimator';
 import { createCharacterRig } from '../src/game/character/CharacterModel';
 import {
   generateSurfaces,
+  LAND_COVER_LIFT,
   PATH_COVERAGE_EXPAND,
   PATH_SURFACE_LIFT,
+  ROAD_SURFACE_LIFT,
   solidsFromBuildings,
 } from '../src/world/campus/SurfaceGenerator';
 import {
@@ -24,10 +26,6 @@ import {
   expandPolygon,
   expandRing,
 } from '../src/world/campus/ringGeometry';
-import {
-  OLD_MAIN_APPROACH_BOUNDS,
-  polishOldMainApproachSurfaces,
-} from '../src/world/campus/oldMainApproachPolish';
 import { createTerrainMesh } from '../src/world/terrain/TerrainGenerator';
 import { loadPublicTerrain } from './helpers/loadTerrain';
 
@@ -140,21 +138,26 @@ describe('Old Main playability', () => {
     player.disposeVisual();
   });
 
-  it('drapes sidewalks above grass land-cover so pavement wins on slopes', () => {
+  it('stacks ground layers exactly: terrain < land cover < paths < roads', () => {
     const materials = createCampusMaterials();
     const solids = solidsFromBuildings(world);
     const surfaces = generateSurfaces(world, materials, sampler, solids);
-    const grass = surfaces.group.getObjectByName('GrassAreas') as THREE.Mesh | undefined;
     const paths = surfaces.group.getObjectByName('Paths') as THREE.Mesh | undefined;
-    expect(grass).toBeTruthy();
     expect(paths).toBeTruthy();
+    // Mapped lawn is the terrain lawn: no coplanar overlay to z-fight or shade apart.
+    expect(surfaces.group.getObjectByName('GrassAreas')).toBeUndefined();
+    expect(surfaces.counts.grass).toBeGreaterThan(0);
+    expect(materials.ground.color.getHex()).toBe(materials.grass.color.getHex());
+    expect(materials.ground.userData.surfaceKind).toBe('lawn');
+    expect(LAND_COVER_LIFT).toBeGreaterThan(0);
+    expect(LAND_COVER_LIFT + 0.005).toBeLessThan(PATH_SURFACE_LIFT);
+    expect(PATH_SURFACE_LIFT).toBeLessThan(ROAD_SURFACE_LIFT);
 
-    const grassMat = grass!.material as THREE.MeshStandardMaterial;
-    const pathMat = paths!.material as THREE.MeshStandardMaterial;
-    expect(pathMat.polygonOffsetFactor).toBeLessThan(grassMat.polygonOffsetFactor);
-    expect(paths!.renderOrder).toBeGreaterThan(grass!.renderOrder);
+    const garden = surfaces.group.getObjectByName('GardenAreas') as THREE.Mesh | undefined;
+    expect(garden).toBeTruthy();
+    expect(paths!.renderOrder).toBeGreaterThan(garden!.renderOrder);
 
-    // Sample a known path vertex near Old Main lawn; lift must clear grass.
+    // A known path vertex near Old Main lawn sits exactly at terrain + lift.
     const pathPos = paths!.geometry.getAttribute('position');
     let pathY = -Infinity;
     let sampleX = 0;
@@ -170,48 +173,24 @@ describe('Old Main playability', () => {
       }
     }
     expect(pathY).toBeGreaterThan(-Infinity);
-    const expectedPathLift = sampler.sample(sampleX, sampleZ) + PATH_SURFACE_LIFT;
-    expect(pathY).toBeCloseTo(expectedPathLift, 3);
-    // Keep lift low so feet (terrain-grounded) stay flush with pavement.
-    expect(pathY - sampler.sample(sampleX, sampleZ)).toBeGreaterThan(0.03);
-    expect(pathY - sampler.sample(sampleX, sampleZ)).toBeLessThanOrEqual(0.08);
+    expect(pathY).toBeCloseTo(sampler.sample(sampleX, sampleZ) + PATH_SURFACE_LIFT, 3);
 
-    // Terrain and grass overlays share one lawn albedo (no hard color seam).
-    expect((materials.ground.color.getHex())).toBe(materials.grass.color.getHex());
-
-    // Grass verts on the sidewalk sample must sit below the path, without a deep trench.
-    const grassPos = grass!.geometry.getAttribute('position');
-    let buriedGrassY = Infinity;
-    let lawnEdgeY = -Infinity;
-    for (let i = 0; i < grassPos.count; i++) {
-      const x = grassPos.getX(i);
-      const z = grassPos.getZ(i);
-      const dist = Math.hypot(x - sampleX, z - sampleZ);
-      if (dist < 1.0) {
-        buriedGrassY = Math.min(buriedGrassY, grassPos.getY(i));
-      }
-      // Just off a typical path: lawn should not be gouged below terrain.
-      if (dist > 2.5 && dist < 4.0) {
-        lawnEdgeY = Math.max(lawnEdgeY, grassPos.getY(i) - sampler.sample(x, z));
-      }
+    // Garden beds are conformed too: every vertex at terrain + LAND_COVER_LIFT.
+    const gPos = garden!.geometry.getAttribute('position');
+    let worst = 0;
+    for (let i = 0; i < gPos.count; i += 97) {
+      const d = gPos.getY(i) - sampler.sample(gPos.getX(i), gPos.getZ(i)) - LAND_COVER_LIFT;
+      worst = Math.max(worst, Math.abs(d));
     }
-    if (buriedGrassY < Infinity) {
-      expect(buriedGrassY).toBeLessThan(pathY - 0.04);
-      expect(buriedGrassY).toBeGreaterThanOrEqual(sampler.sample(sampleX, sampleZ) - 0.02);
-    }
-    if (lawnEdgeY > -Infinity) {
-      expect(lawnEdgeY).toBeGreaterThan(-0.05);
-    }
+    expect(worst).toBeLessThan(1e-3);
 
     const terrain = createTerrainMesh(sampler, materials.ground);
-    const terrainMat = materials.ground;
-    expect(terrainMat.polygonOffset).toBe(true);
-    expect(terrainMat.polygonOffsetFactor).toBeGreaterThan(0);
+    expect(materials.ground.polygonOffset).toBe(true);
+    expect(materials.ground.polygonOffsetFactor).toBeGreaterThan(0);
     expect(terrain.group.children[0]?.renderOrder ?? 0).toBeLessThan(paths!.renderOrder);
     terrain.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.geometry.dispose();
     });
-
     surfaces.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.geometry.dispose();
     });
@@ -468,8 +447,9 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
     const materials = createCampusMaterials();
     const solids = solidsFromBuildings(world);
     const surfaces = generateSurfaces(world, materials, sampler, solids);
-    const grass = surfaces.group.getObjectByName('GrassAreas') as THREE.Mesh;
-    expect(grass).toBeTruthy();
+    // Mapped lawn is no longer drawn as an overlay (it is the terrain lawn).
+    expect(surfaces.group.getObjectByName('GrassAreas')).toBeUndefined();
+    const grass = null as THREE.Mesh | null;
 
     type Row = {
       x: number;
@@ -484,7 +464,7 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
     const classify = (x: number, z: number): Row => {
       const terr = sampler.sample(x, z);
       const pathH = meshHeightAt(pathMesh, x, z);
-      const grassH = meshHeightAt(grass, x, z);
+      const grassH = grass ? meshHeightAt(grass, x, z) : null;
       let top: Row['top'] = 'none';
       const candidates: Array<{ name: Row['top']; y: number }> = [
         { name: 'terrain', y: terr },
@@ -593,65 +573,30 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
   });
 });
 
-describe('Old Main approach polish', () => {
-  it('adds subtle grass vertex colors only inside the approach bbox', () => {
+describe('shared ground surfaces', () => {
+  it('uses one lawn material on terrain with world-space detail and no vertex tint', () => {
     const materials = createCampusMaterials();
-    const solids = solidsFromBuildings(world);
-    const surfaces = generateSurfaces(world, materials, sampler, solids);
     const terrain = createTerrainMesh(sampler, materials.ground);
-    const root = new THREE.Group();
-    root.add(surfaces.group);
-    root.add(terrain.group);
-    polishOldMainApproachSurfaces(root);
-
-    const grass = surfaces.group.getObjectByName('GrassAreas') as THREE.Mesh;
-    expect(grass).toBeTruthy();
-    expect((grass.material as THREE.MeshStandardMaterial).vertexColors).toBe(true);
-
-    let terrainTinted = 0;
+    let chunks = 0;
     terrain.group.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      if (!obj.name.startsWith('TerrainChunk_')) return;
-      const colors = obj.geometry.getAttribute('color');
-      if (!colors) return;
-      expect((obj.material as THREE.MeshStandardMaterial).vertexColors).toBe(true);
-      terrainTinted += 1;
+      chunks += 1;
+      // Vertex colours multiplied by the lawn albedo squared it to near-black.
+      expect(obj.geometry.getAttribute('color')).toBeUndefined();
+      expect((obj.material as THREE.MeshStandardMaterial).vertexColors).toBe(false);
     });
-    expect(terrainTinted).toBeGreaterThan(0);
-
-    const colors = grass.geometry.getAttribute('color');
-    const pos = grass.geometry.getAttribute('position');
-    expect(colors).toBeTruthy();
-    let inside = 0;
-    let outside = 0;
-    let varied = false;
-    const firstInside: number[] = [];
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const inBox =
-        x >= OLD_MAIN_APPROACH_BOUNDS.minX &&
-        x <= OLD_MAIN_APPROACH_BOUNDS.maxX &&
-        z >= OLD_MAIN_APPROACH_BOUNDS.minZ &&
-        z <= OLD_MAIN_APPROACH_BOUNDS.maxZ;
-      if (inBox) {
-        inside += 1;
-        if (firstInside.length === 0) {
-          firstInside.push(colors.getX(i), colors.getY(i), colors.getZ(i));
-        } else if (
-          Math.abs(colors.getX(i) - firstInside[0]!) > 0.002 ||
-          Math.abs(colors.getY(i) - firstInside[1]!) > 0.002
-        ) {
-          varied = true;
-        }
-      } else {
-        outside += 1;
-      }
+    expect(chunks).toBeGreaterThan(0);
+    for (const [mat, kind] of [
+      [materials.ground, 'lawn'],
+      [materials.grass, 'lawn'],
+      [materials.garden, 'garden'],
+      [materials.path, 'concrete'],
+      [materials.road, 'asphalt'],
+    ] as const) {
+      expect(mat.userData.surfaceKind).toBe(kind);
+      expect(typeof mat.onBeforeCompile).toBe('function');
     }
-    expect(inside).toBeGreaterThan(10);
-    expect(outside).toBeGreaterThan(10);
-    expect(varied).toBe(true);
-    root.traverse((obj) => {
+    terrain.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.geometry.dispose();
     });
     materials.dispose();

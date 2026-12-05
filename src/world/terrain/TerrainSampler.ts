@@ -70,6 +70,55 @@ export class TerrainSampler {
     return h10 * (1 - tz) + h11 * (tx + tz - 1) + h01 * (1 - tx);
   }
 
+  /** Vertex normal TerrainGenerator writes at grid (ix, iz) (central differences). */
+  private gridNormal(ix: number, iz: number): [number, number, number] {
+    const s = this.grid.meta.spacingMeters;
+    const nx = this.heightAtIndex(ix - 1, iz) - this.heightAtIndex(ix + 1, iz);
+    const ny = 2 * s;
+    const nz = this.heightAtIndex(ix, iz - 1) - this.heightAtIndex(ix, iz + 1);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    return [nx / len, ny / len, nz / len];
+  }
+
+  /**
+   * The rendered terrain's interpolated (smooth) normal at XZ: grid vertex
+   * normals blended with the same triangle split as sample(). Surfaces draped
+   * with this shade continuously with the terrain under them.
+   */
+  sampleMeshNormal(x: number, z: number): [number, number, number] {
+    const { spacingMeters: spacing, width, height, originLocal } = this.grid.meta;
+    const fx = Math.min(Math.max((x - originLocal.x) / spacing, 0), width - 1.000001);
+    const fz = Math.min(Math.max((z - originLocal.z) / spacing, 0), height - 1.000001);
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    let w: Array<[number, [number, number, number]]>;
+    if (tx + tz <= 1) {
+      w = [
+        [1 - tx - tz, this.gridNormal(ix, iz)],
+        [tx, this.gridNormal(ix + 1, iz)],
+        [tz, this.gridNormal(ix, iz + 1)],
+      ];
+    } else {
+      w = [
+        [1 - tz, this.gridNormal(ix + 1, iz)],
+        [tx + tz - 1, this.gridNormal(ix + 1, iz + 1)],
+        [1 - tx, this.gridNormal(ix, iz + 1)],
+      ];
+    }
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (const [k, n] of w) {
+      nx += k * n[0];
+      ny += k * n[1];
+      nz += k * n[2];
+    }
+    const len = Math.hypot(nx, ny, nz) || 1;
+    return [nx / len, ny / len, nz / len];
+  }
+
   sampleNormal(x: number, z: number, epsilon = 0.75): { x: number; y: number; z: number } {
     const hL = this.sample(x - epsilon, z);
     const hR = this.sample(x + epsilon, z);

@@ -1,0 +1,6 @@
+{
+  "method": "__pennStateDebug.benchmark(90): synchronous render + 1px readPixels sync per frame, 10 warm-up frames; graphicsQuality=high; viewport 1280x720 @ DPR 2 (2560x1440); built-in browser pane; commit 6ff189e",
+  "worldBuildMs": 984.5,
+  "views": {"oldmain":{"x":-1,"z":48,"yaw":0,"pitch":0.08},"hub":{"x":95,"z":-112,"yaw":-0.85,"pitch":0.08},"creamery":{"x":66,"z":-748,"yaw":0.12,"pitch":0.08},"stadium":{"x":545,"z":-1500,"yaw":0,"pitch":0.1},"street":{"x":-92,"z":-30,"yaw":-0.82,"pitch":0.08}},
+  "bench": {"oldmain":{"avgMs":9.86,"p95Ms":11.3,"calls":538,"triangles":2879143},"hub":{"avgMs":9.6,"p95Ms":12,"calls":420,"triangles":2645850},"creamery":{"avgMs":7.21,"p95Ms":11.9,"calls":350,"triangles":2432284},"stadium":{"avgMs":9.29,"p95Ms":11.7,"calls":156,"triangles":1838604},"street":{"avgMs":9.88,"p95Ms":12.7,"calls":534,"triangles":3050854}}
+}
