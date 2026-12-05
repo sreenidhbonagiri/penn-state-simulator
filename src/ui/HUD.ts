@@ -161,7 +161,7 @@ export class HUD {
     this.hudChrome = document.createElement('div');
     this.hudChrome.className = 'hud-chrome hidden';
     this.hudChrome.innerHTML = `
-      <div class="hud-chip">M Map · Esc Pause · V Camera · N Time</div>
+      <div class="hud-chip">M Map · B Bike · V Camera · N Time · Esc Pause</div>
     `;
 
     this.fpsLabel = document.createElement('div');

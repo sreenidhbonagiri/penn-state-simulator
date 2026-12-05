@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { LocomotionState } from './CharacterAnimator';
+import { applyRiderPose, riderRigFromBones, type RiderRig, type RiderTargets } from '../bike/riderPose';
 
 /**
  * Rigged, skinned student avatar.
@@ -45,6 +46,8 @@ export class SkinnedStudent {
   private readonly scale: number;
   private readonly nativeSpeed: Record<string, number>;
   private readonly disposables: Array<{ dispose: () => void }> = [];
+  private bones = new Map<string, THREE.Bone>();
+  private riderRig: RiderRig | null | undefined;
 
   constructor(assets: SkinnedStudentAssets, height: number) {
     this.root.name = 'SkinnedStudent';
@@ -73,6 +76,7 @@ export class SkinnedStudent {
       }
     });
 
+    this.bones = bones;
     if (assets.hair) attachHair(assets.hair.scene, model, bones, this.disposables);
     softenProportions(bones);
 
@@ -196,6 +200,17 @@ export class SkinnedStudent {
       if (a.time >= a.getClip().duration - 0.02) this.play('Jump_Loop', 0.12);
     }
     this.mixer.update(dt);
+  }
+
+  /** Seated on the bike: idle clip underneath, IK pose on top. */
+  updateRiding(dt: number, targets: RiderTargets): void {
+    if (this.current !== 'Idle_Loop') this.play('Idle_Loop', 0.1);
+    const idle = this.actions.get('Idle_Loop');
+    if (idle) idle.timeScale = 1;
+    this.lastState = 'idle';
+    this.mixer.update(dt);
+    if (this.riderRig === undefined) this.riderRig = riderRigFromBones(this.root, this.bones);
+    if (this.riderRig) applyRiderPose(this.riderRig, targets);
   }
 
   dispose(): void {

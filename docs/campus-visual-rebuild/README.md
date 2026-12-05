@@ -199,3 +199,33 @@ Afternoon detail: ![](sky/east-halls-afternoon.jpg) ![](sky/brick-shade-afternoo
 Frame times (2560×1440, High, `benchmark(90)`, avg / p95 ms): Old Main lawn 18.1 / 22.4, East Halls 15.5 / 18.5,
 south-west halls 16.1 / 17.4, Old Main at 22:00 16.3 / 17.1. These match the landmark pass: changing the time
 costs nothing per frame. No bloom, which was skipped for cost; the lamps and windows glow through emission only.
+
+## Bike on B
+
+Press **B** to get on a bike where you stand, and B again to get off. W pedals, S brakes (then walks the bike
+back), A/D steer, Shift pedals harder. Cruise is 7.5 m/s (about 27 km/h), sprint 11 m/s; running is 6.8 m/s.
+
+- **Handling** (`src/game/bike/bikePhysics.ts`): a pure step function. Pedalling eases toward top speed, coasting
+  drags it down slowly, and hills slow the bike going up and speed it going down. The steer angle sets the turn
+  rate (speed × tan(steer) / wheelbase). Steering tightens at walking pace and widens at speed. The lean is the
+  angle that balances the turn. The cranks turn only while pedalling (freewheel) and the wheels roll with the
+  distance travelled.
+- **Bike** (`BikeModel.ts`): our own procedural city bike in Nittany navy, with a diamond frame, riser bar,
+  fenders, rack, bell and lamp. It is merged per material into about 24 draw calls. Wheels, fork, bars and
+  cranks move, and the pedals stay level.
+- **Rider** (`riderPose.ts`, `twoBoneIK.ts`): the stylized student (and the rigged student) sits on the saddle
+  using two-bone IK. Feet follow the pedals with knees forward, hands hold the grips with elbows out, the back
+  leans toward the bars and the head looks ahead. The IK works in world space, so it is independent of each
+  rig's bone axes.
+- **World**: the bike pitches with the slope and leans about the ground contact line. A wider collision circle
+  (0.5 m) slides along walls and scrubs speed on a head-on bump.
+- **Camera**: pulls back to at least 7.2 m while riding and restores the walking distance on dismount. With
+  the mouse idle for 0.8 s it swings in behind the bike, faster at speed.
+
+| Seated | Leaning into a right turn | Pedalling |
+|---|---|---|
+| ![](bike/seated.jpg) | ![](bike/turning.jpg) | ![](bike/pedalling.jpg) |
+
+Frame time (2560×1440, High, `benchmark(90)`, avg / p95 ms): walking 17.5 / 18.8, riding 17.2 / 18.0 at the same
+spot. Not done: the bike is not left parked on dismount (it simply goes away), there is no bell sound, and a
+centred collision circle lets the front wheel touch a wall before the bike stops.

@@ -18,6 +18,12 @@ import { createCharacterRig, type CharacterRig } from './character/CharacterMode
 import { CharacterAnimator } from './character/CharacterAnimator';
 import { createStylizedStudentRig } from './character/StylizedStudent';
 import type { SkinnedStudent } from './character/SkinnedStudent';
+import { BikeModel, RIDER_PELVIS } from './bike/BikeModel';
+import { createBikeState, stepBike, DEFAULT_BIKE_CONFIG, type BikeState } from './bike/bikePhysics';
+import { applyRiderPose, createRiderTargets, riderRigFromProcedural, type RiderRig } from './bike/riderPose';
+
+/** Collision radius while riding (the bike is longer than it is wide). */
+const BIKE_RADIUS = 0.5;
 
 export interface PlayerMovementConfig {
   walkSpeed: number;
@@ -95,6 +101,19 @@ export class Player {
   private bounds: WorldBounds | null = null;
   private groundSampler: GroundSampler;
   private firstPerson = false;
+  /**
+   * Everything visible hangs off this group so riding can pitch it with the
+   * slope and lean it into turns about the ground contact line.
+   */
+  private readonly body = new THREE.Group();
+  private bike: BikeModel | null = null;
+  private bikeState: BikeState | null = null;
+  private readonly riderTargets = createRiderTargets();
+  /** Procedural rig's joints for the riding pose (rest captured at build). */
+  private riderRig: RiderRig | null = null;
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpLeft = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
 
   constructor(
     spawnPosition: THREE.Vector3,
@@ -122,7 +141,46 @@ export class Player {
     this.rigKind = options?.rig ?? 'stylized';
     this.rig = buildRig(this.rigKind, this.config.height);
     this.animator = new CharacterAnimator(this.rig);
-    this.object.add(this.rig.root);
+    this.riderRig = riderRigFromProcedural(this.rig);
+    this.object.add(this.body);
+    this.body.add(this.rig.root);
+    this.syncTransform();
+  }
+
+  isRiding(): boolean {
+    return this.bikeState !== null;
+  }
+
+  /** Bike speed (m/s, negative when rolling back); 0 on foot. */
+  getBikeSpeed(): number {
+    return this.bikeState?.speed ?? 0;
+  }
+
+  /** Get on the bike (spawns under the player) or off it. Returns riding. */
+  toggleBike(): boolean {
+    if (this.bikeState) {
+      this.dismount();
+      return false;
+    }
+    if (!this.grounded) return false;
+    if (!this.bike) this.bike = new BikeModel();
+    this.body.add(this.bike.root);
+    this.bikeState = createBikeState(this.yaw);
+    this.bike.update(this.bikeState);
+    this.syncTransform();
+    return true;
+  }
+
+  private dismount(): void {
+    this.bikeState = null;
+    this.bike?.root.removeFromParent();
+    // Hand the procedural rig back to the walk animator from its rest pose.
+    for (const r of this.riderRig?.rest ?? []) {
+      r.o.quaternion.copy(r.q);
+      r.o.position.copy(r.p);
+    }
+    this.body.rotation.set(0, 0, 0);
+    this.horizontalSpeed = 0;
     this.syncTransform();
   }
 
@@ -138,7 +196,7 @@ export class Player {
   attachSkinnedAvatar(avatar: SkinnedStudent): void {
     this.detachSkinnedAvatar();
     this.skinned = avatar;
-    this.object.add(avatar.root);
+    this.body.add(avatar.root);
     this.syncTransform();
   }
 
@@ -164,7 +222,8 @@ export class Player {
     this.rigKind = kind;
     this.rig = buildRig(kind, this.config.height);
     this.animator = new CharacterAnimator(this.rig);
-    this.object.add(this.rig.root);
+    this.riderRig = riderRigFromProcedural(this.rig);
+    this.body.add(this.rig.root);
     this.syncTransform();
   }
 
@@ -216,6 +275,7 @@ export class Player {
   }
 
   reset(): void {
+    if (this.bikeState) this.dismount();
     this.position.copy(this.spawn);
     this.position.y = this.sampleGround(this.spawn.x, this.spawn.z);
     this.velocityY = 0;
@@ -231,6 +291,10 @@ export class Player {
     if (yaw !== undefined) {
       this.yaw = yaw;
     }
+    if (this.bikeState) {
+      this.bikeState.speed = 0;
+      this.bikeState.yaw = this.yaw;
+    }
     this.syncTransform();
   }
 
@@ -242,6 +306,10 @@ export class Player {
     collisionIndex?: CollisionSpatialIndex | null,
   ): void {
     const dt = Math.max(0, deltaSeconds);
+    if (this.bikeState) {
+      this.updateRiding(dt, input, footprints, collisionIndex);
+      return;
+    }
     const direction = cameraRelativeDirection(
       input.axes.forward,
       input.axes.right,
@@ -347,8 +415,87 @@ export class Player {
     this.syncTransform();
   }
 
+  /** Bike handling: heading-relative controls, slope pitch, lean, IK rider. */
+  private updateRiding(
+    dt: number,
+    input: InputSnapshot,
+    footprints: readonly PolygonFootprint[],
+    collisionIndex?: CollisionSpatialIndex | null,
+  ): void {
+    const cfg = DEFAULT_BIKE_CONFIG;
+    const half = cfg.wheelbase / 2;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const groundFront = this.sampleGround(this.position.x + fx * half, this.position.z + fz * half);
+    const groundRear = this.sampleGround(this.position.x - fx * half, this.position.z - fz * half);
+    const grade = (groundFront - groundRear) / cfg.wheelbase;
+
+    let state = stepBike(
+      this.bikeState!,
+      { forward: input.axes.forward, right: input.axes.right, sprint: input.sprint },
+      dt,
+      grade,
+    );
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
+    const nfx = -Math.sin(state.yaw);
+    const nfz = -Math.cos(state.yaw);
+    const desired = { x: nfx * state.speed * dt, z: nfz * state.speed * dt };
+    if (desired.x !== 0 || desired.z !== 0) {
+      const body = { position: { x: prevX, z: prevZ }, radius: BIKE_RADIUS };
+      const resolved = collisionIndex
+        ? moveCircleWithIndexedCollisions(body, desired, collisionIndex)
+        : moveCircleWithCollisions(body, desired, footprints);
+      this.position.x = resolved.position.x;
+      this.position.z = resolved.position.z;
+      // Mostly blocked: a bump that scrubs off speed (sliding along a wall
+      // keeps the part of the motion that got through).
+      const want = Math.hypot(desired.x, desired.z);
+      const got = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+      if (got < want * 0.5) state = { ...state, speed: state.speed * (got / want) * 0.6 };
+    }
+    if (this.bounds) {
+      const c = clampToBounds({ x: this.position.x, z: this.position.z }, BIKE_RADIUS, this.bounds);
+      this.position.x = c.x;
+      this.position.z = c.z;
+    }
+    this.bikeState = state;
+    this.yaw = state.yaw;
+    this.position.y = this.sampleGround(this.position.x, this.position.z);
+    this.velocityY = 0;
+    this.grounded = true;
+    this.horizontalSpeed = dt > 0 ? Math.hypot(this.position.x - prevX, this.position.z - prevZ) / dt : 0;
+    this.moving = this.horizontalSpeed > 0.05;
+
+    // Pitch with the slope (nose up uphill), lean into the turn.
+    this.body.rotation.set(Math.atan(grade), 0, -state.lean);
+    this.syncTransform();
+    this.bike!.update(state);
+    this.object.updateMatrixWorld(true);
+
+    {
+      const t = this.riderTargets;
+      const bikeRoot = this.bike!.root;
+      t.pelvis.copy(RIDER_PELVIS);
+      bikeRoot.localToWorld(t.pelvis);
+      BikeModel.pedalPositions(state.crankAngle, this.tmpRight, this.tmpLeft);
+      t.rightPedal.copy(this.tmpRight);
+      t.leftPedal.copy(this.tmpLeft);
+      bikeRoot.localToWorld(t.rightPedal);
+      bikeRoot.localToWorld(t.leftPedal);
+      this.bike!.gripsWorld(t.rightGrip, t.leftGrip);
+      bikeRoot.getWorldQuaternion(this.tmpQuat);
+      t.forward.set(0, 0, -1).applyQuaternion(this.tmpQuat);
+      t.right.set(1, 0, 0).applyQuaternion(this.tmpQuat);
+      t.up.set(0, 1, 0).applyQuaternion(this.tmpQuat);
+      if (this.skinned) this.skinned.updateRiding(dt, t);
+      else if (this.riderRig) applyRiderPose(this.riderRig, t);
+    }
+  }
+
   disposeVisual(): void {
     this.rig.materials.dispose();
+    this.bike?.dispose();
   }
 
   private syncTransform(): void {

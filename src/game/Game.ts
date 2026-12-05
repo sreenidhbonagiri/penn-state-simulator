@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { InputManager } from './InputManager';
-import { Player } from './Player';
+import { Player, dampAngle } from './Player';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 import { World, type WorldEnvironment } from '../world/World';
 import { HUD, type GameScreen } from '../ui/HUD';
@@ -141,6 +141,9 @@ export class Game {
       const mode = this.cameraRig.toggleMode();
       this.player.setFirstPersonVisible(mode === 'first');
       this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+    }
+    if (event.code === 'KeyB' && !this.topDown) {
+      this.toggleBike();
     }
     if (event.code === 'KeyN') {
       // Next time of day.
@@ -463,6 +466,7 @@ export class Game {
             this.world.getFootprints(),
             this.world.getCollisionIndex(),
           );
+          this.followBikeWithCamera(dt, 0);
           this.cameraRig.update(dt, this.player, this.world.getFootprints());
           states.add(this.player.getAnimatorState());
           const clip = this.player.getAvatarClip();
@@ -492,6 +496,8 @@ export class Game {
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
       setTimeOfDay: (hour: number) => this.setTimeOfDay(hour),
       getTimeOfDay: () => this.timeOfDay,
+      toggleBike: () => this.toggleBike(),
+      getBike: () => ({ riding: this.player.isRiding(), speed: this.player.getBikeSpeed() }),
       setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
         this.applySettings({ ...this.settings, graphicsQuality: q });
       },
@@ -798,6 +804,10 @@ export class Game {
           this.world.getFootprints(),
           this.world.getCollisionIndex(),
         );
+        this.followBikeWithCamera(
+          deltaSeconds,
+          snapshot.pointerLocked ? Math.abs(snapshot.mouseDeltaX) : 0,
+        );
         this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
         this.hud.setPointerHintVisible(!snapshot.pointerLocked);
         this.hud.setCompassYaw(this.player.getYaw());
@@ -848,6 +858,38 @@ export class Game {
     } catch (error) {
       console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
     }
+  }
+
+  /** Walking camera distance, restored when getting off the bike. */
+  private walkCameraDistance: number | null = null;
+  /** Seconds since the mouse last turned the camera (riding). */
+  private mouseIdle = 0;
+
+  /** B: get on or off the bike; the camera pulls back while riding. */
+  private toggleBike(): boolean {
+    const riding = this.player.toggleBike();
+    if (riding) {
+      this.walkCameraDistance = this.cameraRig.getDistance();
+      this.cameraRig.setDistance(Math.max(this.walkCameraDistance + 1.8, 7.2));
+      this.mouseIdle = 1;
+    } else if (this.walkCameraDistance !== null) {
+      this.cameraRig.setDistance(this.walkCameraDistance);
+      this.walkCameraDistance = null;
+    }
+    return riding;
+  }
+
+  /**
+   * Riding: swing the camera in behind the bike when the mouse is left alone,
+   * faster at speed, so steering with A/D keeps the road ahead in view.
+   */
+  private followBikeWithCamera(dt: number, mouseMove: number): void {
+    if (!this.player.isRiding() || this.cameraRig.getMode() !== 'third') return;
+    this.mouseIdle = mouseMove > 0.5 ? 0 : this.mouseIdle + dt;
+    if (this.mouseIdle < 0.8) return;
+    const speed = Math.abs(this.player.getBikeSpeed());
+    const rate = 0.6 + Math.min(1, speed / 6) * 2.4;
+    this.cameraRig.setYaw(dampAngle(this.cameraRig.getYaw(), this.player.getYaw(), rate, dt));
   }
 
   private readonly grassFwd = new THREE.Vector3();
