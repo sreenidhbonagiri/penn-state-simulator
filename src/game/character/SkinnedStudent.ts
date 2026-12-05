@@ -92,8 +92,59 @@ export class SkinnedStudent {
       }
       this.actions.set(name, action);
     }
+    this.measureStanceSpeeds(bones);
     this.play('Idle_Loop', 0);
     this.groundFeet(bones);
+  }
+
+  /**
+   * Speed at which each loop's planted foot travels backward, at timeScale 1
+   * and in player metres. Playback is matched to this rather than to the
+   * clip's average root speed: in-place clips sway the pelvis, so the stance
+   * foot moves ~16% faster than the average and jog/sprint skated backward.
+   */
+  readonly stanceSpeed: Partial<Record<ClipName, number>> = {};
+
+  private measureStanceSpeeds(bones: Map<string, THREE.Bone>): void {
+    const feet = ['ball_l', 'ball_r'].map((n) => bones.get(n)).filter((b): b is THREE.Bone => !!b);
+    if (feet.length === 0) return;
+    const p = new THREE.Vector3();
+    for (const name of ['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop'] as const) {
+      const action = this.actions.get(name);
+      if (!action) continue;
+      const duration = action.getClip().duration;
+      if (!(duration > 0)) continue;
+      this.mixer.stopAllAction();
+      action.reset().play();
+      const dt = 1 / 120;
+      const steps = Math.ceil(duration / dt);
+      const tracks = feet.map(() => [] as Array<[number, number, number]>);
+      this.mixer.update(0);
+      for (let i = 0; i <= steps; i++) {
+        this.root.updateMatrixWorld(true);
+        feet.forEach((foot, f) => {
+          this.root.worldToLocal(foot.getWorldPosition(p));
+          tracks[f]!.push([p.x, p.y, p.z]);
+        });
+        this.mixer.update(dt);
+      }
+      const speeds: number[] = [];
+      for (const track of tracks) {
+        const minY = Math.min(...track.map((s) => s[1]));
+        for (let i = 1; i < track.length; i++) {
+          const a = track[i - 1]!;
+          const b = track[i]!;
+          if (a[1] > minY + 0.015 || b[1] > minY + 0.015) continue;
+          speeds.push(Math.hypot(b[0] - a[0], b[2] - a[2]) / dt);
+        }
+      }
+      action.stop();
+      if (speeds.length < 4) continue;
+      speeds.sort((x, y) => x - y);
+      const median = speeds[speeds.length >> 1]!;
+      if (median > 0.2) this.stanceSpeed[name] = median;
+    }
+    this.mixer.stopAllAction();
   }
 
   /**
@@ -129,11 +180,12 @@ export class SkinnedStudent {
     }
     const action = this.current ? this.actions.get(this.current) : null;
     if (action) {
-      const native = (this.nativeSpeed[this.current!] ?? 0) * this.scale;
+      const native =
+        this.stanceSpeed[this.current!] ?? (this.nativeSpeed[this.current!] ?? 0) * this.scale;
       if (native > 0 && horizontalSpeed > 0.05) {
-        // Match cadence to ground speed (bounded so a slow walk does not
-        // look like a shuffle and a fast one does not look frantic).
-        action.timeScale = THREE.MathUtils.clamp(horizontalSpeed / native, 0.75, 1.6);
+        // Match cadence to ground speed so the planted foot stays put (bounded
+        // so a slow walk does not look like a shuffle or a fast one frantic).
+        action.timeScale = THREE.MathUtils.clamp(horizontalSpeed / native, 0.6, 1.7);
       } else {
         action.timeScale = 1;
       }

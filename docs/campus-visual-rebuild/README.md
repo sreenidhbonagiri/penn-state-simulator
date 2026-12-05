@@ -46,7 +46,10 @@ available with `?avatar=classic` (and loads if the models fail).
   ordinary student. The clothes are skin-tight because they are painted, not
   modelled; a clothed CC0 body would be the next upgrade.
 - **Motion:** idle, walk, jog/sprint, jump start/air/land clips crossfade from
-  the existing locomotion states; playback rate follows ground speed.
+  the existing locomotion states. Playback rate follows ground speed,
+  calibrated to how fast each clip's planted foot moves (measured from the
+  clip at load), not the clip's average root speed: that left jog/sprint
+  skating backward 16–17%; now 0–1% for walk, strafe, jog and sprint.
   Measured in game: feet point along the direction of travel (0–1° walking and
   sprinting, 9° mid-turn); the ball of the foot sits 1.4–1.7 cm above ground
   in idle/walk/sprint, same as the rest pose (it sank 4 cm before grounding).

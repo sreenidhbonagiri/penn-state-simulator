@@ -58,6 +58,18 @@ describe('SkinnedStudent', () => {
     s.dispose();
   });
 
+  it('matches playback to how fast the planted foot moves, not the average root speed', () => {
+    const assets = fakeAssets();
+    // Walk clip: the pelvis (and so the foot) slides 1 source-metre per second.
+    const walk = assets.anims.animations.find((c) => c.name === 'Walk_Loop')!;
+    walk.tracks.push(new THREE.VectorKeyframeTrack('pelvis.position', [0, 1], [0, 0, 0.5, 0, 0, -0.5]));
+    const s = new SkinnedStudent(assets, 1.72);
+    expect(s.stanceSpeed.Walk_Loop).toBeCloseTo(1.72 / 1.81, 1);
+    // Clips whose feet never move fall back to the packed average speeds.
+    expect(s.stanceSpeed.Sprint_Loop).toBeUndefined();
+    s.dispose();
+  });
+
   it('faces -Z at the player height, keeps rest-pose proportions and only rotation tracks', () => {
     const assets = fakeAssets();
     const s = new SkinnedStudent(assets, 1.72);
