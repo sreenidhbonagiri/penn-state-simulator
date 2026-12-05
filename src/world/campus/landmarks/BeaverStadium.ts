@@ -7,7 +7,7 @@ import {
   ringSignedAreaXZ,
   type FacadeWindowSpec,
 } from '../architecture/FacadeGenerator';
-import { createExtrudedMesh } from '../ringGeometry';
+import { createExtrudedMesh, expandPolygon } from '../ringGeometry';
 import {
   mergePiecesByChunkMaterial,
   meshWorldToMergePieces,
@@ -112,6 +112,18 @@ export function createBeaverStadiumLandmark(
   if (cornice) {
     group.add(cornice);
   }
+  // Painted upper-deck fascia band in a deep navy (generic school colour, no
+  // lettering) so the bowl edge reads against the sky from Curtin Road.
+  const fasciaMat = materials.roofs.metal.clone();
+  fasciaMat.color.setHex(0x1f3355);
+  fasciaMat.roughness = 0.55;
+  fasciaMat.metalness = 0.3;
+  // Grown 0.15 m so it does not share (and z-fight with) the shell's walls.
+  const fascia = createCorniceMesh(expandPolygon(building.footprint, 0.15), wallTopY - 2.6, 2.1, fasciaMat);
+  if (fascia) {
+    fascia.name = 'BeaverStadiumFascia';
+    group.add(fascia);
+  }
 
   const southEdges = findSouthEdges(building.footprint.outer);
   const approachY = sampleGround
@@ -169,6 +181,7 @@ export function createBeaverStadiumLandmark(
     stoneMat.dispose();
     deckMat.dispose();
     scoreMat.dispose();
+    fasciaMat.dispose();
     merged.dispose();
   };
 

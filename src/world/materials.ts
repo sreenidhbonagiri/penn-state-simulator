@@ -105,7 +105,7 @@ export function createCampusMaterials(): CampusMaterials {
     metalness: 0.04,
   });
   const trunk = new THREE.MeshStandardMaterial({
-    color: 0x6a4e2c,
+    color: 0x58493d,
     roughness: 0.95,
     metalness: 0.0,
   });

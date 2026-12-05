@@ -9,6 +9,7 @@ import {
 import { pointInSolid, type PolygonFootprint } from '../Collision';
 import type { CampusMaterials } from '../materials';
 import type { TerrainSampler } from '../terrain/TerrainSampler';
+import { dataTexture, fbm, hash } from '../surfaceDetail';
 
 export interface VegetationGenerationResult {
   group: THREE.Group;
@@ -24,42 +25,60 @@ function hash01(n: number): number {
   return x - Math.floor(x);
 }
 
-/** Clustered low-poly canopy (icosa blobs) for a softer silhouette than one sphere. */
+/**
+ * Canopy: a cluster of jittered blobs with SMOOTH foliage normals (blended
+ * from each blob toward the whole crown), so crowns shade as soft masses of
+ * leaves instead of faceted gems while staying cheap (~240 triangles).
+ */
 function pickCanopy(kind: CanopyKind): THREE.BufferGeometry {
-  if (kind === 'cone') {
-    const layers: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 4; i++) {
-      const geo = new THREE.ConeGeometry(1.05 - i * 0.2, 0.62, 8);
-      geo.translate((i % 2) * 0.08 - 0.04, 0.28 + i * 0.4, ((i + 1) % 2) * 0.06 - 0.03);
-      layers.push(geo);
-    }
-    const merged = mergeGeometries(layers, false);
-    for (const g of layers) g.dispose();
-    return merged ?? new THREE.ConeGeometry(1, 1.6, 8).translate(0, 0.8, 0);
-  }
-
   const blobs: THREE.BufferGeometry[] = [];
-  const offsets =
-    kind === 'broad'
-      ? [
-          [0, 0.5, 0, 1.0],
-          [0.62, 0.32, 0.18, 0.72],
-          [-0.58, 0.38, -0.22, 0.68],
-          [0.18, 0.78, -0.5, 0.58],
-          [-0.28, 0.7, 0.42, 0.55],
-          [0.42, 0.55, -0.08, 0.48],
-        ]
-      : [
-          [0, 0.52, 0, 1.0],
-          [0.5, 0.38, 0.22, 0.64],
-          [-0.46, 0.42, -0.28, 0.6],
-          [0.12, 0.88, -0.38, 0.52],
-          [-0.22, 0.72, 0.4, 0.5],
-          [0.35, 0.62, 0.08, 0.45],
-        ];
-  for (const [ox, oy, oz, s] of offsets) {
-    const geo = new THREE.IcosahedronGeometry(s!, 0);
-    geo.translate(ox!, oy!, oz!);
+  const centre = new THREE.Vector3(0, kind === 'cone' ? 0.9 : 0.6, 0);
+  const rand = (i: number) => hash01(i * 7.31 + (kind === 'broad' ? 3 : kind === 'cone' ? 11 : 0));
+  const count = kind === 'cone' ? 10 : 13;
+  for (let i = 0; i < count; i++) {
+    let ox: number;
+    let oy: number;
+    let oz: number;
+    let r: number;
+    if (kind === 'cone') {
+      // Stacked, narrowing tiers for conifers.
+      const t = i / (count - 1);
+      const a = rand(i) * Math.PI * 2;
+      const spread = (1 - t) * 0.55;
+      ox = Math.cos(a) * spread;
+      oz = Math.sin(a) * spread;
+      oy = 0.1 + t * 1.65;
+      r = 0.62 * (1 - t) + 0.18;
+    } else {
+      // Points on a squashed sphere shell plus a core blob.
+      const a = rand(i) * Math.PI * 2;
+      const e = (rand(i + 50) - 0.3) * 1.2;
+      const shell = i === 0 ? 0 : 0.55 + rand(i + 90) * 0.15;
+      ox = Math.cos(a) * Math.cos(e) * shell;
+      oz = Math.sin(a) * Math.cos(e) * shell;
+      oy = 0.6 + Math.sin(e) * shell * 0.7;
+      r = i === 0 ? 0.85 : 0.42 + rand(i + 20) * 0.22;
+    }
+    const geo = new THREE.IcosahedronGeometry(r, 0);
+    geo.rotateY(rand(i + 7) * Math.PI);
+    geo.translate(ox, oy, oz);
+    // Smooth normals: mostly crown-outward, a little blob-outward for lumps.
+    const pos = geo.getAttribute('position');
+    const normals = new Float32Array(pos.count * 3);
+    const v = new THREE.Vector3();
+    const nb = new THREE.Vector3();
+    const nc = new THREE.Vector3();
+    for (let k = 0; k < pos.count; k++) {
+      v.fromBufferAttribute(pos, k);
+      nb.set(v.x - ox, v.y - oy, v.z - oz).normalize();
+      nc.copy(v).sub(centre);
+      if (kind === 'cone') nc.y *= 0.4;
+      nc.normalize();
+      nb.lerp(nc, 0.7).normalize();
+      normals.set([nb.x, nb.y, nb.z], k * 3);
+    }
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.deleteAttribute('uv');
     blobs.push(geo);
   }
   const merged = mergeGeometries(blobs, false);
@@ -69,6 +88,63 @@ function pickCanopy(kind: CanopyKind): THREE.BufferGeometry {
     return merged;
   }
   return new THREE.IcosahedronGeometry(1, 0);
+}
+
+let leafTexture: THREE.DataTexture | null = null;
+function getLeafTexture(): THREE.DataTexture {
+  if (!leafTexture) {
+    leafTexture = dataTexture(128, (x, y) => {
+      const clumps = fbm(x, y, 128, 8, 3, 201);
+      const leaves = fbm(x, y, 128, 32, 2, 203);
+      return [clumps, leaves, hash(x, y, 205)];
+    });
+  }
+  return leafTexture;
+}
+
+/**
+ * Foliage shading: world-space leaf clusters (two projections so crown sides
+ * are not stretched), darker crown interior/underside, and a soft sun-side
+ * lift. Per-tree colour comes from instance colours (one material for all).
+ */
+function applyFoliageDetail(material: THREE.MeshStandardMaterial): void {
+  const uniforms = { uLeaf: { value: getLeafTexture() } };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafWorld;\nvarying float vLeafY;')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+vLeafY = transformed.y;
+vLeafWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vLeafWorld;
+varying float vLeafY;
+uniform sampler2D uLeaf;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec3 a = texture2D(uLeaf, vLeafWorld.xz * 0.45).rgb;
+  vec3 b = texture2D(uLeaf, vLeafWorld.xy * 0.45 + 0.37).rgb;
+  vec3 c = texture2D(uLeaf, vLeafWorld.zy * 0.45 + 0.71).rgb;
+  float clumps = (a.r + b.r + c.r) / 3.0;
+  float leaves = (a.g + b.g + c.g) / 3.0;
+  float shade = mix(0.62, 1.12, smoothstep(0.32, 0.68, clumps)) * mix(0.85, 1.12, leaves);
+  // Crown underside / interior sits in its own shade.
+  float occ = mix(0.55, 1.0, smoothstep(0.05, 1.05, vLeafY));
+  diffuseColor.rgb *= shade * occ;
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => 'foliage-detail';
+  material.needsUpdate = true;
 }
 
 function pointOnRoadOrPath(
@@ -115,10 +191,11 @@ export function generateVegetation(
     const h = Math.abs(tree.osmId);
     const kind: CanopyKind =
       h % 11 === 0 ? 'cone' : h % 3 === 0 ? 'broad' : 'round';
+    // Summer greens from yellow-green honey locust to deep oak / maple.
     const palette =
       kind === 'cone'
-        ? [0x35633c, 0x3a6840, 0x406e46]
-        : [0x457840, 0x4f8648, 0x3c6e3a, 0x4a7c44];
+        ? [0x2f5636, 0x35603b, 0x3c6a44, 0x2c5034]
+        : [0x4f7f3a, 0x5a8a3e, 0x416f35, 0x4b7a3f, 0x63903f, 0x3a6532];
     specs.push({
       id: tree.id,
       x: tree.x,
@@ -175,7 +252,7 @@ export function generateVegetation(
         z,
         height: 6 + hash01(seed + 9) * 6,
         kind: hash01(seed + 3) > 0.55 ? 'cone' : 'round',
-        foliageColor: 0x35633c,
+        foliageColor: [0x35603b, 0x416f35, 0x2f5636, 0x4b7a3f][Math.floor(hash01(seed + 5) * 4)]!,
         trunkScale: 0.9,
       });
       placed += 1;
@@ -183,10 +260,10 @@ export function generateVegetation(
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.12, 0.2, 1, 6);
+  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.22, 1, 8);
   trunkGeo.translate(0, 0.5, 0);
   // Slight branch stub near canopy for silhouette variety (still shared geo).
-  const branchGeo = new THREE.CylinderGeometry(0.04, 0.06, 0.55, 4);
+  const branchGeo = new THREE.CylinderGeometry(0.04, 0.07, 0.6, 5);
   branchGeo.rotateZ(Math.PI / 3);
   branchGeo.translate(0.28, 0.78, 0);
   const trunkMerged = mergeGeometries([trunkGeo, branchGeo], false) ?? trunkGeo;
@@ -205,7 +282,7 @@ export function generateVegetation(
   const buckets = new Map<string, TreeSpec[]>();
   for (const spec of specs) {
     const ck = chunkKey(worldToChunk(spec.x, spec.z, DEFAULT_CHUNK_SIZE_METERS));
-    const key = `${ck}|${spec.kind}:${spec.foliageColor}`;
+    const key = `${ck}|${spec.kind}`;
     const list = buckets.get(key) ?? [];
     list.push(spec);
     buckets.set(key, list);
@@ -217,25 +294,21 @@ export function generateVegetation(
   const scale = new THREE.Vector3();
   let treeCount = 0;
 
-  const foliageMats = new Map<number, THREE.MeshStandardMaterial>();
-  function foliageMat(color: number): THREE.MeshStandardMaterial {
-    let mat = foliageMats.get(color);
-    if (!mat) {
-      mat = materials.foliage.clone();
-      mat.color.setHex(color);
-      foliageMats.set(color, mat);
-    }
-    return mat;
-  }
+  // One foliage material; each tree's green is its instance colour.
+  const foliage = materials.foliage.clone();
+  foliage.color.setHex(0xffffff);
+  foliage.roughness = 0.82;
+  applyFoliageDetail(foliage);
+  const foliageMats = new Map<number, THREE.MeshStandardMaterial>([[0, foliage]]);
+  const tint = new THREE.Color();
 
   for (const [key, list] of buckets) {
     const [chunkPart, variant] = key.split('|');
-    const kind = variant!.split(':')[0] as CanopyKind;
-    const color = Number(variant!.split(':')[1]);
+    const kind = variant as CanopyKind;
     const trunks = new THREE.InstancedMesh(trunkMerged, materials.trunk, list.length);
     const canopies = new THREE.InstancedMesh(
       canopyGeos[kind],
-      foliageMat(color),
+      foliage,
       list.length,
     );
     trunks.name = `TreeTrunks_${chunkPart}`;
@@ -283,6 +356,11 @@ export function generateVegetation(
       );
       matrix.compose(position, quaternion, scale);
       canopies.setMatrixAt(i, matrix);
+      // Small per-tree hue / value jitter on top of the species green.
+      tint.setHex(spec.foliageColor);
+      const j = hash01(spec.x * 0.71 + spec.z * 1.37);
+      tint.offsetHSL((j - 0.5) * 0.03, (j - 0.5) * 0.08, (hash01(spec.z * 0.53 - spec.x) - 0.5) * 0.06);
+      canopies.setColorAt(i, tint);
       treeCount += 1;
 
       minX = Math.min(minX, spec.x - canopyRadius);
@@ -295,6 +373,7 @@ export function generateVegetation(
 
     trunks.instanceMatrix.needsUpdate = true;
     canopies.instanceMatrix.needsUpdate = true;
+    if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
