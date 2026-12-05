@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SKY_COLORS } from './sky';
+import { LIGHTING } from './lightingUniforms';
 
 /**
  * Distant ridges around Nittany Valley (stylised, not survey data): Mount
@@ -129,8 +129,11 @@ export function createHorizon(options: HorizonOptions = {}): HorizonResult {
     uniforms: {
       uForest: { value: lin(0x3d5a36) },
       uField: { value: lin(0x6f9c48) },
-      uHaze: { value: lin(SKY_COLORS.fog) },
-      uSunDir: { value: new THREE.Vector3(70, 80, 55).normalize() },
+      // Shared with the time-of-day system (lightingUniforms).
+      uHaze: LIGHTING.uHaze,
+      uSunDir: LIGHTING.uSunDir,
+      uSunLight: LIGHTING.uSunLight,
+      uAmbient: LIGHTING.uAmbient,
     },
     vertexShader: /* glsl */ `
 attribute float terrainH;
@@ -156,6 +159,8 @@ uniform vec3 uForest;
 uniform vec3 uField;
 uniform vec3 uHaze;
 uniform vec3 uSunDir;
+uniform vec3 uSunLight;
+uniform vec3 uAmbient;
 varying vec3 vNormal;
 varying float vDist;
 varying float vH;
@@ -172,7 +177,7 @@ void main() {
   field = mix(field, vec3(0.42, 0.36, 0.16), step(0.78, f) * 0.6);
   field = mix(field, uForest, step(0.9, cellHash(cell + 17.0)));
   vec3 base = mix(field, uForest, smoothstep(35.0, 110.0, vH));
-  vec3 lit = base * (0.55 + 0.75 * lambert);
+  vec3 lit = base * (uAmbient + uSunLight * 0.8 * lambert);
   // Aerial perspective: distance haze, a little thicker at the horizon line.
   float haze = 1.0 - exp(-vDist / 7000.0);
   haze = clamp(haze * 0.85 + 0.1 + (1.0 - smoothstep(0.0, 0.02, vElev)) * 0.12, 0.0, 0.9);

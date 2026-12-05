@@ -13,6 +13,16 @@ import * as THREE from 'three';
 export interface CampusSkyParams {
   /** Unit vector from the ground toward the sun. */
   sunDir: THREE.Vector3;
+  /** Linear colours from the time-of-day table; defaults to the old fixed sky. */
+  colors?: {
+    top: THREE.Color;
+    mid: THREE.Color;
+    horizon: THREE.Color;
+    horizonSun: THREE.Color;
+    sun: THREE.Color;
+    /** 0 day .. 1 night (stars). */
+    night: number;
+  };
 }
 
 const lin = (hex: number) => new THREE.Color(hex).convertSRGBToLinear();
@@ -69,13 +79,21 @@ export function cloudCover(x: number, y: number, z: number): number {
 
 export function createSkyTexture(params: CampusSkyParams, width = 1024, height = 512): THREE.DataTexture {
   const data = new Float32Array(width * height * 4);
-  const zenith = lin(SKY_COLORS.zenith);
-  const upper = lin(SKY_COLORS.upper);
-  const horizon = lin(SKY_COLORS.horizon);
-  const haze = lin(SKY_COLORS.haze);
-  const ground = lin(SKY_COLORS.ground);
+  const pc = params.colors;
+  const zenith = pc ? pc.top.clone() : lin(SKY_COLORS.zenith);
+  const upper = pc ? pc.mid.clone() : lin(SKY_COLORS.upper);
+  const horizonC = pc ? pc.horizon.clone() : lin(SKY_COLORS.horizon);
+  const horizonSun = pc ? pc.horizonSun.clone() : lin(SKY_COLORS.horizon);
+  const ground = lin(SKY_COLORS.ground).multiplyScalar(pc ? 0.35 + 0.65 * (1 - pc.night) : 1);
+  const sunCol = pc ? pc.sun.clone() : new THREE.Color(1, 0.93, 0.8);
+  const night = pc ? pc.night : 0;
   const sun = params.sunDir.clone().normalize();
+  const sunUp = sun.y > -0.02;
+  const sunH = new THREE.Vector2(sun.x, sun.z);
+  if (sunH.lengthSq() > 1e-6) sunH.normalize();
   const c = new THREE.Color();
+  const hor = new THREE.Color();
+  const haze = new THREE.Color();
   const cloud = new THREE.Color();
   const cloudBelly = new THREE.Color();
   for (let j = 0; j < height; j++) {
@@ -88,37 +106,65 @@ export function createSkyTexture(params: CampusSkyParams, width = 1024, height =
       const lon = (u - 0.5) * Math.PI * 2;
       const x = Math.cos(lon) * cl;
       const z = Math.sin(lon) * cl;
+      // Horizon colour depends on direction: warmer toward the sun.
+      const hl = Math.hypot(x, z) || 1;
+      const toSun = Math.pow(Math.max(0, (x / hl) * sunH.x + (z / hl) * sunH.y), 4);
+      hor.copy(horizonC).lerp(horizonSun, toSun);
+      haze.copy(hor).lerp(new THREE.Color(1, 1, 1), 0.06 * (1 - night));
       if (y >= 0) {
-        // Horizon haze → pale upper sky → deeper zenith.
+        // Horizon haze → mid sky → deeper zenith; darker opposite the sun.
         const t1 = Math.min(1, y / 0.12);
         const t2 = Math.min(1, Math.max(0, (y - 0.08) / 0.6));
-        c.copy(haze).lerp(horizon, t1);
+        c.copy(haze).lerp(hor, t1);
         c.lerp(upper, Math.pow(t2, 0.7));
         c.lerp(zenith, Math.pow(Math.max(0, (y - 0.35) / 0.65), 1.2) * 0.85);
+        const away = 0.5 - 0.5 * ((x / hl) * sunH.x + (z / hl) * sunH.y);
+        c.multiplyScalar(1 - 0.1 * away * Math.min(1, y / 0.5));
       } else {
-        // Below the horizon: haze fading into a lawn / pavement bounce colour
+        // Below the horizon: haze fading into a lawn bounce colour
         // (only seen by reflections and diffuse fill).
         const t = Math.min(1, -y / 0.25);
         c.copy(haze).lerp(ground, Math.pow(t, 0.6));
       }
-      // Clouds: bright sunlit tops, soft blue-grey bellies.
+      // Clouds: sunlit tops tinted by the sun; bellies are the sky lightened.
       const cover = y > 0 ? cloudCover(x, y, z) : 0;
       if (cover > 0) {
         const shade = 0.78 + 0.22 * Math.min(1, cover * 1.6);
-        cloud.setRGB(1.05 * shade, 1.04 * shade, 1.02 * shade);
-        cloudBelly.setRGB(0.62, 0.68, 0.76);
+        const lightK = 0.25 + 0.8 * (1 - night);
+        cloud.setRGB(shade * lightK, shade * lightK, shade * lightK);
+        cloud.multiply(new THREE.Color(1, 1, 1).lerp(sunCol, 0.35 + 0.25 * toSun));
+        cloudBelly.copy(upper).lerp(new THREE.Color(1, 1, 1), 0.35 * (1 - night)).multiplyScalar(0.9);
         cloud.lerp(cloudBelly, Math.max(0, 0.55 - cover) * 0.6);
         c.lerp(cloud, Math.min(1, cover * 1.25));
       }
-      // Sun: soft wide glow everywhere, a tight bright core for speculars.
       const cosSun = x * sun.x + y * sun.y + z * sun.z;
-      const glow = Math.pow(Math.max(0, cosSun), 8) * 0.35 + Math.pow(Math.max(0, cosSun), 64) * 0.9;
-      const core = cosSun > 0.9993 ? 30 : 0;
-      const k = 1.0;
+      let gr = 0;
+      let gg = 0;
+      let gb = 0;
+      if (sunUp) {
+        // Sun: soft wide glow everywhere, a tight bright core for speculars.
+        const glow = Math.pow(Math.max(0, cosSun), 8) * 0.35 + Math.pow(Math.max(0, cosSun), 64) * 0.9;
+        const core = cosSun > 0.9993 ? 30 : 0;
+        gr = (glow + core) * sunCol.r;
+        gg = (glow + core) * sunCol.g;
+        gb = (glow + core) * sunCol.b;
+      }
+      // Stars at night, fading out near the horizon and behind clouds.
+      if (night > 0.3 && y > 0.05) {
+        const sx = Math.floor(u * 2048);
+        const sy = Math.floor(v * 1024);
+        const hsh = lattice(sx, sy);
+        if (hsh > 0.9985) {
+          const b = (night - 0.3) / 0.7 * Math.min(1, (y - 0.05) * 4) * (1 - cover) * (0.6 + 2 * (hsh - 0.9985) / 0.0015);
+          gr += b;
+          gg += b;
+          gb += b * 1.05;
+        }
+      }
       const idx = (j * width + i) * 4;
-      data[idx] = (c.r + glow * 1.0 + core) * k;
-      data[idx + 1] = (c.g + glow * 0.93 + core * 0.95) * k;
-      data[idx + 2] = (c.b + glow * 0.8 + core * 0.85) * k;
+      data[idx] = c.r + gr;
+      data[idx + 1] = c.g + gg;
+      data[idx + 2] = c.b + gb;
       data[idx + 3] = 1;
     }
   }

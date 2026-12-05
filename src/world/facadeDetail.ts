@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { dataTexture, detailUniforms, fbm, getMacro, hash } from './surfaceDetail';
+import { LIGHTING } from './lightingUniforms';
 
 /**
  * Shared, original procedural façade and roof detail for building materials.
@@ -237,6 +238,7 @@ export function applyFacadeDetail(
     uniforms.uFcTrim = { value: windowTable.trim };
     uniforms.uFcFrame = { value: windowTable.frame };
     uniforms.uFcFlags = { value: windowTable.flags };
+    uniforms.uNight = LIGHTING.uNight;
     material.vertexColors = true;
     material.defines = {
       ...(material.defines ?? {}),
@@ -321,7 +323,9 @@ metalnessFactor = mix(metalnessFactor, 0.35, fcGlass);`,
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-totalEmissiveRadiance += fcLit * vec3(0.16, 0.125, 0.075);`,
+#ifdef FACADE_WINDOWS
+totalEmissiveRadiance += fcLit * mix(vec3(0.16, 0.125, 0.075), vec3(1.15, 0.82, 0.46), uNight);
+#endif`,
       )
       .replace(
         '#include <map_fragment>',
@@ -403,6 +407,7 @@ varying vec4 vFcC;
 uniform vec3 uFcTrim[FC_COUNT];
 uniform vec3 uFcFrame[FC_COUNT];
 uniform float uFcFlags[FC_COUNT];
+uniform float uNight;
 float fcHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float fcBox(float x, float lo, float hi, float aa) {
   return smoothstep(lo - aa, lo + aa, x) * (1.0 - smoothstep(hi - aa, hi + aa, x));
@@ -453,6 +458,7 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       // Past the fade: only the wall/glass average (cheap for the far field).
       float cov = clamp((vFcA.z / vFcA.y) * (vFcA.w / floorH), 0.0, 0.85);
       col = mix(wallCol, vec3(0.08, 0.09, 0.1), cov * 0.9);
+      fcLit = cov * 0.5 * uNight;
     } else if (floorH > 0.0) {
       float bay = vFcA.y;
       float winW = vFcA.z;
@@ -555,7 +561,8 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         col = mix(col, glassCol, inWin);
         fcWin = inWin;
         fcGlass = inWin * (1.0 - frameM) * (greenhouse ? 0.5 : 1.0);
-        fcLit = inWin * (1.0 - frameM) * step(0.93, h3);
+        // A few lit rooms by day; most of a dorm or hall at night.
+        fcLit = inWin * (1.0 - frameM) * step(mix(0.93, 0.45, uNight), h3);
       }
 
       // Far away: the average of wall and glass, so no moiré.
@@ -565,6 +572,7 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       col = mix(col, avg, far);
       fcGlass *= 1.0 - far;
       fcWin *= 1.0 - far;
+      fcLit = mix(fcLit, cov * 0.5 * uNight, far);
     }
     diffuseColor.rgb = col;
   }
@@ -590,6 +598,7 @@ export function applyWindowGlass(material: THREE.MeshStandardMaterial): void {
   material.defines = { ...(material.defines ?? {}), USE_UV: '' };
   material.userData.windowGlass = true;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = LIGHTING.uNight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vWinSize;\nvarying vec3 vWinSeed;')
       .replace(
@@ -609,6 +618,7 @@ vWinSeed = (modelMatrix * vec4(transformed, 1.0)).xyz;
         `#include <common>
 varying vec2 vWinSize;
 varying vec3 vWinSeed;
+uniform float uNight;
 float winFrame;
 float winHash(vec3 p) { return fract(sin(dot(floor(p * 2.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`,
       )
@@ -648,9 +658,9 @@ metalnessFactor = mix(metalnessFactor, 0.0, winFrame);`,
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 {
-  float lit = step(0.93, winHash(vWinSeed + 41.0));
+  float lit = step(mix(0.93, 0.45, uNight), winHash(vWinSeed + 41.0));
   totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.0), winFrame);
-  totalEmissiveRadiance += (1.0 - winFrame) * lit * vec3(0.16, 0.13, 0.08);
+  totalEmissiveRadiance += (1.0 - winFrame) * lit * mix(vec3(0.16, 0.13, 0.08), vec3(1.15, 0.82, 0.46), uNight);
 }`,
       );
   };

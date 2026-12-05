@@ -171,3 +171,31 @@ Pattee 15.4 / 16.9, Eisenhower 15.7 / 16.8. No console errors. World build 3.4 s
 Still inferred or off: all heights not given by OSM are read from photos; the rear sides of most landmarks have
 no photo; Paterno's massing is unconfirmed; the new West tower at Beaver Stadium (under construction) is not
 modelled; Eisenhower's plaza is still grass; the HUB's ground floor is hidden by the terrain slope from the lawn.
+
+## Sky and lighting
+
+The time of day is a real sun position plus a hand-made colour table (`src/world/timeOfDay.ts`). The sun uses the
+NOAA solar formula for the campus on Oct 15 (EDT). Sky, sun, hemisphere, IBL, fog and exposure colours come from
+our own keys at 0, 6.2, 7.4 (sunrise), 9, 13, 16.5 (default), 17.8 (golden hour), 18.6 (sunset), 19.3 (dusk) and
+21 h. Below the horizon a fixed moon takes over as the shadow light.
+
+- **Sky** (`sky.ts`): a gradient that is warm toward the sun and darker opposite it, sun-tinted clouds, a sun glow
+  only by day, and stars at night. The PMREM environment is rebuilt on each change (~90 ms, never per frame).
+- **Shading** (`lightingUniforms.ts`): a two-tone terminator patched into three's physical and Lambert direct
+  light. A lit face reads as one tone, and shade is the cool sky fill, so brick stays red and grass stays green.
+- **Night**: shared `LIGHTING.uNight` uniforms light more façade windows, warm the glass emission and turn on the
+  lamp glass. Self-lit meshes (the far horizon) read the same sun, ambient and haze uniforms.
+- **Fog**: `FogExp2`, its colour taken from the horizon toward the sun. A light CSS vignette frames the view.
+
+Controls: **N** cycles 9:00 · 13:00 · 16:30 · 17:48 · 18:36 · 19:18 · 22:00; `?time=19:30` in the URL sets the
+start time; `__pennStateDebug.setTimeOfDay(h)` is available for checks.
+
+| 16:30 | 17:48 | 18:36 | 19:18 | 22:00 |
+|---|---|---|---|---|
+| ![](sky/1630-afternoon.jpg) | ![](sky/1748-golden-hour.jpg) | ![](sky/1836-sunset.jpg) | ![](sky/1918-dusk.jpg) | ![](sky/2200-night.jpg) |
+
+Afternoon detail: ![](sky/east-halls-afternoon.jpg) ![](sky/brick-shade-afternoon.jpg)
+
+Frame times (2560×1440, High, `benchmark(90)`, avg / p95 ms): Old Main lawn 18.1 / 22.4, East Halls 15.5 / 18.5,
+south-west halls 16.1 / 17.4, Old Main at 22:00 16.3 / 17.1. These match the landmark pass: changing the time
+costs nothing per frame. No bloom, which was skipped for cost; the lamps and windows glow through emission only.

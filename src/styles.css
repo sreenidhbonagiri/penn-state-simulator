@@ -28,6 +28,14 @@ body,
   height: 100%;
 }
 
+/* Gentle lens vignette over the 3D view (no GPU pass). */
+#vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 48%, rgba(0, 0, 0, 0) 58%, rgba(10, 16, 30, 0.22) 100%);
+}
+
 .ui-root,
 .overlay {
   position: fixed;

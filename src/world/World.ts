@@ -12,6 +12,8 @@ import {
   type DetailDistances,
 } from './chunk/ChunkGrid';
 import { SKY_COLORS } from './sky';
+import { LIGHTING } from './lightingUniforms';
+import type { TimeOfDaySample } from './timeOfDay';
 
 export type WorldEnvironment = 'campus' | 'sandbox';
 
@@ -58,7 +60,9 @@ export class World {
     // models façades; fog fades into the sky's horizon colour so depth reads
     // the same at Old Main, HUB, the Creamery and the stadium.
     this.scene.background = new THREE.Color(SKY_COLORS.fog);
-    this.scene.fog = new THREE.Fog(SKY_COLORS.fog, 300, 2600);
+    // Exponential haze (aerial perspective); colour and density come from the
+    // time-of-day table (applyTimeOfDay).
+    this.scene.fog = new THREE.FogExp2(SKY_COLORS.fog, 0.00045);
 
     this.hemi = new THREE.HemisphereLight(0xe8eef6, 0x6a7652, 0.45);
     this.scene.add(this.hemi);
@@ -152,6 +156,54 @@ export class World {
     return this.sun;
   }
 
+  /** Unit vector toward the main light (the sun, or the moon at night). */
+  private readonly lightDir = new THREE.Vector3(70, 80, 55).normalize();
+  private readonly lastFollow = new THREE.Vector3();
+  private nightGlow: Array<{ mat: THREE.MeshStandardMaterial; day: number; night: number }> | null = null;
+
+  /**
+   * Apply one time-of-day sample: sun or moon direction, colour and strength,
+   * sky fill, fog colour and density, and night glow on lamps. The sky dome
+   * and environment are rebuilt by Game (they need the renderer).
+   */
+  applyTimeOfDay(s: TimeOfDaySample): void {
+    this.lightDir.copy(s.lightDir).normalize();
+    this.sun.color.copy(s.sunColor);
+    this.sun.intensity = s.sunIntensity;
+    this.hemi.color.copy(s.hemiSky);
+    this.hemi.groundColor.copy(s.hemiGround);
+    this.hemi.intensity = s.hemiIntensity;
+    const fog = this.scene.fog;
+    const fogColor = s.horizon.clone().lerp(s.horizonSun, 0.25);
+    if (fog instanceof THREE.FogExp2) {
+      fog.color.copy(fogColor);
+      fog.density = s.fog;
+    }
+    this.scene.environmentIntensity = s.envIntensity;
+    LIGHTING.uNight.value = s.night;
+    LIGHTING.uHaze.value.copy(fogColor);
+    LIGHTING.uSunDir.value.copy(this.lightDir);
+    LIGHTING.uSunLight.value.copy(s.sunColor).multiplyScalar(s.sunIntensity / 2.7);
+    LIGHTING.uAmbient.value.copy(s.hemiSky).multiplyScalar(s.hemiIntensity * 1.3);
+    if (!this.nightGlow) {
+      const list: Array<{ mat: THREE.MeshStandardMaterial; day: number; night: number }> = [];
+      this.nightGlow = list;
+      const seen = new Set<THREE.Material>();
+      this.scene.traverse((obj) => {
+        const mat = (obj as THREE.Mesh).material;
+        for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+          const glow = m.userData?.nightGlow as { day: number; night: number } | undefined;
+          if (glow && !seen.has(m) && m instanceof THREE.MeshStandardMaterial) {
+            seen.add(m);
+            list.push({ mat: m, ...glow });
+          }
+        }
+      });
+    }
+    for (const g of this.nightGlow ?? []) g.mat.emissiveIntensity = g.day + (g.night - g.day) * s.night;
+    this.followSun(this.lastFollow.x, this.lastFollow.y, this.lastFollow.z);
+  }
+
   /** Unit vector from the ground toward the sun (~40° elevation, from the south-east). */
   static readonly SUN_DIR = new THREE.Vector3(70, 80, 55).normalize();
   static readonly SUN_DISTANCE = 250;
@@ -163,7 +215,8 @@ export class World {
    * texels in light space so shadow edges do not shimmer while walking.
    */
   followSun(x: number, y: number, z: number): void {
-    const dir = World.SUN_DIR;
+    this.lastFollow.set(x, y, z);
+    const dir = this.lightDir;
     const cam = this.sun.shadow.camera;
     const texel = (cam.right - cam.left) / Math.max(1, this.sun.shadow.mapSize.x);
     const right = World.tmpRight.set(0, 1, 0).cross(dir).normalize();

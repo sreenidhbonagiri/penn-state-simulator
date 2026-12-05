@@ -15,6 +15,14 @@ import {
 } from '../ui/Settings';
 import { DETAIL_BY_QUALITY } from '../world/chunk/ChunkGrid';
 import { installCampusSky } from '../world/sky';
+import { installTwoToneLighting } from '../world/lightingUniforms';
+import { parseHour, sampleTimeOfDay } from '../world/timeOfDay';
+
+// Before any material compiles: painterly two-tone sun for every lit material.
+installTwoToneLighting();
+
+/** Hours the N key steps through: morning, noon, afternoon, golden hour, sunset, dusk, night. */
+const TIME_PRESETS = [9, 13, 16.5, 17.8, 18.6, 19.3, 22];
 import { SkinnedStudent, loadSkinnedStudentAssets } from './character/SkinnedStudent';
 
 export interface GameOptions {
@@ -134,6 +142,11 @@ export class Game {
       this.player.setFirstPersonVisible(mode === 'first');
       this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
     }
+    if (event.code === 'KeyN') {
+      // Next time of day.
+      const next = TIME_PRESETS.find((h) => h > this.timeOfDay + 0.01) ?? TIME_PRESETS[0]!;
+      this.setTimeOfDay(next);
+    }
     if (event.code === 'KeyT') {
       this.topDown = !this.topDown;
       this.freeLook = false;
@@ -220,9 +233,7 @@ export class Game {
     if (options.terrainGrid) worldOptions.terrainGrid = options.terrainGrid;
     this.world = new World(worldOptions);
     if (environment === 'campus') {
-      this.skyDispose = installCampusSky(this.renderer, this.world.scene, {
-        sunDir: World.SUN_DIR,
-      });
+      this.setTimeOfDay(parseHour(new URLSearchParams(window.location.search).get('time')));
     }
     this.worldData = options.worldData ?? null;
     const buildMs = performance.now() - buildStarted;
@@ -479,6 +490,8 @@ export class Game {
         return this.player.getAvatarKind();
       },
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
+      setTimeOfDay: (hour: number) => this.setTimeOfDay(hour),
+      getTimeOfDay: () => this.timeOfDay,
       setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
         this.applySettings({ ...this.settings, graphicsQuality: q });
       },
@@ -839,6 +852,28 @@ export class Game {
 
   private readonly grassFwd = new THREE.Vector3();
   /** Grass patch centred a little ahead of the camera, where it is seen. */
+  private timeOfDay = 16.5;
+
+  /** Set the clock hour: sun, sky dome, environment, fog and night lights. */
+  setTimeOfDay(hour: number): void {
+    const s = sampleTimeOfDay(hour);
+    this.timeOfDay = s.hour;
+    this.world.applyTimeOfDay(s);
+    this.renderer.toneMappingExposure = s.exposure;
+    this.skyDispose?.();
+    this.skyDispose = installCampusSky(this.renderer, this.world.scene, {
+      sunDir: s.sunDir,
+      colors: {
+        top: s.skyTop,
+        mid: s.skyMid,
+        horizon: s.horizon,
+        horizonSun: s.horizonSun,
+        sun: s.sunColor,
+        night: s.night,
+      },
+    });
+  }
+
   private updateWorldAround(camera: THREE.Camera, timeSeconds: number): void {
     camera.getWorldDirection(this.grassFwd);
     this.grassFwd.y = 0;

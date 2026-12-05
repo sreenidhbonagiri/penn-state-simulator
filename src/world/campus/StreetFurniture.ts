@@ -222,6 +222,8 @@ export function generateStreetFurniture(
     emissiveIntensity: 0.9,
     roughness: 0.3,
   });
+  // Lamps glow softly by day and brightly at night (World.applyTimeOfDay).
+  glassMat.userData.nightGlow = { day: 0.25, night: 3.2 };
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5236, roughness: 0.85 });
   const binMat = new THREE.MeshStandardMaterial({ color: 0x24402f, roughness: 0.7, metalness: 0.2 });
 
