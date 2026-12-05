@@ -203,10 +203,24 @@ describe('campus generation with architecture', () => {
 
     expect(detailed.detailed).toBe(true);
     expect(detailed.windowCount).toBeGreaterThan(200);
-    // Chunked InstancedMesh batches; soft budget scales with the map (full main
-    // campus, ~1,900 buildings). The stadium shell is still the largest batch.
-    expect(detailed.windowCount).toBeLessThan(220000);
+    // Only landmarks still use instanced window boxes; ordinary buildings
+    // draw theirs in the shared façade shader.
+    expect(detailed.windowCount).toBeLessThan(60000);
     expect(detailed.group.getObjectByName('CampusWindows')).toBeTruthy();
+    const facadeMeshes: THREE.Mesh[] = [];
+    detailed.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !Array.isArray(m.material) && m.material.name.startsWith('Facade_')) {
+        facadeMeshes.push(m);
+      }
+    });
+    expect(facadeMeshes.length).toBeGreaterThan(10);
+    for (const m of facadeMeshes) {
+      // Merging must keep the attributes the window shader reads.
+      for (const name of ['color', 'aFcA', 'aFcB', 'aFcC']) {
+        expect(m.geometry.getAttribute(name)).toBeTruthy();
+      }
+    }
     expect(detailed.group.getObjectByName('LandmarkOldMain')).toBeTruthy();
     expect(
       detailed.skipped.filter((s) => s.reason === 'landmark_replaced').length,

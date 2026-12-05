@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WorldBuilding, WorldData } from '../../data/WorldData';
+import type { RingPolygon, WorldBuilding, WorldData } from '../../data/WorldData';
 import type { PolygonFootprint } from '../Collision';
 import { ringToVec2 } from '../Collision';
 import type { CampusMaterials } from '../materials';
@@ -7,19 +7,32 @@ import type { TerrainSampler } from '../terrain/TerrainSampler';
 import {
   createExtrudedMesh,
   expandPolygon,
+  expandRing,
   footprintAreaApprox,
 } from './ringGeometry';
+import {
+  buildFacadeWalls,
+  buildFootprintLid,
+  createFacadeMaterials,
+  wallColorFor,
+} from './architecture/FacadeGeometry';
+import {
+  FLAG_LINTEL,
+  FLAG_STONE_BASE,
+  buildingSeed,
+  facadeArchetypeFor,
+  type FacadeArchetype,
+} from './architecture/PennStateFacades';
+import type { RoofStyleId } from './architecture/BuildingStyle';
 import {
   createArchitectureMaterials,
   type ArchitectureMaterials,
 } from './architecture/MaterialPalette';
-import type { ArchitecturalStyleId } from './architecture/BuildingStyle';
 import {
   getLandmarkKind,
   resolveBuildingStyle,
 } from './architecture/StyleRegistry';
 import {
-  collectWallWindows,
   createCorniceMesh,
   createWindowInstances,
   createWindowSillInstances,
@@ -89,6 +102,8 @@ export function generateBuildings(
   if (archMats) {
     disposers.push(() => archMats.dispose());
   }
+  const facadeMats = createFacadeMaterials();
+  disposers.push(() => facadeMats.dispose());
 
   const wallMats = new Map<number, THREE.MeshStandardMaterial>();
   function wallMat(color: number): THREE.MeshStandardMaterial {
@@ -101,24 +116,7 @@ export function generateBuildings(
     return mat;
   }
 
-  /** Shared detailed wall materials so same-style buildings can merge. */
-  const detailedWallMats = new Map<string, THREE.MeshStandardMaterial>();
-  function detailedWallMat(
-    styleId: ArchitecturalStyleId,
-    color: number,
-  ): THREE.MeshStandardMaterial {
-    const key = `${styleId}:${color.toString(16)}`;
-    let mat = detailedWallMats.get(key);
-    if (!mat) {
-      if (!archMats) throw new Error('detailedWallMat requires architecture materials');
-      mat = archMats.walls[styleId].clone();
-      mat.color.setHex(color);
-      detailedWallMats.set(key, mat);
-      disposers.push(() => mat!.dispose());
-    }
-    return mat;
-  }
-
+  const byId = new Map(data.buildings.map((b) => [b.id, b] as const));
   const mergePieces: ChunkMergePiece[] = [];
   function enqueueOrdinaryMesh(
     mesh: THREE.Mesh,
@@ -363,61 +361,84 @@ export function generateBuildings(
           | undefined;
         if (disposeStyled) disposers.push(disposeStyled);
       } else {
-        const wall = detailedWallMat(style.id, style.wallColor);
+        // Ordinary building: one shared façade shader draws every storey's
+        // windows, the base course, floor bands and frieze from per-vertex
+        // attributes (PennStateFacades archetypes), so no window instances.
+        const parent = building.parentId ? byId.get(building.parentId) : null;
+        const arch = facadeArchetypeFor(building, parent);
+        // Parts share their building's seed so tone and blinds match.
+        const seed = buildingSeed(parent?.id ?? building.id);
+        const roofStyle = roofStyleFor(building, arch);
         const roofMat =
-          style.roofStyle === 'gabled'
-            ? archMats.roofs.shingle
-            : style.roofStyle === 'hipped'
+          roofStyle === 'gabled'
+            ? arch.id === 'greenhouse'
+              ? archMats.roofs.metal
+              : arch.id === 'residential'
+                ? archMats.roofs.shingle
+                : archMats.roofs.slate
+            : roofStyle === 'hipped'
               ? archMats.roofs.slate
               : archMats.roofs.flat;
-
-        const mesh = createExtrudedMesh(
-          building.footprint,
-          building.height + foundation,
-          [wall, roofMat],
-          {
-            minHeight: minHeight + foundation,
-            castShadow: true,
-            receiveShadow: true,
-          },
-        );
-        if (!mesh) {
+        const ck = primaryChunkKeyForRing(building.footprint.outer);
+        const wallTopY = groundY + building.height;
+        const baseY = groundY + minHeight;
+        const raised = minHeight >= PLAYER_CLEARANCE;
+        const walls = buildFacadeWalls(building.footprint, {
+          bottomY: raised ? baseY : groundY - foundation,
+          baseY,
+          topY: wallTopY,
+          archetype: arch,
+          levels: building.levels,
+          seed,
+          wallColor: wallColorFor(arch, seed),
+        });
+        if (!walls) {
           skipped.push({ id: building.id, reason: 'shape_failed' });
           continue;
         }
-        mesh.position.y = groundY - foundation;
-        mesh.name = building.name ?? building.id;
-        mesh.userData.buildingId = building.id;
-        mesh.userData.styleId = style.id;
-        enqueueOrdinaryMesh(mesh, building.footprint.outer);
+        mergePieces.push({
+          geometry: walls,
+          material: facadeMats.get(arch.kind),
+          castShadow: true,
+          receiveShadow: true,
+          chunkKey: ck,
+        });
+        const lid = buildFootprintLid(building.footprint, wallTopY, 'up');
+        if (lid) {
+          mergePieces.push({ geometry: lid, material: roofMat, castShadow: true, receiveShadow: true, chunkKey: ck });
+        }
+        if (raised) {
+          const under = buildFootprintLid(building.footprint, baseY, 'down');
+          if (under) {
+            mergePieces.push({ geometry: under, material: archMats.trim, castShadow: false, receiveShadow: true, chunkKey: ck });
+          }
+        }
         renderedCount += 1;
 
-        const wallTopY = groundY + building.height;
-        const cornice = createCorniceMesh(
-          building.footprint,
-          wallTopY,
-          style.corniceHeight,
-          archMats.trim,
-        );
-        if (cornice) {
-          enqueueOrdinaryMesh(cornice, building.footprint.outer);
+        // A projecting cornice or coping: real depth whose shadow reads.
+        const stone = (arch.flags & (FLAG_LINTEL | FLAG_STONE_BASE)) !== 0;
+        if (arch.id !== 'blank' && building.height >= 3) {
+          const ledge = ledgeRing(building.footprint, stone ? 0.22 : 0.08);
+          const cornice = createCorniceMesh(
+            ledge,
+            wallTopY - (stone ? 0.18 : 0.02),
+            stone ? 0.3 : 0.16,
+            archMats.trim,
+          );
+          if (cornice) {
+            cornice.castShadow = stone;
+            enqueueOrdinaryMesh(cornice, building.footprint.outer);
+          }
         }
 
-        const roof = createRoofMesh(building.footprint, style, wallTopY, roofMat);
+        const roof = createRoofMesh(
+          building.footprint,
+          { ...style, roofStyle, roofRise: arch.roofRise > 0 ? arch.roofRise : style.roofRise },
+          wallTopY,
+          roofMat,
+        );
         if (roof.mesh) {
           enqueueOrdinaryMesh(roof.mesh, building.footprint.outer);
-        }
-
-        // Skip facade windows on OSM building:parts — shared/internal walls
-        // would get false window rows and explode instance counts.
-        if (minHeight < PLAYER_CLEARANCE && !building.isPart) {
-          windowSpecs.push(
-            ...collectWallWindows(building.footprint, style, {
-              baseY: groundY + minHeight,
-              wallTopY,
-              minWorldY: groundY,
-            }),
-          );
         }
       }
     }
@@ -488,6 +509,22 @@ export function generateBuildings(
       for (const dispose of disposers) dispose();
     },
   };
+}
+
+/** A ring just outside the outer wall (a cornice or coping), open over the roof. */
+function ledgeRing(footprint: RingPolygon, amount: number): RingPolygon {
+  return { outer: expandRing(footprint.outer, amount), holes: [footprint.outer] };
+}
+
+/** OSM roof:shape first; else the archetype's roof on simple, low footprints. */
+function roofStyleFor(building: WorldBuilding, arch: FacadeArchetype): RoofStyleId {
+  const shape = building.tags['roof:shape'];
+  if (shape === 'gabled' || shape === 'hipped') return shape;
+  if (shape === 'pyramidal') return 'hipped';
+  if (shape) return 'flat';
+  if (arch.roof === 'flat' || building.isPart) return 'flat';
+  if (building.footprint.outer.length > 10 || building.height >= 24) return 'flat';
+  return arch.roof;
 }
 
 function addCollision(

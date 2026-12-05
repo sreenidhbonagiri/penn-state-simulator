@@ -207,9 +207,23 @@ export function facadeTextureBytes(): number {
  * hook; call `ensureFacadeDetail` on them (BuildingGenerator does this for
  * every building material after generation).
  */
-export function applyFacadeDetail(material: THREE.MeshStandardMaterial, kind: FacadeKind): void {
+/**
+ * Per-archetype façade constants the window shader looks up by index
+ * (trim and frame colours, flag bits). See FacadeGeometry for the attributes.
+ */
+export interface FacadeWindowTable {
+  trim: THREE.Color[];
+  frame: THREE.Color[];
+  flags: number[];
+}
+
+export function applyFacadeDetail(
+  material: THREE.MeshStandardMaterial,
+  kind: FacadeKind,
+  windowTable?: FacadeWindowTable,
+): void {
   const p = PARAMS[kind];
-  const uniforms = {
+  const uniforms: Record<string, { value: unknown }> = {
     uFdTex: { value: getFacade(kind) },
     uFdMacro: { value: getMacro() },
     uFdTile: { value: new THREE.Vector2(1 / p.tile[0], 1 / p.tile[1]) },
@@ -218,15 +232,48 @@ export function applyFacadeDetail(material: THREE.MeshStandardMaterial, kind: Fa
     uFdStreak: { value: p.streak },
     uFdBump: { value: p.bump },
   };
+  const windows = Boolean(windowTable);
+  if (windowTable) {
+    uniforms.uFcTrim = { value: windowTable.trim };
+    uniforms.uFcFrame = { value: windowTable.frame };
+    uniforms.uFcFlags = { value: windowTable.flags };
+    material.vertexColors = true;
+    material.defines = {
+      ...(material.defines ?? {}),
+      FACADE_WINDOWS: '',
+      FC_COUNT: String(windowTable.flags.length),
+    };
+    material.userData.facadeWindows = windowTable;
+    // Keep these through chunk merging (mergeChunkMeshes).
+    material.userData.mergeAttributes = ['color', 'aFcA', 'aFcB', 'aFcC'];
+  }
   material.userData.facadeKind = kind;
   detailUniforms.set(material, uniforms);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFdWorld;\nvarying vec3 vFdNormal;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vFdWorld;
+varying vec3 vFdNormal;
+#ifdef FACADE_WINDOWS
+attribute vec4 aFcA;
+attribute vec4 aFcB;
+attribute vec4 aFcC;
+varying vec4 vFcA;
+varying vec4 vFcB;
+varying vec4 vFcC;
+#endif`,
+      )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
+#ifdef FACADE_WINDOWS
+vFcA = aFcA;
+vFcB = aFcB;
+vFcC = aFcC;
+#endif
 {
   vec4 fdW = vec4(transformed, 1.0);
   vec3 fdN = objectNormal;
@@ -250,7 +297,31 @@ uniform vec2 uFdTile;
 uniform float uFdGrain, uFdRoughVar, uFdStreak, uFdBump;
 vec3 fdSample;
 float fdFade;
-vec3 fdTangent;`,
+float fdToneFade;
+vec3 fdTangent;
+float fcWin = 0.0;
+float fcGlass = 0.0;
+float fcLit = 0.0;
+#ifdef FACADE_WINDOWS
+${FACADE_WINDOW_COMMON}
+#endif`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+#ifdef FACADE_WINDOWS
+${FACADE_WINDOW_FRAGMENT}
+#endif`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+metalnessFactor = mix(metalnessFactor, 0.35, fcGlass);`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance += fcLit * vec3(0.16, 0.125, 0.075);`,
       )
       .replace(
         '#include <map_fragment>',
@@ -270,7 +341,7 @@ vec3 fdTangent;`,
   // Fine joints (and their bump) only up close: beyond ~40 m brick courses
   // are below a pixel and alias into moiré on big walls.
   fdFade = 1.0 - smoothstep(8.0, 40.0, dist);
-  float fdToneFade = 1.0 - smoothstep(15.0, 80.0, dist);
+  fdToneFade = 1.0 - smoothstep(15.0, 80.0, dist);
   // +0.75 LOD bias: slightly softer mips, no shimmer on fine courses.
   fdSample = texture2D(uFdTex, uv * uFdTile, 0.75).rgb;
   // Fine pattern fades out with distance (mortar lines would shimmer); the
@@ -286,7 +357,8 @@ vec3 fdTangent;`,
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor + (fdSample.b - 0.5) * 2.0 * uFdRoughVar, 0.03, 1.0);`,
+roughnessFactor = clamp(roughnessFactor + (fdSample.b - 0.5) * 2.0 * uFdRoughVar, 0.03, 1.0);
+roughnessFactor = mix(roughnessFactor, 0.07, fcGlass);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -301,11 +373,11 @@ if (uFdBump > 0.0 && fdFade > 0.0) {
   vec3 r2 = cross(normal, dpx);
   float det = dot(dpx, r1);
   vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
-  normal = normalize(abs(det) * normal - grad * uFdBump * fdFade * 0.6);
+  normal = normalize(abs(det) * normal - grad * uFdBump * fdFade * 0.6 * (1.0 - fcWin));
 }`,
       );
   };
-  material.customProgramCacheKey = () => `facade-detail-${kind}`;
+  material.customProgramCacheKey = () => `facade-detail-${kind}${windows ? '-windows' : ''}`;
   material.needsUpdate = true;
 }
 
@@ -314,8 +386,190 @@ export function ensureFacadeDetail(material: THREE.Material): void {
   if (!(material instanceof THREE.MeshStandardMaterial)) return;
   const kind = material.userData?.facadeKind as FacadeKind | undefined;
   if (!kind || detailUniforms.has(material)) return;
-  applyFacadeDetail(material, kind);
+  applyFacadeDetail(material, kind, material.userData.facadeWindows as FacadeWindowTable | undefined);
 }
+
+/**
+ * Procedural windows for ordinary buildings, drawn from the wall attributes
+ * (FacadeGeometry): storeys, a centred bay rhythm per wall run, recessed
+ * glass with frames and sash rails, blinds and the odd lit room, stone
+ * lintels and sills, floor-line bands, base course and frieze. Beyond a few
+ * hundred metres the pattern blends to its average so it never shimmers.
+ */
+const FACADE_WINDOW_COMMON = /* glsl */ `
+varying vec4 vFcA;
+varying vec4 vFcB;
+varying vec4 vFcC;
+uniform vec3 uFcTrim[FC_COUNT];
+uniform vec3 uFcFrame[FC_COUNT];
+uniform float uFcFlags[FC_COUNT];
+float fcHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float fcBox(float x, float lo, float hi, float aa) {
+  return smoothstep(lo - aa, lo + aa, x) * (1.0 - smoothstep(hi - aa, hi + aa, x));
+}
+`;
+
+const FACADE_WINDOW_FRAGMENT = /* glsl */ `
+{
+  float floorH = vFcA.x;
+  vec3 fcN = normalize(vFdNormal);
+  if (abs(fcN.y) < 0.5) {
+    int ai = int(vFcC.w + 0.5);
+    vec3 trim = uFcTrim[ai];
+    vec3 frameCol = uFcFrame[ai];
+    int flags = int(uFcFlags[ai] + 0.5);
+    bool lintel = (flags & 1) != 0;
+    bool storefront = (flags & 2) != 0;
+    bool bands = (flags & 4) != 0;
+    bool stoneBase = (flags & 8) != 0;
+    bool greenhouse = (flags & 16) != 0;
+
+    float baseY = vFcB.x;
+    float topY = vFcB.y;
+    float u = vFcB.z;
+    float runLen = vFcB.w;
+    float y = vFdWorld.y;
+    float yb = y - baseY;
+    float aaU = max(fwidth(u), 0.003);
+    float aaY = max(fwidth(y), 0.003);
+    float dist = length(vFdWorld - cameraPosition);
+    vec3 wallCol = diffuseColor.rgb;
+    vec3 col = wallCol;
+    // Trim carries a little of the wall's weathering so it is not flat paint.
+    vec3 trimCol = trim * mix(1.0, 0.93, smoothstep(0.45, 0.8, fdSample.r) * fdToneFade);
+
+    // Base course and frieze.
+    float baseTop = stoneBase ? 0.75 : 0.4;
+    float base = 1.0 - smoothstep(baseTop - aaY, baseTop + aaY, yb);
+    col = mix(col, stoneBase ? trimCol * 0.86 : wallCol * 0.78, base);
+    if (stoneBase) {
+      col = mix(col, trimCol, fcBox(yb, baseTop, baseTop + 0.14, aaY));
+      col = mix(col, trimCol, smoothstep(topY - 0.62 - aaY, topY - 0.62 + aaY, y));
+    } else {
+      col = mix(col, wallCol * 0.9, smoothstep(topY - 0.3 - aaY, topY - 0.3 + aaY, y));
+    }
+
+    if (floorH > 0.0 && dist >= 650.0) {
+      // Past the fade: only the wall/glass average (cheap for the far field).
+      float cov = clamp((vFcA.z / vFcA.y) * (vFcA.w / floorH), 0.0, 0.85);
+      col = mix(wallCol, vec3(0.08, 0.09, 0.1), cov * 0.9);
+    } else if (floorH > 0.0) {
+      float bay = vFcA.y;
+      float winW = vFcA.z;
+      float winH = vFcA.w;
+      float groundH = vFcC.x;
+      float sill = vFcC.y;
+      float seed = vFcC.z;
+
+      float fi;
+      float rowBase;
+      if (yb < groundH) {
+        fi = 0.0;
+        rowBase = baseY;
+      } else {
+        fi = 1.0 + floor((yb - groundH) / floorH);
+        rowBase = baseY + groundH + (fi - 1.0) * floorH;
+      }
+      float ws = sill;
+      float wh = winH;
+      float ww = winW;
+      bool store = storefront && fi < 0.5;
+      if (store) {
+        ws = 0.35;
+        wh = max(1.0, groundH - 0.95);
+        ww = bay - 0.1;
+      } else if (fi < 0.5) {
+        ws = sill + max(0.0, groundH - floorH) * 0.5;
+      }
+      // Fit the window inside its own storey (tall windows on short floors).
+      float fh = fi < 0.5 ? groundH : floorH;
+      wh = min(wh, fh - ws - 0.35);
+      float wb = rowBase + ws;
+      float wt = wb + wh;
+      float rowOk = step(0.0, yb) * step(wt, topY - 0.45) * step(0.6, wh);
+
+      // Bays centred on the run, with ~0.6 m kept clear at each corner.
+      float nCols = floor((runLen - 1.2 + (bay - ww)) / bay);
+      float offset = (runLen - nCols * bay) * 0.5;
+      float lu = u - offset;
+      float ci = floor(lu / bay);
+      float cx = lu - ci * bay - (bay - ww) * 0.5;
+      float colOk = step(0.5, nCols) * step(0.0, ci) * step(ci, nCols - 1.0);
+      float cy = y - wb;
+
+      // Floor-line slab bands (mid-century and concrete frames).
+      if (bands && fi >= 1.0) {
+        float slab = fcBox(y, rowBase - 0.05, rowBase + 0.32, aaY);
+        col = mix(col, trimCol, slab);
+      }
+
+      float inWin = fcBox(cx, 0.0, ww, aaU) * fcBox(cy, 0.0, wh, aaY) * colOk * rowOk;
+
+      // Stone lintel (with a flat arch reading) and a projecting sill.
+      if (lintel && colOk * rowOk > 0.5) {
+        float hw = ww * 0.5;
+        float dx = abs(cx - hw);
+        float lin = fcBox(cy, wh, wh + 0.34, aaY) * (1.0 - smoothstep(hw + 0.14 - aaU, hw + 0.14 + aaU, dx));
+        float sil = fcBox(cy, -0.12, 0.0, aaY) * (1.0 - smoothstep(hw + 0.1 - aaU, hw + 0.1 + aaU, dx));
+        col = mix(col, trimCol, max(lin, sil));
+        // Shadow cast by the sill's projection onto the brick below.
+        col *= 1.0 - 0.25 * fcBox(cy, -0.24, -0.12, aaY) * (1.0 - step(hw + 0.1, dx));
+      }
+
+      if (inWin > 0.0) {
+        float fw = greenhouse ? 0.03 : (store ? 0.05 : 0.065);
+        float edge = min(min(cx, ww - cx), min(cy, wh - cy));
+        float frameM = 1.0 - smoothstep(fw - aaU, fw + aaU, edge);
+        float near = 1.0 - smoothstep(25.0, 70.0, dist);
+        // Punched windows: meeting rail and a centre mullion when wide.
+        if (!store && ww / bay < 0.85) {
+          frameM = max(frameM, fcBox(cy, wh * 0.55 - 0.03, wh * 0.55 + 0.03, aaY));
+          if (ww > 1.3) frameM = max(frameM, fcBox(cx, ww * 0.5 - 0.035, ww * 0.5 + 0.035, aaU));
+          // Divided lights on the Georgian sash, only up close.
+          if (lintel) {
+            float mu = fcBox(cx, ww / 3.0 - 0.015, ww / 3.0 + 0.015, aaU)
+              + fcBox(cx, ww * 2.0 / 3.0 - 0.015, ww * 2.0 / 3.0 + 0.015, aaU)
+              + fcBox(cy, wh * 0.27 - 0.015, wh * 0.27 + 0.015, aaY)
+              + fcBox(cy, wh * 0.82 - 0.015, wh * 0.82 + 0.015, aaY);
+            frameM = max(frameM, clamp(mu, 0.0, 1.0) * near);
+          }
+        } else if (!greenhouse) {
+          // Curtain walls and ribbons: a transom near the head.
+          frameM = max(frameM, fcBox(cy, wh - 0.72, wh - 0.66, aaY) * near);
+        }
+
+        vec3 cellId = vec3(ci, fi, seed * 97.0);
+        float h1 = fcHash(cellId);
+        float h2 = fcHash(cellId + 11.0);
+        float h3 = fcHash(cellId + 29.0);
+        float blindLine = wh * (1.0 - h1 * 0.75);
+        float blind = step(blindLine, cy) * step(0.45, h2);
+        vec3 interior = mix(vec3(0.05, 0.06, 0.075), vec3(0.11, 0.1, 0.09), h2);
+        interior = mix(interior, vec3(0.6, 0.57, 0.5), blind * 0.7);
+        if (greenhouse) interior = mix(vec3(0.34, 0.42, 0.3), vec3(0.5, 0.55, 0.45), h2);
+        // Recess: the head and one jamb throw a soft shadow onto the glass.
+        float reveal = (1.0 - smoothstep(0.0, 0.2, wh - cy)) * 0.55
+          + (1.0 - smoothstep(0.0, 0.14, cx)) * 0.3;
+        interior *= 1.0 - clamp(reveal, 0.0, 0.7);
+        vec3 glassCol = mix(interior, frameCol, frameM);
+        col = mix(col, glassCol, inWin);
+        fcWin = inWin;
+        fcGlass = inWin * (1.0 - frameM) * (greenhouse ? 0.5 : 1.0);
+        fcLit = inWin * (1.0 - frameM) * step(0.93, h3);
+      }
+
+      // Far away: the average of wall and glass, so no moiré.
+      float far = smoothstep(220.0, 650.0, dist);
+      float cov = clamp((winW / bay) * (winH / floorH), 0.0, 0.85);
+      vec3 avg = mix(wallCol, vec3(0.08, 0.09, 0.1), cov * 0.9);
+      col = mix(col, avg, far);
+      fcGlass *= 1.0 - far;
+      fcWin *= 1.0 - far;
+    }
+    diffuseColor.rgb = col;
+  }
+}
+`;
 
 /** Walk a scene subtree and re-attach façade detail to any cloned material. */
 export function ensureFacadeDetailInTree(root: THREE.Object3D): void {

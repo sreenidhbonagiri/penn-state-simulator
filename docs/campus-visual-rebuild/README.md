@@ -112,3 +112,38 @@ Frame times (2560×1440, High, `benchmark(90)`, avg / p95 ms):
 | Street | 14.9 | 17.2 |
 
 These are within the session-to-session drift of the previous checkpoint.
+
+## Buildings and façades (`facades/`)
+
+Every ordinary building is now drawn by one shared façade shader, following the skill's buildings phase:
+
+- **Windows on every storey.** Window rows come from per-vertex attributes (storey height, bay spacing, window
+  size, wall run position) instead of instanced boxes, which were capped at six floors. Tall East Halls and
+  West Campus blocks now have windows all the way up. Tagged `building:levels` sets the storey count.
+- **Penn State archetypes** (`architecture/PennStateFacades.ts`): Georgian red brick with limestone lintels, sills,
+  base course and frieze; limestone halls; mid-century brick with floor slabs; concrete ribbon windows; glass
+  curtain wall with a storefront ground floor; residential; utility; greenhouse. Chosen from OSM name, material
+  and type, with building parts following their outline. Colours come from `DESIGN.md`'s palette, with a small
+  stable tone shift per building.
+- **Depth:** recessed glass (head and jamb shadow), sill shadow, sash rails and divided lights up close, and a real
+  projecting cornice on stone and brick buildings. Glass reflects the sky; blinds and the odd lit room vary per
+  window. Past ~220 m the pattern blends to its average, so distant façades don't shimmer.
+- **Batching:** wall colour is a vertex colour, so all ordinary buildings of one pattern (brick, limestone,
+  concrete, smooth) share one material and merge into one draw call per chunk. Landmarks keep their own builders
+  and instanced windows.
+
+Frame time (2560×1440, High, same session, previous commit vs this one, ms avg):
+
+| View | Before | After |
+| --- | --- | --- |
+| Old Main | 19.3 | 17.5 |
+| HUB | 17.9 | 16.5 |
+| Creamery | 14.8 | 15.2–18.9 (noisy) |
+| Street | 17.1 | 17.3 |
+| East Halls | 16.3 | 15.5 |
+
+The machine measured slower this session than in earlier passes; the change itself is about neutral, with fewer
+draw calls and triangles.
+
+Not yet researched from photos: the archetype assignment for unnamed buildings is a weighted guess (mostly red
+brick). The HUB and Creamery landmarks still have large blank walls; they belong to the landmark phase.

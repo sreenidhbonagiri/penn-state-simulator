@@ -197,13 +197,19 @@ export function mergePiecesByChunkMaterial(
 
     // mergeGeometries requires matching attributes and uniform indexing.
     const prepared: THREE.BufferGeometry[] = [];
+    // Materials that read extra vertex attributes (the façade shader) list them.
+    const keep = new Set<string>([
+      'position',
+      'normal',
+      ...((first.material.userData.mergeAttributes as string[] | undefined) ?? []),
+    ]);
     for (const p of list) {
       const geo = p.geometry.index ? p.geometry.toNonIndexed() : p.geometry.clone();
       if (p.geometry.index) p.geometry.dispose();
       else p.geometry.dispose();
       // Extrusions include uv; some cornice/roof pieces do not — keep a common set.
       for (const name of Object.keys(geo.attributes)) {
-        if (name !== 'position' && name !== 'normal') {
+        if (!keep.has(name)) {
           geo.deleteAttribute(name);
         }
       }
