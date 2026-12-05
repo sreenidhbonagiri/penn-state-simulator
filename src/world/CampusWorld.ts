@@ -4,6 +4,8 @@ import { pointInSolid, ringToVec2, type PolygonFootprint } from './Collision';
 import { createCampusMaterials, type CampusMaterials } from './materials';
 import { generateBuildings } from './campus/BuildingGenerator';
 import { generateSurfaces } from './campus/SurfaceGenerator';
+import { splitGroupByGrid } from './chunk/splitByGrid';
+import { updateTerrainLod } from './terrain/TerrainGenerator';
 import { generateVegetation } from './campus/VegetationGenerator';
 import { GrassField } from './campus/GrassField';
 import { generateStreetFurniture } from './campus/StreetFurniture';
@@ -71,6 +73,21 @@ export interface CampusWorldResult {
   update: (x: number, z: number, timeSeconds: number) => void;
   dispose: () => void;
 }
+
+/**
+ * How far (m, High preset) each ground surface class is drawn. Narrow paths
+ * are a pixel or two wide past ~800 m and were half the frame's triangles;
+ * roads, fields and woods stay out to the fog.
+ */
+const SURFACE_RANGE: Record<string, number> = {
+  Roads: 1500,
+  Paths: 850,
+  PathsAsphalt: 900,
+  PathsPavers: 650,
+  PathsGravel: 750,
+  Crosswalks: 550,
+  GardenAreas: 900,
+};
 
 export function findSafeSpawn(
   data: WorldData,
@@ -193,6 +210,7 @@ export function createCampusWorld(
     chunkSizeMeters: DEFAULT_CHUNK_SIZE_METERS,
   });
   root.add(terrainMesh.group);
+  const lodAt = new THREE.Vector2(Infinity, Infinity);
 
   const buildings = generateBuildings(data, materials, terrainSampler, {
     detailed: detailedBuildings,
@@ -204,6 +222,13 @@ export function createCampusWorld(
     terrainSampler,
     buildings.collisionFootprints,
   );
+  // Campus-wide surfaces were single meshes 2.7 km across; split them so
+  // what is behind the camera is culled.
+  splitGroupByGrid(surfaces.group, DEFAULT_CHUNK_SIZE_METERS);
+  for (const piece of surfaces.group.children) {
+    piece.userData.detailRole = 'surface';
+    piece.userData.surfaceRange = SURFACE_RANGE[piece.name] ?? 1500;
+  }
   const vegetation = generateVegetation(
     data,
     materials,
@@ -327,8 +352,16 @@ export function createCampusWorld(
     },
     update: (x, z, t) => {
       grass.update(x, z, t);
+      // Terrain detail follows the viewer; re-pick only after moving ~8 m.
+      if (Math.abs(x - lodAt.x) + Math.abs(z - lodAt.y) > 8) {
+        lodAt.set(x, z);
+        updateTerrainLod(terrainMesh.group, x, z);
+      }
     },
     dispose: () => {
+      for (const c of terrainMesh.group.children) {
+        for (const g of (c.userData.lods as THREE.BufferGeometry[] | undefined) ?? []) g.dispose();
+      }
       grass.dispose();
       furniture.dispose();
       horizon.dispose();

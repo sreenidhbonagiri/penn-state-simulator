@@ -132,12 +132,12 @@ describe('visibility and detail-distance calculations', () => {
 
 describe('graphics quality settings', () => {
   it('persists low/medium/high as valid settings values', () => {
-    const qualities: GameSettings['graphicsQuality'][] = ['low', 'medium', 'high'];
+    const qualities: GameSettings['graphicsQuality'][] = ['auto', 'low', 'medium', 'high'];
     for (const graphicsQuality of qualities) {
       const payload: GameSettings = { ...DEFAULT_SETTINGS, graphicsQuality };
       expect(JSON.parse(JSON.stringify(payload)).graphicsQuality).toBe(graphicsQuality);
     }
-    expect(DEFAULT_SETTINGS.graphicsQuality).toBe('high');
+    expect(DEFAULT_SETTINGS.graphicsQuality).toBe('auto');
   });
 });
 

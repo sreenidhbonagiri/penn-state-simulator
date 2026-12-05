@@ -196,6 +196,7 @@ export class HUD {
             </label>
             <label class="setting-row">Graphics
               <select data-setting="graphicsQuality">
+                <option value="auto">Auto (holds 60 fps)</option>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
@@ -435,7 +436,7 @@ export class HUD {
       this.settings = {
         mouseSensitivity: Number(sens?.value ?? this.settings.mouseSensitivity),
         cameraDistance: Number(dist?.value ?? this.settings.cameraDistance),
-        graphicsQuality: (quality?.value as GraphicsQuality) ?? 'high',
+        graphicsQuality: (quality?.value as GraphicsQuality) ?? 'auto',
         showFps: Boolean(fps?.checked),
       };
       this.showFps = this.settings.showFps;

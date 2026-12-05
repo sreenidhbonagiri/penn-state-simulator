@@ -1,4 +1,5 @@
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+/** 'auto' steers resolution (and, if needed, the preset) from frame times. */
+export type GraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
 
 export interface GameSettings {
   mouseSensitivity: number;
@@ -10,7 +11,7 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = {
   mouseSensitivity: 0.0022,
   cameraDistance: 5.4,
-  graphicsQuality: 'high',
+  graphicsQuality: 'auto',
   showFps: false,
 };
 
@@ -51,6 +52,7 @@ export function normalizeSettings(
       CAMERA_DISTANCE_MAX,
     ),
     graphicsQuality:
+      parsed.graphicsQuality === 'auto' ||
       parsed.graphicsQuality === 'low' ||
       parsed.graphicsQuality === 'medium' ||
       parsed.graphicsQuality === 'high'

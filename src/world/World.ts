@@ -267,6 +267,14 @@ export class World {
         void full;
       } else if (role === 'vegetation') {
         obj.visible = dist <= distances.vegetationReduced;
+      } else if (role === 'surface') {
+        // Ground surface pieces: range by class (narrow paths drop before
+        // roads and fields), scaled by the preset (High keeps 1.0).
+        const sphere = (obj as THREE.Mesh).geometry?.boundingSphere;
+        if (sphere) {
+          const d = Math.max(0, Math.hypot(sphere.center.x - viewer.x, sphere.center.z - viewer.z) - sphere.radius);
+          obj.visible = d <= (obj.userData.surfaceRange as number) * (distances.terrainFull / 480);
+        }
       }
     });
   }

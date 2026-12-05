@@ -260,3 +260,39 @@ centred collision circle lets the front wheel touch a wall before the bike stops
 
 Not done: the look applies to the stylized student only (the opt-in rigged student keeps its own clothes), there
 is no place-name banner yet, and the boot bar shows stages rather than download bytes.
+
+## Performance
+
+I profiled at the spawn view (2560×1440, High) by hiding one system at a time. The frame was GPU-bound by
+geometry, not pixels: going from DPR 2 to 1 saved 4.6 ms, while terrain cost ~5 ms and ground surfaces ~5 ms.
+Each terrain chunk was a fixed 32k-triangle grid, and roads (1.06 M triangles) and paths (1.45 M) were single
+meshes 2.7 km across, so nothing behind the camera was culled.
+
+- **Surfaces** (`src/world/chunk/splitByGrid.ts`): every campus-wide surface mesh is split into 256 m cells by
+  triangle centroid, so each cell frustum-culls. Each class then has a draw range, scaled by preset: narrow paths
+  850 m, pavers 650 m, crosswalks 550 m, roads 1.5 km. Past ~800 m a path is a pixel or two wide.
+- **Terrain LOD** (`TerrainGenerator.ts`): each chunk carries 1/2- and 1/4-resolution copies, used beyond 260 m
+  and 640 m with 24 m of hysteresis, and re-picked after every 8 m of travel. Coarse vertices sit exactly on the
+  full-resolution samples, and a skirt hides the seam against finer neighbours. Near terrain stays at 2 m, so
+  draped paths still match it up close.
+- **MSAA** off on 1.5×+ screens, where small pixels make 4× MSAA mostly fill and resolve cost (2–3 ms here).
+  `?msaa=1` turns it back on.
+- **Presets** cap scene pixels as well as DPR: Low ~1.0 M, Medium ~2.3 M, High ~3.7 M. The title flyover draws
+  detail around the landmark being shown.
+- **Auto** (`src/game/AutoQuality.ts`, now the default): it steers the render scale (0.6–1) from one-second
+  frame-time windows to hold 60 fps. It steps the preset down only when resolution alone cannot, steps back up
+  after 4 calm seconds, waits 25 s before retrying a level that was too slow, and remembers its level.
+
+Frame times, fixed High, 2560×1440, `benchmark(90)` avg / p95 ms:
+
+| View | Before | After |
+|---|---|---|
+| Spawn (Old Main lawn) | 17.8 / 18.2 | 11.7 / 12.9 |
+| Old Main | 18.1 / 22.4 | 11.4 / 12.6 |
+| East Halls | 15.5 / 18.5 | 8.8 / 9.8 |
+| South-west halls | 16.1 / 17.4 | 10.5 / 12.1 |
+| Beaver Stadium | — | 8.7 / 10.7 |
+
+Spawn triangles went from 6.3 M to 2.9 M. The shadow pass measured only 0.3 ms, so it was left as it is. Still
+over budget: ~770 draw calls (buildings are 365 merged meshes) against a 100–150 target, and spawn sits ~1.7 ms
+above the 10 ms goal on this machine. Auto covers the rest on slower GPUs.

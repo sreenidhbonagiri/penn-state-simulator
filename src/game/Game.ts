@@ -6,6 +6,7 @@ import { World, type WorldEnvironment } from '../world/World';
 import { HUD, TIME_CHOICES, type GameScreen } from '../ui/HUD';
 import type { BootScreen } from '../ui/BootScreen';
 import { flyoverFrame } from './TitleFlyover';
+import { AutoQuality, loadAutoState, saveAutoState, type Preset } from './AutoQuality';
 import { applyLook, loadLook, saveLook, type Look } from './character/appearance';
 import { loadWorldData } from '../data/loadWorldData';
 import type { WorldData } from '../data/WorldData';
@@ -42,9 +43,13 @@ export interface GameOptions {
 }
 
 function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  // MSAA only on standard-density screens: at 1.5x+ pixels are small enough
+  // that 4x MSAA mostly costs fill and resolve bandwidth (measured below).
+  const msaa = (typeof window === 'undefined' ? 1 : window.devicePixelRatio) < 1.5
+    || new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('msaa') === '1';
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: msaa,
     powerPreference: 'high-performance',
   });
   const context = renderer.getContext();
@@ -121,6 +126,8 @@ export class Game {
     this.topDownCamera.updateProjectionMatrix();
     this.titleCamera.aspect = width / Math.max(height, 1);
     this.titleCamera.updateProjectionMatrix();
+    // The pixel cap depends on the window size.
+    if (this.world) this.applyGraphicsQuality(this.settings.graphicsQuality);
   };
 
   private readonly onCanvasClick = (): void => {
@@ -665,43 +672,70 @@ export class Game {
     this.hud.setSettings(settings);
   }
 
+  /** Auto mode's controller (see AutoQuality.ts); idle on fixed presets. */
+  private readonly autoQuality = new AutoQuality(loadAutoState());
+  /** Preset actually applied (Auto picks one of the three). */
+  private activePreset: Preset = 'high';
+
   private applyGraphicsQuality(quality: GameSettings['graphicsQuality']): void {
-    const sun = this.world.getSun();
-    const distances = DETAIL_BY_QUALITY[quality];
-    if (quality === 'low') {
-      this.renderer.setPixelRatio(1);
-      this.renderer.shadowMap.enabled = false;
-      sun.castShadow = false;
-      sun.shadow.mapSize.set(512, 512);
-      sun.shadow.camera.left = -120;
-      sun.shadow.camera.right = 120;
-      sun.shadow.camera.top = 120;
-      sun.shadow.camera.bottom = -120;
-      sun.shadow.camera.far = 280;
-    } else if (quality === 'medium') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-      this.renderer.shadowMap.enabled = true;
-      sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
-      sun.shadow.camera.left = -180;
-      sun.shadow.camera.right = 180;
-      sun.shadow.camera.top = 180;
-      sun.shadow.camera.bottom = -180;
-      sun.shadow.camera.far = 400;
+    if (quality === 'auto') {
+      const s = this.autoQuality.state;
+      this.applyPreset(s.preset, s.scale);
     } else {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      this.renderer.shadowMap.enabled = true;
-      sun.castShadow = true;
-      sun.shadow.mapSize.set(2048, 2048);
-      sun.shadow.camera.left = -220;
-      sun.shadow.camera.right = 220;
-      sun.shadow.camera.top = 220;
-      sun.shadow.camera.bottom = -220;
-      sun.shadow.camera.far = 500;
+      this.applyPreset(quality, 1);
     }
+  }
+
+  /**
+   * Presets after the performance pass. Pixel ratio is capped by pixels, not
+   * by DPR alone (High at most ~3.7 M scene pixels), then scaled by Auto.
+   */
+  private applyPreset(preset: Preset, scale: number): void {
+    const sun = this.world.getSun();
+    this.activePreset = preset;
+    const cfg = {
+      low: { dpr: 1, maxPixels: 1.0e6, shadow: 0, extent: 120, far: 280 },
+      medium: { dpr: 1.5, maxPixels: 2.3e6, shadow: 1024, extent: 180, far: 400 },
+      high: { dpr: 2, maxPixels: 3.7e6, shadow: 2048, extent: 220, far: 500 },
+    }[preset];
+    const cssPixels = Math.max(1, window.innerWidth * window.innerHeight);
+    const byPixels = Math.sqrt(cfg.maxPixels / cssPixels);
+    const ratio = Math.max(0.5, Math.min(window.devicePixelRatio, cfg.dpr, byPixels) * scale);
+    this.renderer.setPixelRatio(ratio);
+
+    const shadows = cfg.shadow > 0;
+    if (this.renderer.shadowMap.enabled !== shadows) {
+      this.renderer.shadowMap.enabled = shadows;
+      // Shadow on/off changes every lit shader.
+      this.world.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (m) for (const mat of Array.isArray(m) ? m : [m]) mat.needsUpdate = true;
+      });
+    }
+    sun.castShadow = shadows;
+    const size = Math.max(512, cfg.shadow);
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    sun.shadow.camera.left = -cfg.extent;
+    sun.shadow.camera.right = cfg.extent;
+    sun.shadow.camera.top = cfg.extent;
+    sun.shadow.camera.bottom = -cfg.extent;
+    sun.shadow.camera.far = cfg.far;
     sun.shadow.camera.updateProjectionMatrix();
     const pos = this.player.getPosition();
-    this.world.applyDetailDistances(distances, { x: pos.x, z: pos.z });
+    this.world.applyDetailDistances(DETAIL_BY_QUALITY[preset], { x: pos.x, z: pos.z });
+  }
+
+  /** Auto: feed the frame time; apply and remember a new level. */
+  private tickAutoQuality(dt: number): void {
+    if (this.settings.graphicsQuality !== 'auto') return;
+    const next = this.autoQuality.update(dt);
+    if (!next) return;
+    this.applyPreset(next.preset, next.scale);
+    saveAutoState(next);
   }
 
   private syncTopDownCamera(): void {
@@ -860,7 +894,7 @@ export class Game {
         if (this.detailTick % 15 === 0) {
           const p = this.player.getPosition();
           this.world.applyDetailDistances(
-            DETAIL_BY_QUALITY[this.settings.graphicsQuality],
+            DETAIL_BY_QUALITY[this.activePreset],
             { x: p.x, z: p.z },
           );
         }
@@ -893,6 +927,14 @@ export class Game {
           ? this.topDownCamera
           : this.cameraRig.camera;
     this.followSunFor(camera);
+    if (camera === this.titleCamera && ++this.detailTick % 30 === 0) {
+      // Flyover: draw detail around the landmark being shown, not the player.
+      this.world.applyDetailDistances(DETAIL_BY_QUALITY[this.activePreset], {
+        x: camera.position.x,
+        z: camera.position.z,
+      });
+    }
+    if (this.screen === 'playing' || this.screen === 'title') this.tickAutoQuality(deltaSeconds);
     this.updateWorldAround(camera, timeMs / 1000);
     this.renderer.render(this.world.scene, camera);
     this.animationFrame = requestAnimationFrame(this.tick);
