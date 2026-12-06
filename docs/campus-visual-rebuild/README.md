@@ -913,3 +913,34 @@ Media:
 
 Checks, with the browser idle: typecheck passes; vitest 184/184; geography
 tests 22/22; production build passes.
+
+## Idle chest no longer pushed forward (after b9108f6)
+
+**Problem.** In side view the standing student's chest jutted forward. The
+earlier straightening tilted the whole upper back back to put the shoulders
+over the hips, with most of the tilt at the top. Measured segment by segment,
+it left an arched, chest-out shape:
+- The pelvis still tipped forward 9°.
+- The middle back bent backward (spine_02→03 at −5°).
+- The upper back leaned forward 12°.
+
+**Fix** (`relaxedStance.ts`, idle blend only):
+- The pelvis is levelled to 2°, so the bottom no longer sticks out. The legs
+  are solved after, so the feet stay put.
+- Each back segment is set to a relaxed forward lean: 3° low, 6° middle and
+  14° upper (`SPINE_CURVE`), so the back is one gentle curve with no arch.
+- The head stays level.
+
+**Result.**
+- The chest sits over the hips, with the shoulders 1 cm ahead of them.
+- The knees keep their slight bend (160°), and the feet move under 2 mm while
+  shifting and glancing.
+- The pack and straps sit naturally in the new posture.
+- The run lean (34°), the jump, the stop transitions and the bike are
+  unchanged.
+
+**Media.** `motion/10-idle-chest-before-after.jpg`: the same side camera. The
+"before" frame is from 139091d, which had the same back shape as b9108f6.
+
+Checks, with the browser idle: typecheck passes; vitest 184/184; geography
+tests 22/22; production build passes.

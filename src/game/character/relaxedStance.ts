@@ -64,11 +64,16 @@ export const KNEE_SOFT = 0.012;
 /** Hand this fraction of the arm's length below the shoulder: a soft elbow. */
 export const ARM_HANG = 0.955;
 /**
- * Standing posture: hips-to-neck lean and neck-to-head lean (rad, forward
- * positive). The guard idle hunches ~22° and pushes the head out another 18°;
- * a relaxed upright stance carries the shoulders over the hips.
+ * Standing posture, as the forward lean (rad) of each back segment:
+ * spine_01>02 and 02>03 (lower and middle back) and 03>neck (upper back).
+ * The guard idle hunches ~22° overall; tilting the whole upper back straight
+ * instead arched the middle back and pushed the chest out. A relaxed spine
+ * curves gently forward, more toward the top, with the shoulders about over
+ * the hips. NECK_LEAN is the neck-to-head lean (the head level).
  */
-export const TORSO_LEAN = 0.13;
+export const SPINE_CURVE = [0.05, 0.1, 0.24];
+/** Lean of the pelvis-to-spine_01 segment: the pelvis level, not tipped forward (bottom out). */
+export const PELVIS_LEAN = 0.03;
 export const NECK_LEAN = 0.12;
 /**
  * Weight shift at full lean onto one foot (root units / rad): hips over toward
@@ -203,8 +208,19 @@ function standUp(
   }
 }
 
-/** How the torso correction is shared along spine_01..03: mostly the upper back. */
-const SPINE_SHARE = [0.15, 0.35, 0.5];
+/**
+ * Set each back segment to its relaxed lean, bottom up (each bone's segment
+ * depends only on it and the bones below, which are already set).
+ */
+function shapeSpine(rig: StanceRig, w: number): void {
+  _side.set(1, 0, 0).transformDirection(rig.root.matrixWorld);
+  rig.chain.forEach((bone, i) => {
+    const child = rig.chain[i + 1] ?? rig.neck;
+    if (!child) return;
+    const target = SPINE_CURVE[i] ?? SPINE_CURVE[SPINE_CURVE.length - 1]!;
+    rotateAbout(bone, _side, (leanOf(rig.root, bone, child) - target) * w);
+  });
+}
 
 const _f = new THREE.Vector3();
 const _want = new THREE.Vector3();
@@ -268,6 +284,13 @@ export function applyRelaxedStance(rig: StanceRig, weight: number, life?: IdleLi
     rig.pelvis.parent.worldToLocal(_a);
     rig.pelvis.position.copy(_a);
     rig.pelvis.updateWorldMatrix(false, true);
+    // Level the pelvis (the guard clip tips it forward, which throws the
+    // chest out ahead of the hips); the legs are solved after this.
+    if (rig.chain[0]) {
+      _side.set(1, 0, 0).transformDirection(root.matrixWorld);
+      const tip = leanOf(root, rig.pelvis, rig.chain[0]) - PELVIS_LEAN;
+      if (tip > 0) rotateAbout(rig.pelvis, _side, tip * w);
+    }
     if (shift) {
       // Hip hike over the standing leg; the torso tilts back the other way.
       _fwdAxis.set(0, 0, 1).transformDirection(root.matrixWorld);
@@ -310,9 +333,8 @@ export function applyRelaxedStance(rig: StanceRig, weight: number, life?: IdleLi
     rotateAboutUp(leg.foot, turn * w);
   }
 
-  // Shoulders back over the hips, then the head over the shoulders.
-  const top = rig.neck ?? rig.chain[rig.chain.length - 1];
-  if (top) standUp(rig, rig.chain, SPINE_SHARE, rig.pelvis, top, TORSO_LEAN, w);
+  // A relaxed back with the shoulders over the hips, then the head level.
+  shapeSpine(rig, w);
   if (rig.neck && rig.head) standUp(rig, [rig.neck], [1], rig.neck, rig.head.bone, NECK_LEAN, w);
   // Breathing: the upper chest lifts a little on each breath.
   const chest = rig.chain[rig.chain.length - 1];
