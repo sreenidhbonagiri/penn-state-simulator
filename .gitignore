@@ -24,3 +24,7 @@ docs/building-polish-plan/**/hub-ref-*.jpg
 docs/building-polish-plan/**/stadium-ref-*.jpg
 docs/building-polish-plan/old-main-ref-*.jpg
 
+
+# Full-size capture frames (composites live beside them)
+docs/campus-milestone/raw/
+docs/campus-milestone/recv.log

@@ -244,6 +244,15 @@ export class ThirdPersonCamera {
       else this.camera.position.lerp(this.desiredPosition, followT);
     }
 
+    // Under an overhang (a cantilever soffit) the camera stays below it.
+    for (const fp of footprints) {
+      if (!fp.overhead || fp.minY === undefined || fp.minY < playerPos.y + 2.2) continue;
+      const cap = fp.minY - 0.35;
+      if (this.camera.position.y > cap && pointInSolid({ x: this.camera.position.x, z: this.camera.position.z }, fp)) {
+        this.camera.position.y = cap;
+      }
+    }
+
     this.camera.lookAt(this.lookAtPoint);
     // Pressed against a wall the camera ends up at the head: hide the avatar
     // instead of filling the screen with the back of it.
@@ -283,6 +292,7 @@ export class ThirdPersonCamera {
       const sample = { x: sampleX, z: sampleZ };
 
       for (const footprint of footprints) {
+        if (footprint.overhead) continue;
         if (pointInSolid(sample, footprint)) {
           const edgeHit = this.distanceToFootprintEdge(
             { x: lookAt.x, z: lookAt.z },

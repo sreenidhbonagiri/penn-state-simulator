@@ -18,6 +18,11 @@ export interface PolygonFootprint {
   maxY?: number;
   /** If set, this solid only collides when the body's height is at or above this Y. */
   minY?: number;
+  /**
+   * An overhang whose underside is `minY` (a cantilever, a bridge soffit): it
+   * does not block the follow camera sideways, it caps the camera's height.
+   */
+  overhead?: boolean;
 }
 
 /** False when a height-limited footprint does not apply to a body at `y`. */

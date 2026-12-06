@@ -72,6 +72,8 @@ export interface BuildingGenerationResult {
   walkDecks: WalkDeck[];
   /** Door assemblies placed where footways meet ordinary building walls. */
   entranceCount: number;
+  /** Landmark plazas and gardens: no grass tufts grow through them. */
+  pavedFootprints: PolygonFootprint[];
 }
 
 export interface BuildingGenerationOptions {
@@ -145,6 +147,7 @@ export function generateBuildings(
   const disposers: Array<() => void> = [];
   const collisionIds = new Set<string>();
   const walkDecks: WalkDeck[] = [];
+  const pavedFootprints: PolygonFootprint[] = [];
 
   const archMats: ArchitectureMaterials | null = detailed
     ? createArchitectureMaterials()
@@ -350,9 +353,13 @@ export function generateBuildings(
           holes: [],
           ...(limits?.maxY !== undefined ? { maxY: limits.maxY } : {}),
           ...(limits?.minY !== undefined ? { minY: limits.minY } : {}),
+          ...(limits?.overhead ? { overhead: true } : {}),
         });
       });
       walkDecks.push(...(result.walkDecks ?? []));
+      (result.paved ?? []).forEach((ring, i) => {
+        pavedFootprints.push({ id: `${id}:paved${i}`, vertices: ringToVec2(ring), holes: [] });
+      });
     }
   }
 
@@ -684,6 +691,7 @@ export function generateBuildings(
     detailed,
     walkDecks,
     entranceCount,
+    pavedFootprints,
     disposeExtras: () => {
       for (const dispose of disposers) dispose();
     },

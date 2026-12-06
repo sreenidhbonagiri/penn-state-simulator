@@ -218,11 +218,13 @@ export function createCampusWorld(
     detailed: detailedBuildings,
     debugWindows,
   });
+  // Overhangs (minY rings) are open at ground level: paths and trees pass under.
+  const groundSolids = buildings.collisionFootprints.filter((fp) => !fp.overhead);
   const surfaces = generateSurfaces(
     data,
     materials,
     terrainSampler,
-    buildings.collisionFootprints,
+    groundSolids,
   );
   // Campus-wide surfaces were single meshes 2.7 km across; split them so
   // what is behind the camera is culled.
@@ -234,7 +236,7 @@ export function createCampusWorld(
   const vegetation = generateVegetation(
     data,
     materials,
-    buildings.collisionFootprints,
+    groundSolids,
     terrainSampler,
     pathRoadSolids(data),
   );
@@ -247,8 +249,10 @@ export function createCampusWorld(
     cellSize: 32,
   });
 
+  const pavedIndex = new CollisionSpatialIndex(buildings.pavedFootprints, { cellSize: 32 });
   const insideBuilding = (x: number, z: number) =>
-    collisionIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp));
+    collisionIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp)) ||
+    pavedIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp));
   const grass = new GrassField({
     groundAt: (x, z) => terrainSampler.sample(x, z),
     blocked: (x, z) => surfaces.pavementOffsetAt(x, z) > 0 || insideBuilding(x, z),

@@ -7,6 +7,7 @@ import type { FacadeWindowSpec } from '../architecture/FacadeGenerator';
 import { createWestgateLandmark } from './Westgate';
 import { createPatteeLandmark, createPaternoLandmark } from './PatteePaterno';
 import { createEisenhowerLandmark } from './Eisenhower';
+import { createMillenniumLandmark } from './MillenniumScience';
 
 /**
  * Hand-built landmarks keyed by OSM id. Each builder owns its own file.
@@ -45,7 +46,9 @@ export interface LandmarkResult {
    */
   replaceOutlineCollision?: boolean;
   /** Height limits for `extraCollision` rings, by index (absolute Y). */
-  extraCollisionLimits?: Array<{ maxY?: number; minY?: number } | undefined>;
+  extraCollisionLimits?: Array<{ maxY?: number; minY?: number; overhead?: boolean } | undefined>;
+  /** Paved or planted ground rings in world XZ (keeps grass tufts off). */
+  paved?: number[][][];
   /** Raised walking surfaces in world XZ / absolute Y. */
   walkDecks?: WalkDeck[];
 }
@@ -57,4 +60,5 @@ export const LANDMARK_BUILDERS: Record<string, { name: string; build: LandmarkBu
   r359265: { name: 'Pattee Library', build: createPatteeLandmark },
   w431940744: { name: 'Paterno Library', build: createPaternoLandmark },
   w55880032: { name: 'Eisenhower Auditorium', build: createEisenhowerLandmark },
+  r5760727: { name: 'Millennium Science Complex', build: createMillenniumLandmark },
 };
