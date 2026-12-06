@@ -57,9 +57,9 @@ const ROAD_B: [number, number] = [-486.0, 287.3];
 const WALK_W: [number, number] = [-559.0, 359.5];
 const WALK_E: [number, number] = [-395.0, 245.5];
 /** Half-width of the passage through the building. */
-const CORR_HALF = 3.0;
+const CORR_HALF = 6.0;
 /** Clear height of the passage (deck to lit soffit). */
-const CORR_CLEAR = 3.8;
+const CORR_CLEAR = 4.8;
 const SLAB = 0.7;
 /** Open approach bridges: half-width, parapet, ramp grade. */
 const RAMP_HALF = 2.6;
@@ -125,14 +125,25 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const smooth = facade.get('smooth');
   const brick = facade.get('brick');
   // Warm passage soffit and its light rows; LED strip under the coping.
-  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xe0b878, roughness: 0.6, emissive: 0xb07a34 });
-  soffitMat.userData.nightGlow = { day: 0.25, night: 1.1 };
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff1d6, roughness: 0.4, emissive: 0xffd9a0 });
-  lampMat.userData.nightGlow = { day: 0.7, night: 3.0 };
+  // Pale cream ceiling panels, washed warm by the downlights at night.
+  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xe2dbcd, roughness: 0.55, emissive: 0xc9b089 });
+  soffitMat.userData.nightGlow = { day: 0.32, night: 0.55 };
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff6e4, roughness: 0.3, emissive: 0xffe6bf });
+  lampMat.userData.nightGlow = { day: 0.12, night: 4.0 };
+  const jointMat = new THREE.MeshStandardMaterial({ color: 0xa79e8f, roughness: 0.9, emissive: 0x4a4034 });
+  jointMat.userData.nightGlow = { day: 0.25, night: 0.5 };
+  // Concrete floor and pier brick read lit by the downlights after dark.
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xd6c8af, roughness: 0.85, emissive: 0x9a7d58 });
+  floorMat.userData.nightGlow = { day: 0, night: 0.6 };
+  const litFacade = createFacadeMaterials();
+  const litBrick = litFacade.get('brick');
+  litBrick.emissive.setHex(0x7a3d26);
+  litBrick.userData.nightGlow = { day: 0, night: 0.45 };
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x1f3c8a, roughness: 0.5 });
   const ledMat = new THREE.MeshStandardMaterial({ color: 0xf4f6ff, roughness: 0.4, emissive: 0xe8eeff });
   ledMat.userData.nightGlow = { day: 0.4, night: 2.6 };
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.45, metalness: 0.6 });
-  const ownMats = [soffitMat, lampMat, ledMat, steelMat];
+  const ownMats = [soffitMat, lampMat, ledMat, steelMat, jointMat, doorMat, floorMat];
 
   const pieces: ChunkMergePiece[] = [];
   const push = (
@@ -198,6 +209,10 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
     extraCollisionLimits.push(limits);
   };
 
+  // The passage's own walls are modelled below; drop the base's cut faces.
+  const dropOnCut = (geo: THREE.BufferGeometry | null) =>
+    keepTriangles(geo, (pts) => !pts.every(([x, z]) => Math.abs(Math.abs(wOf([x, z])) - CORR_HALF) < 0.06));
+
   // ---- Floors 1–2: the OSM outline, cut by Atherton and by the passage. ----
   const baseEast = clipHalfPlane(osm, (p) => sOf(p) - ROAD_HALF);
   const baseWest = clipHalfPlane(osm, (p) => -sOf(p) - ROAD_HALF);
@@ -207,21 +222,25 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
     const common = { bottomY, baseY: y0, topY: y0 + BASE_TOP, levels: null, seed: 0.37 };
     // North-facing runs are a glass curtain (photos); the rest brick.
     push(
-      keepByNormal(
-        buildFacadeWalls(poly, { ...common, archetype: CURTAIN_ARCH, wallColor: new THREE.Color(CURTAIN_FRAME) }),
-        (_nx, nz) => nz < NORTH_NZ,
+      dropOnCut(
+        keepByNormal(
+          buildFacadeWalls(poly, { ...common, archetype: CURTAIN_ARCH, wallColor: new THREE.Color(CURTAIN_FRAME) }),
+          (_nx, nz) => nz < NORTH_NZ,
+        ),
       ),
       smooth,
     );
     push(
-      keepByNormal(
-        buildFacadeWalls(poly, {
-          ...common,
-          archetype: FACADE_ARCHETYPES.modern_glass,
-          levels: 3,
-          wallColor: new THREE.Color(BRICK),
-        }),
-        (_nx, nz) => nz >= NORTH_NZ,
+      dropOnCut(
+        keepByNormal(
+          buildFacadeWalls(poly, {
+            ...common,
+            archetype: FACADE_ARCHETYPES.modern_glass,
+            levels: 3,
+            wallColor: new THREE.Color(BRICK),
+          }),
+          (_nx, nz) => nz >= NORTH_NZ,
+        ),
       ),
       brick,
     );
@@ -345,26 +364,12 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   // ---- The student passage: deck, lit soffit, glazed bridge over Atherton. ----
   const deckRing = strip(tIn - 0.4, tOut + 0.4, -CORR_HALF - 0.4, CORR_HALF + 0.4);
   const deckPoly: RingPolygon = { outer: deckRing, holes: [] };
-  push(buildFootprintLid(deckPoly, deckY, 'up'), materials.trim);
+  push(buildFootprintLid(deckPoly, deckY, 'up'), floorMat);
   push(buildFootprintLid(deckPoly, deckY - SLAB, 'down'), materials.trim, false);
   push(plainWalls(deckRing, deckY - SLAB, deckY, true), materials.trim);
   const soffitRing = strip(tIn - 0.2, tOut + 0.2, -CORR_HALF, CORR_HALF);
   push(buildFootprintLid({ outer: soffitRing, holes: [] }, soffitY, 'down'), soffitMat, false);
-  // Rows of recessed lights along the passage ceiling.
-  const lamps = new QuadMesher();
-  for (let t = tIn + 1.5; t < tOut - 1; t += 3) {
-    for (const w of [-1.25, 1.25]) {
-      const r = strip(t - 0.7, t + 0.7, w - 0.16, w + 0.16);
-      lamps.quad(
-        [r[0]![0], soffitY - 0.03, r[0]![1]],
-        [r[1]![0], soffitY - 0.03, r[1]![1]],
-        [r[2]![0], soffitY - 0.03, r[2]![1]],
-        [r[3]![0], soffitY - 0.03, r[3]![1]],
-        [0, -1, 0],
-      );
-    }
-  }
-  push(lamps.geometry(), lampMat, false);
+  buildPassageInterior();
   // Over the road: glass sides, a metal roof, a dark recess up to the ribbon.
   const tube = strip(tRoadA - 0.6, tRoadB + 0.6, -CORR_HALF, CORR_HALF);
   push(
@@ -394,6 +399,131 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
     solid(strip(tRoadA - 0.6, tRoadB + 0.6, sgn * CORR_HALF, sgn * (CORR_HALF + 0.3)), {
       minY: deckY - 1.5,
     });
+  }
+
+  function buildPassageInterior(): void {
+    const V = (t: number, w: number, y: number): V3 => {
+      const p = at(t, w);
+      return [p[0], y, p[1]];
+    };
+    const flat = (m: QuadMesher, t0: number, t1: number, w0: number, w1: number, y: number, up: boolean) =>
+      m.quad(V(t0, w0, y), V(t1, w0, y), V(t1, w1, y), V(t0, w1, y), [0, up ? 1 : -1, 0]);
+    // Ceiling: large panels with dark joints, square downlights in four rows.
+    const lamps = new QuadMesher();
+    const joints = new QuadMesher();
+    const ly = soffitY - 0.03;
+    for (let t = tIn + 2; t < tOut - 1; t += 4.2) {
+      for (const [k, w] of [-4.5, -1.5, 1.5, 4.5].entries()) {
+        const tt = t + (k % 2) * 2.1;
+        if (tt > tOut - 1) continue;
+        flat(lamps, tt - 0.24, tt + 0.24, w - 0.24, w + 0.24, ly, false);
+      }
+    }
+    for (let t = tIn + 0.5; t < tOut; t += 4.2) flat(joints, t - 0.015, t + 0.015, -CORR_HALF, CORR_HALF, soffitY - 0.01, false);
+    for (const w of [-3, 0, 3]) flat(joints, tIn, tOut, w - 0.015, w + 0.015, soffitY - 0.01, false);
+    // Floor: concrete slabs with sawn joints and a metal expansion strip.
+    const fy = deckY + 0.006;
+    for (let t = tIn + 1; t < tOut; t += 3.6) flat(joints, t - 0.015, t + 0.015, -CORR_HALF, CORR_HALF, fy, true);
+    for (const w of [-2, 2]) flat(joints, tIn, tOut, w - 0.015, w + 0.015, fy, true);
+    const strips = new QuadMesher();
+    for (let t = tIn + 9; t < tOut - 4; t += 36) flat(strips, t - 0.12, t + 0.12, -CORR_HALF, CORR_HALF, fy + 0.002, true);
+    push(lamps.geometry(), lampMat, false);
+    push(joints.geometry(), jointMat, false);
+    push(strips.geometry(), materials.frame, false);
+
+    // Walls: wherever the base stands beside the passage. One side is a
+    // gridded floor-to-ceiling curtain behind big brick piers with picnic
+    // tables; the other a glass wall with silver horizontal bands.
+    const inBase = (p: P2) =>
+      (baseEast.length >= 3 && pointInRing(p, baseEast)) || (baseWest.length >= 3 && pointInRing(p, baseWest));
+    const runs = (sgn: number): Array<[number, number]> => {
+      const out: Array<[number, number]> = [];
+      let start: number | null = null;
+      for (let t = tIn; t <= tOut + 1; t += 1) {
+        const inside = t <= tOut && inBase(at(t, sgn * (CORR_HALF + 0.8)));
+        if (inside && start === null) start = t;
+        if (!inside && start !== null) {
+          if (t - start > 2) out.push([start, t - 1]);
+          start = null;
+        }
+      }
+      return out;
+    };
+    const gridGlass: FacadeArchetype = {
+      ...FACADE_ARCHETYPES.modern_glass,
+      floorH: CORR_CLEAR / 3,
+      groundH: CORR_CLEAR / 3,
+      sill: 0.08,
+      winH: CORR_CLEAR / 3 - 0.16,
+      bay: 2.6,
+      winW: 2.48,
+    };
+    const bandGlass: FacadeArchetype = { ...gridGlass, bay: 3.2, winW: 3.14 };
+    const bands = new QuadMesher();
+    const tables = new QuadMesher();
+    const doors = new QuadMesher();
+    for (const sgn of [-1, 1]) {
+      const piers = sgn < 0;
+      const face: V3 = [-side[0] * sgn, 0, -side[1] * sgn];
+      for (const [t0, t1] of runs(sgn)) {
+        const wg = sgn * (CORR_HALF + (piers ? 0.6 : 0));
+        const ring: P2[] = [at(t0, wg), at(t1, wg), at(t1, wg + sgn * 0.3), at(t0, wg + sgn * 0.3)];
+        push(
+          keepByNormal(
+            buildFacadeWalls(
+              { outer: ring, holes: [] },
+              {
+                bottomY: deckY,
+                baseY: deckY,
+                topY: soffitY,
+                archetype: piers ? gridGlass : bandGlass,
+                levels: 3,
+                seed: 0.21,
+                wallColor: new THREE.Color(CURTAIN_FRAME),
+              },
+            ),
+            (nx, nz) => nx * face[0] + nz * face[2] > 0.9,
+          ),
+          smooth,
+        );
+        if (piers) {
+          // Low stone sill under the curtain, then piers every ~14 m.
+          bands.quad(V(t0, wg - sgn * 0.02, deckY), V(t1, wg - sgn * 0.02, deckY), V(t1, wg - sgn * 0.02, deckY + 0.35), V(t0, wg - sgn * 0.02, deckY + 0.35), face);
+          flat(bands, t0, t1, wg - sgn * 0.3, wg, deckY + 0.35, true);
+          bands.quad(V(t0, wg - sgn * 0.3, deckY), V(t1, wg - sgn * 0.3, deckY), V(t1, wg - sgn * 0.3, deckY + 0.35), V(t0, wg - sgn * 0.3, deckY + 0.35), face);
+          const span = t1 - t0;
+          const count = Math.max(1, Math.round(span / 14));
+          const step = span / count;
+          for (let k = 0; k <= count; k++) {
+            const tc = Math.min(t1 - 1.3, Math.max(t0 + 1.3, t0 + k * step));
+            const pr = strip(tc - 1.3, tc + 1.3, sgn * (CORR_HALF - 1.2), sgn * (CORR_HALF + 0.9));
+            push(brickWalls(pr, deckY - 0.1, deckY, soffitY), litBrick);
+            solid(pr, { minY: deckY - 1.5 });
+            if (k % 2 === 0) {
+              // Blue service door on the passage face of the pier.
+              const wd = sgn * (CORR_HALF - 1.22);
+              doors.quad(V(tc - 0.5, wd, deckY), V(tc + 0.5, wd, deckY), V(tc + 0.5, wd, deckY + 2.3), V(tc - 0.5, wd, deckY + 2.3), face);
+            }
+            // Picnic tables along the glass up to the next pier.
+            if (k < count) {
+              for (let t = tc + 2.6; t < Math.min(t1, tc + step) - 2.2; t += 2.9) addTable(tables, V, t, sgn * (CORR_HALF - 1.5), deckY);
+            }
+          }
+        } else {
+          // Silver bands at the sill and between the glass tiers.
+          for (const y of [deckY, deckY + CORR_CLEAR / 3 - 0.06, deckY + (2 * CORR_CLEAR) / 3 - 0.06]) {
+            const h = y === deckY ? 0.45 : 0.16;
+            const wb = wg - sgn * 0.12;
+            bands.quad(V(t0, wb, y), V(t1, wb, y), V(t1, wb, y + h), V(t0, wb, y + h), face);
+            flat(bands, t0, t1, wb, wg, y + h, true);
+            flat(bands, t0, t1, wb, wg, y, false);
+          }
+        }
+      }
+    }
+    push(bands.geometry(), materials.frame);
+    push(tables.geometry(), steelMat);
+    push(doors.geometry(), doorMat, false);
   }
 
   // ---- Open approach bridges down to grade at both ends. ----
@@ -521,6 +651,7 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   group.userData.disposeExtras = () => {
     merged.dispose();
     facade.dispose();
+    litFacade.dispose();
     for (const m of ownMats) m.dispose();
   };
 
@@ -601,6 +732,68 @@ class QuadMesher {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     return geo;
   }
+}
+
+/** Keep triangles whose three XZ corners pass `test`. */
+function keepTriangles(
+  geo: THREE.BufferGeometry | null,
+  test: (pts: Array<[number, number]>) => boolean,
+): THREE.BufferGeometry | null {
+  if (!geo) return null;
+  const pos = geo.getAttribute('position');
+  const keep: number[] = [];
+  for (let t = 0; t < pos.count; t += 3) {
+    const pts: Array<[number, number]> = [0, 1, 2].map((k) => [pos.getX(t + k), pos.getZ(t + k)]);
+    if (test(pts)) keep.push(t);
+  }
+  if (keep.length === pos.count / 3) return geo;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) {
+    const src = geo.getAttribute(name) as THREE.BufferAttribute;
+    const size = src.itemSize;
+    const arr = new Float32Array(keep.length * 3 * size);
+    keep.forEach((t, k) => arr.set((src.array as Float32Array).subarray(t * size, (t + 3) * size), k * 3 * size));
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  }
+  geo.dispose();
+  return keep.length ? out : null;
+}
+
+/** Metal mesh picnic table with attached bench seats, long side along t. */
+function addTable(
+  m: QuadMesher,
+  V: (t: number, w: number, y: number) => V3,
+  t: number,
+  w: number,
+  y: number,
+): void {
+  const box = (t0: number, t1: number, w0: number, w1: number, y0: number, y1: number) => {
+    const c = [V(t0, w0, y0), V(t1, w0, y0), V(t1, w1, y0), V(t0, w1, y0)];
+    const d = [V(t0, w0, y1), V(t1, w0, y1), V(t1, w1, y1), V(t0, w1, y1)];
+    const mid = V((t0 + t1) / 2, (w0 + w1) / 2, (y0 + y1) / 2);
+    const out = (p: V3[]): V3 => {
+      const cx = (p[0]![0] + p[1]![0] + p[2]![0] + p[3]![0]) / 4 - mid[0];
+      const cy = (p[0]![1] + p[1]![1] + p[2]![1] + p[3]![1]) / 4 - mid[1];
+      const cz = (p[0]![2] + p[1]![2] + p[2]![2] + p[3]![2]) / 4 - mid[2];
+      return [cx, cy, cz];
+    };
+    const faces: V3[][] = [
+      [d[0]!, d[1]!, d[2]!, d[3]!],
+      [c[0]!, c[1]!, c[2]!, c[3]!],
+      [c[0]!, c[1]!, d[1]!, d[0]!],
+      [c[3]!, c[2]!, d[2]!, d[3]!],
+      [c[0]!, c[3]!, d[3]!, d[0]!],
+      [c[1]!, c[2]!, d[2]!, d[1]!],
+    ];
+    for (const f of faces) m.quad(f[0]!, f[1]!, f[2]!, f[3]!, out(f));
+  };
+  box(t - 0.8, t + 0.8, w - 0.4, w + 0.4, y + 0.72, y + 0.76);
+  for (const s of [-1, 1]) {
+    box(t - 0.75, t + 0.75, w + s * 0.75, w + s * 0.95, y + 0.44, y + 0.48);
+    box(t - 0.05, t + 0.05, w + s * 0.75, w + s * 0.85, y, y + 0.44);
+  }
+  box(t - 0.06, t + 0.06, w - 0.06, w + 0.06, y, y + 0.72);
+  box(t - 0.06, t + 0.06, w - 0.85, w + 0.85, y + 0.02, y + 0.08);
 }
 
 /** Brick walls around `ring` whose top follows `topAt(x, z)` (ramps). */

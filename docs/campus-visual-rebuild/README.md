@@ -305,8 +305,14 @@ above the 10 ms goal on this machine. Auto covers the rest on slower GPUs.
   untagged university buildings default to 17.5 m. Explicit `height` tags are kept.
 - **Westgate** (`landmarks/Westgate.ts`): the building is now about 25 m to the tower tops (it was about 19 m). The raised
   student walkway is walkable end to end:
-  - a covered passage runs through the building, with a glass curtain wall on one side, brick on the other and a
-    warm lit soffit with rows of lights;
+  - a covered passage about 12 m wide runs through the building, modelled on night photos of the real arcade:
+    - a pale panel ceiling with four rows of square downlights;
+    - a concrete floor with sawn joints and metal expansion strips;
+    - on one side, big brick piers (some with blue service doors) in front of a gridded floor-to-ceiling curtain
+      wall, with mesh picnic tables along it;
+    - on the other side, a glass wall with silver horizontal bands;
+    - the downlights light the floor, piers and ceiling warmly after dark, and by day they are off and the ceiling
+      reads pale in shade;
   - a glazed bridge crosses North Atherton Street under the ribbon;
   - both ends leave as open bridges with brick parapets, stone coping, a dark steel rail and an LED strip, then ramp
     down to grade at 7%.
