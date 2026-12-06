@@ -1,4 +1,5 @@
 import { applyRealisticHeights } from './buildingHeights';
+import { restoreCoveredRoads } from './coveredRoads';
 import {
   WORLD_DATA_SCHEMA_VERSION,
   type RingPolygon,
@@ -103,5 +104,6 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   const json: unknown = await response.json();
   const data = validateWorldData(json);
   applyRealisticHeights(data);
+  restoreCoveredRoads(data);
   return data;
 }
