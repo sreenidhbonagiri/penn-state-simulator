@@ -35,6 +35,22 @@ describe('shared façade materials', () => {
     m.dispose();
   });
 
+  it('fades the screen-space brick bump once the courses are below a few pixels', () => {
+    const m = createArchitectureMaterials();
+    const shader = {
+      uniforms: {},
+      vertexShader: '#include <common>\n#include <project_vertex>',
+      fragmentShader:
+        '#include <common>\n#include <color_fragment>\n#include <metalnessmap_fragment>\n#include <emissivemap_fragment>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>',
+    } as unknown as THREE.WebGLProgramParametersWithUniforms;
+    m.walls.modern_brick.onBeforeCompile(shader, undefined as unknown as THREE.WebGLRenderer);
+    // The bump is built from 2x2-quad derivatives: it must be scaled by texels
+    // per pixel (not just distance) or big walls shimmer in motion.
+    expect(shader.fragmentShader).toMatch(/fwidth\(uv \* uFdTile\)/);
+    expect(shader.fragmentShader).toMatch(/fdFade \*= 1\.0 - smoothstep\(1\.5, 4\.0/);
+    m.dispose();
+  });
+
   it('re-attaches detail to cloned materials (landmarks clone a lot)', () => {
     const m = createArchitectureMaterials();
     const clone = m.walls.modern_brick.clone();

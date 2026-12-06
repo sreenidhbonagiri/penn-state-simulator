@@ -345,9 +345,17 @@ totalEmissiveRadiance += fcLit * mix(vec3(0.16, 0.125, 0.075), vec3(1.15, 0.82, 
   // Fine joints (and their bump) only up close: beyond ~40 m brick courses
   // are below a pixel and alias into moiré on big walls.
   fdFade = 1.0 - smoothstep(8.0, 40.0, dist);
+  // ... and only while the pattern is resolved. The bump comes from dFdx/dFdy
+  // of the height, which is constant over each 2x2 pixel quad: once several
+  // texels fall in a pixel (grazing walls, big façades at mid range) it turns
+  // mortar into blocky full-contrast steps and specular sparkle (moiré in
+  // motion). Fade it by texels per pixel along the more compressed axis.
+  vec2 fdTexels = fwidth(uv * uFdTile) * ${SIZE}.0;
+  fdFade *= 1.0 - smoothstep(1.5, 4.0, max(fdTexels.x, fdTexels.y));
   fdToneFade = 1.0 - smoothstep(15.0, 80.0, dist);
-  // +0.75 LOD bias: slightly softer mips, no shimmer on fine courses.
-  fdSample = texture2D(uFdTex, uv * uFdTile, 0.75).rgb;
+  // +0.25 LOD bias: trilinear + anisotropic mips keep the albedo calm; the
+  // shimmer that once needed a stronger bias came from the bump (see above).
+  fdSample = texture2D(uFdTex, uv * uFdTile, 0.25).rgb;
   // Fine pattern fades out with distance (mortar lines would shimmer); the
   // mip-averaged tone remains.
   float grain = (fdSample.r - 0.5) * 2.0 * uFdGrain * mix(0.08, 1.0, fdToneFade);

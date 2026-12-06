@@ -113,11 +113,60 @@ export function planEntrances(ring: number[][], ends: readonly PathEnd[]): Entra
 }
 
 export interface EntranceMaterials {
-  door: THREE.Material;
+  /** Doors, frames, stone surrounds, steps and canopies: one vertex-coloured material. */
+  joinery: THREE.Material;
   glass: THREE.Material;
-  stone: THREE.Material;
-  frame: THREE.Material;
-  canopy: THREE.Material;
+}
+
+export type EntrancePart = 'door' | 'frame' | 'stone' | 'canopy';
+
+/**
+ * Colour (sRGB hex), roughness and metalness of each entrance part. They
+ * travel per vertex, so every opaque part of every entrance in a chunk merges
+ * into a single draw while doors stay dark painted timber, frames clear
+ * anodised aluminium, surrounds limestone and canopies standing-seam metal.
+ */
+export const ENTRANCE_PARTS: Record<EntrancePart, { color: number; roughness: number; metalness: number }> = {
+  door: { color: 0x2b2a27, roughness: 0.55, metalness: 0.05 },
+  frame: { color: 0xc9cdd0, roughness: 0.4, metalness: 0.4 },
+  stone: { color: 0xf0e4d0, roughness: 0.74, metalness: 0.02 },
+  canopy: { color: 0x6e7580, roughness: 0.45, metalness: 0.5 },
+};
+
+/** The shared entrance material: vertex colour plus per-vertex roughness/metalness. */
+export function createEntranceJoinery(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ name: 'EntranceJoinery', vertexColors: true, roughness: 1, metalness: 1 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aRM;\nvarying vec2 vRM;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRM = aRM;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRM;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRM.x;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vRM.y;');
+  };
+  mat.customProgramCacheKey = () => 'entrance-joinery';
+  // Keep these through chunk merging (mergeChunkMeshes).
+  mat.userData.mergeAttributes = ['color', 'aRM'];
+  return mat;
+}
+
+const _partColor = new THREE.Color();
+function paint(geo: THREE.BufferGeometry, part: EntrancePart): void {
+  const spec = ENTRANCE_PARTS[part];
+  _partColor.setHex(spec.color);
+  const n = geo.getAttribute('position')!.count;
+  const color = new Float32Array(n * 3);
+  const rm = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    color[i * 3] = _partColor.r;
+    color[i * 3 + 1] = _partColor.g;
+    color[i * 3 + 2] = _partColor.b;
+    rm[i * 2] = spec.roughness;
+    rm[i * 2 + 1] = spec.metalness;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  geo.setAttribute('aRM', new THREE.BufferAttribute(rm, 2));
 }
 
 /**
@@ -134,8 +183,11 @@ export function buildEntrance(
   const root = new THREE.Group();
   root.position.set(spec.x, doorY, spec.z);
   root.rotation.y = Math.atan2(spec.outX, spec.outZ);
-  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, shadow = false) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const box = (w: number, h: number, d: number, part: EntrancePart | 'glass', x: number, y: number, z: number, shadow = false) => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (part !== 'glass') paint(geo, part);
+    const m = new THREE.Mesh(geo, part === 'glass' ? mats.glass : mats.joinery);
+    m.userData.entrancePart = part;
     m.position.set(x, y, z);
     m.castShadow = shadow;
     m.receiveShadow = true;
@@ -143,29 +195,29 @@ export function buildEntrance(
   };
   if (kind === 'classic') {
     // Paired panelled doors (with a centre stile) under a glazed transom.
-    box(1.84, 2.6, 0.08, mats.door, 0, 1.3, 0.04);
-    box(0.06, 2.6, 0.1, mats.stone, 0, 1.3, 0.06);
+    box(1.84, 2.6, 0.08, 'door', 0, 1.3, 0.04);
+    box(0.06, 2.6, 0.1, 'stone', 0, 1.3, 0.06);
     for (const sx of [-0.46, 0.46]) {
-      box(0.62, 0.9, 0.03, mats.stone, sx, 0.75, 0.1);
-      box(0.62, 1.1, 0.03, mats.stone, sx, 1.95, 0.1);
-      box(0.5, 0.78, 0.04, mats.door, sx, 0.75, 0.11);
-      box(0.5, 0.98, 0.04, mats.door, sx, 1.95, 0.11);
+      box(0.62, 0.9, 0.03, 'stone', sx, 0.75, 0.1);
+      box(0.62, 1.1, 0.03, 'stone', sx, 1.95, 0.1);
+      box(0.5, 0.78, 0.04, 'door', sx, 0.75, 0.11);
+      box(0.5, 0.98, 0.04, 'door', sx, 1.95, 0.11);
     }
-    box(1.84, 0.62, 0.06, mats.glass, 0, 2.95, 0.05);
+    box(1.84, 0.62, 0.06, 'glass', 0, 2.95, 0.05);
     // Limestone surround: pilasters, entablature and a projecting cornice.
-    for (const sx of [-1.12, 1.12]) box(0.36, 3.45, 0.24, mats.stone, sx, 1.72, 0.12, true);
-    box(2.96, 0.5, 0.3, mats.stone, 0, 3.6, 0.15, true);
-    box(3.2, 0.14, 0.46, mats.stone, 0, 3.92, 0.23, true);
+    for (const sx of [-1.12, 1.12]) box(0.36, 3.45, 0.24, 'stone', sx, 1.72, 0.12, true);
+    box(2.96, 0.5, 0.3, 'stone', 0, 3.6, 0.15, true);
+    box(3.2, 0.14, 0.46, 'stone', 0, 3.92, 0.23, true);
   } else {
     // Glass doors and sidelights in a clear-anodised frame, flat canopy.
-    for (const sx of [-0.5, 0.5]) box(0.94, 2.4, 0.05, mats.glass, sx, 1.2, 0.04);
-    for (const sx of [-1.45, 1.45]) box(0.82, 2.4, 0.05, mats.glass, sx, 1.2, 0.04);
-    for (const sx of [-1.88, -1.0, 0, 1.0, 1.88]) box(0.08, 2.5, 0.12, mats.frame, sx, 1.25, 0.06);
-    box(3.84, 0.1, 0.12, mats.frame, 0, 2.45, 0.06);
-    box(0.7, 0.04, 0.05, mats.frame, -0.5, 1.05, 0.1);
-    box(0.7, 0.04, 0.05, mats.frame, 0.5, 1.05, 0.1);
-    box(4.4, 0.18, 1.7, mats.canopy, 0, 3.0, 0.85, true);
-    box(4.44, 0.3, 0.06, mats.frame, 0, 2.98, 1.71);
+    for (const sx of [-0.5, 0.5]) box(0.94, 2.4, 0.05, 'glass', sx, 1.2, 0.04);
+    for (const sx of [-1.45, 1.45]) box(0.82, 2.4, 0.05, 'glass', sx, 1.2, 0.04);
+    for (const sx of [-1.88, -1.0, 0, 1.0, 1.88]) box(0.08, 2.5, 0.12, 'frame', sx, 1.25, 0.06);
+    box(3.84, 0.1, 0.12, 'frame', 0, 2.45, 0.06);
+    box(0.7, 0.04, 0.05, 'frame', -0.5, 1.05, 0.1);
+    box(0.7, 0.04, 0.05, 'frame', 0.5, 1.05, 0.1);
+    box(4.4, 0.18, 1.7, 'canopy', 0, 3.0, 0.85, true);
+    box(4.44, 0.3, 0.06, 'frame', 0, 2.98, 1.71);
   }
   // Steps down to grade when the threshold sits above it.
   const rise = doorY - groundY;
@@ -177,7 +229,7 @@ export function buildEntrance(
       const top = -i * r;
       // Each step extends down to grade so nothing floats on slopes.
       const h = top + rise + 0.05;
-      box(w + i * 0.1, h, 0.34, mats.stone, 0, top - h / 2, 0.2 + i * 0.34);
+      box(w + i * 0.1, h, 0.34, 'stone', 0, top - h / 2, 0.2 + i * 0.34);
     }
   }
   root.updateMatrixWorld(true);

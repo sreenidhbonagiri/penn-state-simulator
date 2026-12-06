@@ -39,7 +39,7 @@ import {
   type FacadeWindowSpec,
 } from './architecture/FacadeGenerator';
 import { createRoofMesh } from './architecture/RoofGenerator';
-import { buildEntrance, collectPathEnds, planEntrances, type EntranceMaterials } from './architecture/Entrances';
+import { type EntranceMaterials, buildEntrance, collectPathEnds, createEntranceJoinery, planEntrances } from './architecture/Entrances';
 import {
   OLD_MAIN_FORECOURT_ID,
   createOldMainLandmark,
@@ -183,16 +183,11 @@ export function generateBuildings(
   const pathEnds = collectPathEnds(data.paths);
   let entranceMats: EntranceMaterials | null = null;
   if (archMats) {
-    const door = new THREE.MeshStandardMaterial({ color: 0x2b2a27, roughness: 0.55, metalness: 0.05 });
-    const frame = archMats.frame.clone();
-    frame.color.setHex(0xc9cdd0);
-    frame.metalness = 0.4;
-    frame.roughness = 0.4;
-    entranceMats = { door, glass: archMats.glass, stone: archMats.trim, frame, canopy: archMats.roofs.metal };
-    disposers.push(() => {
-      door.dispose();
-      frame.dispose();
-    });
+    // Doors, frames, surrounds, steps and canopies share one material (per-part
+    // colour, roughness and metalness ride on the vertices): one draw per chunk.
+    const joinery = createEntranceJoinery();
+    entranceMats = { joinery, glass: archMats.glass };
+    disposers.push(() => joinery.dispose());
   }
   let entranceCount = 0;
 

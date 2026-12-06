@@ -1,0 +1,26 @@
+{
+  "settings": "Foreground browser pane, High preset, 1280x720 viewport at DPR 2 (2560x1440 drawing buffer), 14:00, gameplay camera. bAvg/bP95: debug benchmark(60) (synchronous renders, readPixels sync). live: real rAF frame intervals over 3 s standing still. mainCalls: main-pass draws per frame (renderBufferDirect census, shadow passes excluded).",
+  "before_commit": "1ff63bd",
+  "before": {
+    "hub":            {"bAvg": 12.48, "bP95": 14.3, "calls": 727, "mainCalls": 576, "live": {"avg": 11.15, "p95": 13.1, "max": 16.9}},
+    "oldmain":        {"bAvg": 12.54, "bP95": 14.6, "calls": 706, "mainCalls": 544, "live": {"avg": 10.96, "p95": 12.5, "max": 15.3}},
+    "westgate":       {"bAvg": 9.27,  "bP95": 10.5, "calls": 486, "mainCalls": 364, "live": {"avg": 9.2,   "p95": 12.1, "max": 16.7}},
+    "street-east":    {"bAvg": 10.88, "bP95": 12.0, "calls": 661, "mainCalls": 544, "live": {"avg": 10.27, "p95": 12.0, "max": 13.7}},
+    "route-creamery": {"bAvg": 10.51, "bP95": 11.4, "calls": 610, "mainCalls": 473, "live": {"avg": 10.15, "p95": 11.9, "max": 13.8}}
+  },
+  "after_run1": {
+    "hub":            {"bAvg": 13.95, "bP95": 18.2, "calls": 693, "mainCalls": 541, "live": {"avg": 14.0,  "p95": 19.0, "max": 27.8}},
+    "oldmain":        {"bAvg": 12.53, "bP95": 16.4, "calls": 680, "mainCalls": 516, "live": {"avg": 11.25, "p95": 18.9, "max": 26.9}},
+    "westgate":       {"bAvg": 10.15, "bP95": 11.5, "calls": 478, "mainCalls": 350, "live": {"avg": 9.12,  "p95": 15.1, "max": 22.3}},
+    "street-east":    {"bAvg": 11.64, "bP95": 13.4, "calls": 638, "mainCalls": 513, "live": {"avg": 19.64, "p95": 19.9, "max": 1003.5}},
+    "route-creamery": {"bAvg": 11.66, "bP95": 13.1, "calls": 591, "mainCalls": 448, "live": {"avg": 11.83, "p95": 14.9, "max": 22.3}}
+  },
+  "after_run2": {
+    "hub":            {"bAvg": 11.79, "bP95": 13.5, "calls": 693, "live": {"avg": 12.27, "p95": 14.9, "max": 18.6}},
+    "oldmain":        {"bAvg": 11.46, "bP95": 13.4, "calls": 680, "live": {"avg": 11.18, "p95": 12.9, "max": 15.1}},
+    "westgate":       {"bAvg": 9.33,  "bP95": 10.6, "calls": 478, "live": {"avg": 9.14,  "p95": 11.3, "max": 14.6}},
+    "street-east":    {"bAvg": 12.92, "bP95": 15.1, "calls": 638, "live": {"avg": 11.36, "p95": 13.5, "max": 15.9}},
+    "route-creamery": {"bAvg": 11.21, "bP95": 12.7, "calls": 591, "live": {"avg": 10.69, "p95": 12.6, "max": 13.9}}
+  },
+  "note": "Run-to-run spread is about 1-2 ms on this machine; the one 1 s stall (street-east, run 1) did not recur. Draw calls fell at every view."
+}
