@@ -452,3 +452,83 @@ I also rode 84 straight sections of these routes by bike with no stalls.
 | ![](verify/1-oldmain-sw-approach.jpg) Old Main SW walk leading to the flight | ![](verify/2-oldmain-sw-flight.jpg) Flight up to the terrace arm |
 | ![](verify/3-canopy-walk-under.jpg) Roof shelter: walk under, posts block | ![](verify/4-paved-crossing-corner.jpg) Brick crossing corner, formerly a grass wedge |
 | ![](verify/5-route-to-stadium.jpg) Route to Beaver Stadium | |
+
+## Campus-wide realism (`realism/`)
+
+Matched before/after views (`before-NN-*.jpg` at `7bc62a2`, `after-NN-*.jpg` at
+`c1bc2ca`): Old Main, the HUB lawn front, Pattee from the Mall, Westgate over
+N. Atherton, the Creamery, Pollock Road and an east-campus street, the walks
+toward the Creamery and the stadium, and a front and side close-up of the
+student. Gameplay camera, High preset, 1280×720 at DPR 2 (2560×1440), 14:00.
+
+**Ordinary campus**
+- *Entrances* (`architecture/Entrances.ts`): wherever a footway, path, steps
+  or service way ends within 1.6 m of a wall, the wall gets a door in the
+  building's idiom — panelled double doors, glazed transom, limestone
+  pilasters and cornice on Georgian, limestone and mid-century brick halls;
+  glass doors, sidelights and a flat metal canopy on modern ones — with
+  steps down to grade when the threshold sits above it. Max three per
+  building, 2 m off corners, 8 m apart; more than 150 across campus.
+- *Planted beds*: mapped gardens are bark mulch with seeded shrubs and
+  flowering perennials kept 0.45 m inside the bed edge and off any paving
+  that crosses it (one instanced draw).
+- *Creamery* (Food Science Building storefront, from psu.edu / Penn Stater
+  photos): limestone base, aluminium curtain-wall storefront with two door
+  pairs, "BERKEY CREAMERY" sign band over a navy check strip, blue-green
+  standing-seam canopy on posts clear of the sign, patio tables under navy
+  umbrellas.
+- The HUB, Pattee/Paterno and Westgate modules already follow their photo
+  references (HUB: stair cylinder, Alumni Hall drum, Pollock portico; Pattee:
+  six limestone piers over wide steps; Westgate: brick towers carrying the
+  silver-banded bridge over N. Atherton); they were checked from the street
+  and left unchanged.
+
+**Student** (Quaternius UBC body + UAL1 clips, both CC0)
+- The library's only idle is a guard-ready stance (feet wide and staggered,
+  hips twisted, fists up). `character/relaxedStance.ts` lays a relaxed stand
+  over it, weighted by the idle's blend weight so cross-fades stay smooth:
+  hips and shoulders squared, ankles 0.1 m either side of centre with a
+  4 cm stagger and toes slightly out (two-bone IK; feet keep the clip's
+  flat orientation), arms hanging with soft elbows, fists opened 65% toward
+  the rest pose, gaze lifted toward level. The breathing in the spine stays.
+- `slimLimbs` pulls vertices toward their bone axis in the bind pose
+  (upper arms 0.8, forearms 0.86, thighs/calves 0.9, neck 0.86) — joints,
+  bone lengths and animation unchanged. `loosenClothes` stands the painted
+  jeans (straight cut, wider toward the hem) and tee (fuller over the waist)
+  off the skin. Brows now take the hair colour (they rendered white).
+- Checks (per-frame, ball of each foot vs the ground): walk 0.5–4 cm,
+  sprint −0.3 to 28 cm (airborne strides), walk→idle and sprint→idle
+  transitions 1–5 cm settling to 1.5 cm. The bike pose is unchanged (hands
+  on grips, feet on pedals) and the stance is restored after dismounting.
+
+**Frame times** (`frame-times.json`, avg / p95 ms, draw calls):
+
+| View | Before | After | Calls |
+|---|---|---|---|
+| Old Main | 11.21 / 12.8 | 11.53 / 14.5 | 606 → 706 |
+| HUB | 12.57 / 15.2 | 13.56 / 17.1 | 605 → 727 |
+| Pattee | 10.02 / 11.9 | 10.20 / 11.8 | 452 → 521 |
+| Westgate | 8.92 / 10.0 | 10.45 / 13.8 | 432 → 486 |
+| Creamery | 10.21 / 12.6 | 9.30 / 10.7 | 438 → 506 |
+| Pollock Rd | 8.62 / 9.7 | 8.72 / 9.8 | 400 → 441 |
+| East street | 10.18 / 11.6 | 11.04 / 11.8 | 552 → 661 |
+| To Creamery | 9.76 / 10.8 | 10.61 / 11.9 | 513 → 610 |
+| To stadium | 6.78 / 8.8 | 6.50 / 7.6 | 200 → 207 |
+
+The extra calls are the entrances' door and frame materials (merged per
+chunk, so about two to four per visible chunk); folding them into one
+vertex-coloured material would recover most of them.
+
+**Remaining gaps**
+- The free UBC pack only has "superhero" bodies; the slimming and loose fit
+  soften it, but the head and torso sculpt still read athletic, and the
+  clothes are painted (no separate garment meshes, no sleeves or hems in
+  silhouette). A natural-build CC0 body with modelled clothes on the same
+  rig would be the real fix.
+- No relaxed idle exists in the free animation library; the stance layer
+  stands in for one.
+- Brick façades shimmer (moiré) at grazing angles on long walls (the HUB
+  north wall), even with 8× anisotropy.
+- Entrances come from footway ends only; buildings whose doors no mapped
+  walk reaches have none, and roof equipment / parapet detail on ordinary
+  buildings is unchanged.
