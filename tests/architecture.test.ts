@@ -22,7 +22,7 @@ import {
 } from '../src/world/campus/landmarks/OldMain';
 import { loadPublicTerrain } from './helpers/loadTerrain';
 import { TerrainSampler } from '../src/world/terrain/TerrainSampler';
-import { pointInSolid } from '../src/world/Collision';
+import { footprintAppliesAt, moveCircleWithCollisions, pointInSolid } from '../src/world/Collision';
 import type { WorldBuilding } from '../src/data/WorldData';
 
 function squareBuilding(overrides: Partial<WorldBuilding> = {}): WorldBuilding {
@@ -255,6 +255,38 @@ describe('campus generation with architecture', () => {
     cx /= willardFp!.vertices.length;
     cz /= willardFp!.vertices.length;
     expect(pointInSolid({ x: cx, z: cz }, willardFp!)).toBe(true);
+
+    // A building=roof shelter (by the lawn at -70, 192) is a canopy on
+    // posts: you can walk under the roof, but each post still blocks.
+    const canopy = world.buildings.find((b) => b.id === 'w431253571')!;
+    expect(canopy.building).toBe('roof');
+    const ring = canopy.footprint.outer;
+    const ccx = ring.reduce((s, p) => s + p[0]!, 0) / ring.length;
+    const ccz = ring.reduce((s, p) => s + p[1]!, 0) / ring.length;
+    const groundY = sampler.sample(ccx, ccz);
+    const atGround = detailed.collisionFootprints.filter((fp) => footprintAppliesAt(fp, groundY));
+    expect(atGround.some((fp) => pointInSolid({ x: ccx, z: ccz }, fp))).toBe(false);
+    const posts = detailed.collisionFootprints.filter((fp) => fp.id.startsWith('w431253571:post'));
+    expect(posts.length).toBeGreaterThanOrEqual(4);
+    for (const post of posts) {
+      const px = post.vertices.reduce((s, v) => s + v.x, 0) / post.vertices.length;
+      const pz = post.vertices.reduce((s, v) => s + v.z, 0) / post.vertices.length;
+      expect(footprintAppliesAt(post, sampler.sample(px, pz))).toBe(true);
+      // Walking straight at a post from 2 m away stops short of it.
+      let body = { x: px, z: pz + 2 };
+      for (let i = 0; i < 12; i++) {
+        body = moveCircleWithCollisions({ position: body, radius: 0.35, y: groundY }, { x: 0, z: -0.25 }, atGround).position;
+      }
+      expect(Math.hypot(body.x - px, body.z - pz)).toBeGreaterThan(0.4);
+    }
+    // Walking north through the shelter along a line clear of the posts.
+    const postXs = posts.map((p) => p.vertices.reduce((s, v) => s + v.x, 0) / p.vertices.length);
+    const laneX = [0, 0.8, -0.8, 1.6, -1.6].map((d) => ccx + d).find((x) => postXs.every((px) => Math.abs(px - x) > 0.8))!;
+    let walker = { x: laneX, z: ccz + 8 };
+    for (let i = 0; i < 64; i++) {
+      walker = moveCircleWithCollisions({ position: walker, radius: 0.35, y: groundY }, { x: 0, z: -0.25 }, atGround).position;
+    }
+    expect(walker.z).toBeLessThan(ccz - 4);
 
     const basic = generateBuildings(world, materials, sampler, { detailed: false });
     expect(basic.detailed).toBe(false);

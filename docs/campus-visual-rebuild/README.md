@@ -421,3 +421,34 @@ The loader skips any fill whose neighbouring path or road no longer exists.
 Vitest now uses half the cores (`maxWorkers: '50%'`). Several files build the whole
 campus synchronously. With one worker per core on a busy machine they ran 3–8×
 slower, hit the 60 s test timeout and the worker's `onTaskUpdate` RPC timeout.
+
+## Route verification (`verify/`)
+
+**Pavement fills compared with aerial imagery.** I checked 19 of the 263 fills against Esri World Imagery and found no false positives:
+- 15 picked to cover each kind of place: crosswalks, building edges, the Old Main east steps, the Arboretum children's garden, long strips along roads, and compact pockets near planting;
+- 4 chosen at random.
+
+Every long road-side strip I checked was a sidewalk running to the kerb, not a grass verge. The one fill beside a planted island in a residential court is 4 m from the island, on asphalt. The rule was not changed.
+`tools/geo/test_audit_routes.py` adds regression checks:
+- a gap where walks meet is filled;
+- a mapped bed stays grass;
+- a tree pit stays grass;
+- a real lawn is never paved.
+
+`architecture.test.ts` checks that a `building=roof` shelter lets you walk underneath while its posts block.
+
+**Old Main south-west approach, on foot and by bike.** The footway from the lawn at (−23.5, 44.3) climbs two short OpenStreetMap step flights, then runs straight into the stair flight beside the west pavilion. The flight climbs to the terrace arm (2.95 m) and continues along the wing to the main terrace in front of the portico. The aerial imagery shows the same layout: a concrete walk curving to the terrace's south-west corner, with steps beside the wing. A scripted check reported a false drop off the terrace: the debug teleport `setGameplayView` puts the player at ground level. Scripted walks must turn with `setFraming({yaw})`.
+
+**Routes between landmarks.** I took the shortest footway routes from the path network and walked each one on foot, waypoint by waypoint, with no blocked legs and a foot gap of 0:
+- Old Main → HUB (360 m);
+- HUB → Creamery (910 m);
+- Old Main → Westgate (710 m);
+- Creamery → Beaver Stadium (1.1 km).
+
+I also rode 84 straight sections of these routes by bike with no stalls.
+
+| | |
+|---|---|
+| ![](verify/1-oldmain-sw-approach.jpg) Old Main SW walk leading to the flight | ![](verify/2-oldmain-sw-flight.jpg) Flight up to the terrace arm |
+| ![](verify/3-canopy-walk-under.jpg) Roof shelter: walk under, posts block | ![](verify/4-paved-crossing-corner.jpg) Brick crossing corner, formerly a grass wedge |
+| ![](verify/5-route-to-stadium.jpg) Route to Beaver Stadium | |
