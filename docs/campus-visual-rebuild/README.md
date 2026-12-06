@@ -501,6 +501,23 @@ student. Gameplay camera, High preset, 1280×720 at DPR 2 (2560×1440), 14:00.
   transitions 1–5 cm settling to 1.5 cm. The bike pose is unchanged (hands
   on grips, feet on pedals) and the stance is restored after dismounting.
 
+**Walks** (player update with forward / sprint input, 1/15 s steps; ball of
+foot vs ground while walking, then 0.6 s stopped):
+
+| Section | Distance | Foot (cm) | Stop |
+|---|---|---|---|
+| Old Main lawn, walk 6 s | 9.6 m | 0.5–4.3 | idle, 1.4 |
+| Toward the Creamery, walk 8 s | 12.8 m | 1.0–3.7 | idle, 1.5 |
+| Toward the Creamery, sprint 4 s | 27.2 m | (airborne strides) | idle, 1.6 |
+| Toward the stadium, walk 8 s | 12.8 m | 0.8–3.6 | idle, 1.4 |
+| HUB lawn, walk 6 s | 9.6 m | −5.0–5.6 (toe over a walk's sloped edge) | idle, 0.9 |
+| Pollock Road, sprint 6 s | 40.8 m | (airborne strides) | idle, 1.0 |
+
+Live keyboard walking was not possible this pass: the browser pane ran as a
+background page (about 4 frames a second), and the debug stepper overrides
+held keys. Typecheck, 161 vitest tests, 22 geo tests and the build pass with
+the game idle.
+
 **Frame times** (`frame-times.json`, avg / p95 ms, draw calls):
 
 | View | Before | After | Calls |
