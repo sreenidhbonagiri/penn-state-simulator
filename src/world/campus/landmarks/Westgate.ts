@@ -107,9 +107,28 @@ const CURTAIN_ARCH: FacadeArchetype = {
   winW: 1.52,
 };
 
+/**
+ * East atrium (walk-frame t/w): a double-height public hall south of the
+ * passage with the grand stair up to the bridge level and the café at its
+ * foot, entered through a glazed south front. Viñoly's interior photos show
+ * a straight stair with solid white balustrades along tall glazing in a
+ * skylit hall, polished pale stone floors, café tables at the stair foot and
+ * white ceilings with round downlights. Its plan position is an approximation
+ * (the public tour plan could not be read); sizes follow the photos.
+ */
+const ATRIUM_T0 = 150;
+const ATRIUM_T1 = 178;
+const STAIR_T = 158;
+const STAIR_HALF = 1.9;
+const STAIR_RISE = 0.166;
+const STAIR_GOING = 0.3;
+const ENTRY_T = 166;
+const ENTRY_HALF = 2.2;
+/** Bridge glazing: the north side leans out by this much at the ceiling. */
+const SLOPE_OUT = 1.4;
+
 const BRICK = 0x7e4234;
 const PANEL = 0xb6bcc1;
-const TUBE_FRAME = 0x9aa2a8;
 
 type P2 = [number, number];
 type V3 = [number, number, number];
@@ -126,14 +145,15 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const brick = facade.get('brick');
   // Warm passage soffit and its light rows; LED strip under the coping.
   // Pale cream ceiling panels, washed warm by the downlights at night.
-  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xe2dbcd, roughness: 0.55, emissive: 0xc9b089 });
+  // White ceiling panels (interior photos), warm only at night.
+  const soffitMat = new THREE.MeshStandardMaterial({ color: 0xf1f0eb, roughness: 0.55, emissive: 0xcfc9bb });
   soffitMat.userData.nightGlow = { day: 0.32, night: 0.55 };
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff6e4, roughness: 0.3, emissive: 0xffe6bf });
   lampMat.userData.nightGlow = { day: 0.12, night: 4.0 };
-  const jointMat = new THREE.MeshStandardMaterial({ color: 0xa79e8f, roughness: 0.9, emissive: 0x4a4034 });
+  const jointMat = new THREE.MeshStandardMaterial({ color: 0xb2b1ab, roughness: 0.9, emissive: 0x45443f });
   jointMat.userData.nightGlow = { day: 0.25, night: 0.5 };
-  // Concrete floor and pier brick read lit by the downlights after dark.
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0xd6c8af, roughness: 0.85, emissive: 0x9a7d58 });
+  // Polished pale stone floor (photos); pier brick reads lit after dark.
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xd9dad6, roughness: 0.3, metalness: 0.05, emissive: 0x6f6f6b });
   floorMat.userData.nightGlow = { day: 0, night: 0.6 };
   const litFacade = createFacadeMaterials();
   const litBrick = litFacade.get('brick');
@@ -143,7 +163,22 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const ledMat = new THREE.MeshStandardMaterial({ color: 0xf4f6ff, roughness: 0.4, emissive: 0xe8eeff });
   ledMat.userData.nightGlow = { day: 0.4, night: 2.6 };
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.45, metalness: 0.6 });
-  const ownMats = [soffitMat, lampMat, ledMat, steelMat, jointMat, doorMat, floorMat];
+  // Clear glazing you can see through (bridge, atrium front, balustrades).
+  const clearGlass = new THREE.MeshStandardMaterial({
+    color: 0x9db4bd,
+    roughness: 0.05,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mullionMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.4, metalness: 0.55 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xeeede8, roughness: 0.6 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.6 });
+  const menuMat = new THREE.MeshStandardMaterial({ color: 0x23272b, roughness: 0.5, emissive: 0x6b5a3e });
+  menuMat.userData.nightGlow = { day: 0.5, night: 1.2 };
+  const ownMats = [soffitMat, lampMat, ledMat, steelMat, jointMat, doorMat, floorMat, clearGlass, mullionMat, whiteMat, woodMat, menuMat];
 
   const pieces: ChunkMergePiece[] = [];
   const push = (
@@ -245,17 +280,31 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
       brick,
     );
   };
+  let atriumRing: P2[] = [];
   for (const half of [baseEast, baseWest]) {
     if (half.length < 3) continue;
-    const left = clipHalfPlane(half, (p) => wOf(p) - CORR_HALF);
+    const south = clipHalfPlane(half, (p) => wOf(p) - CORR_HALF);
     const right = clipHalfPlane(half, (p) => -wOf(p) - CORR_HALF);
+    // The east atrium is cut out of the south block, full depth to the facade.
+    const lefts =
+      half === baseEast
+        ? [
+            clipHalfPlane(south, (p) => ATRIUM_T0 - tOf(p)),
+            clipHalfPlane(south, (p) => tOf(p) - ATRIUM_T1),
+          ]
+        : [south];
+    if (half === baseEast) {
+      atriumRing = clipHalfPlane(clipHalfPlane(south, (p) => tOf(p) - ATRIUM_T0), (p) => ATRIUM_T1 - tOf(p));
+    }
     const mid = clipHalfPlane(
       clipHalfPlane(half, (p) => wOf(p) + CORR_HALF),
       (p) => CORR_HALF - wOf(p),
     );
-    baseWalls(left);
+    for (const left of lefts) {
+      baseWalls(left);
+      solid(left);
+    }
     baseWalls(right);
-    solid(left);
     solid(right);
     if (mid.length >= 3) {
       // Under the passage: solid to the deck; over it: the upper floor.
@@ -370,29 +419,54 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const soffitRing = strip(tIn - 0.2, tOut + 0.2, -CORR_HALF, CORR_HALF);
   push(buildFootprintLid({ outer: soffitRing, holes: [] }, soffitY, 'down'), soffitMat, false);
   buildPassageInterior();
-  // Over the road: glass sides, a metal roof, a dark recess up to the ribbon.
-  const tube = strip(tRoadA - 0.6, tRoadB + 0.6, -CORR_HALF, CORR_HALF);
-  push(
-    keepByNormal(
-      buildFacadeWalls(
-        { outer: tube, holes: [] },
-        {
-          bottomY: deckY,
-          baseY: deckY,
-          topY: soffitY,
-          archetype: FACADE_ARCHETYPES.modern_glass,
-          levels: 1,
-          seed: 0.12,
-          wallColor: new THREE.Color(TUBE_FRAME),
-        },
-      ),
-      (nx, nz) => Math.abs(nx * dir[0] + nz * dir[1]) < 0.5,
-    ),
-    smooth,
+  // Over the road: clear glass both sides (the north wall leaning out, with a
+  // skylight strip where it meets the ceiling, as in Viñoly's bridge photo),
+  // aluminium mullions and transoms, a metal roof, a dark recess to the ribbon.
+  const tb0 = tRoadA - 0.6;
+  const tb1 = tRoadB + 0.6;
+  const glazing = new QuadMesher();
+  const mullions = new QuadMesher();
+  const V3at = (t: number, w: number, y: number): V3 => {
+    const p = at(t, w);
+    return [p[0], y, p[1]];
+  };
+  const bridgeH = soffitY - deckY;
+  // wAt(sgn, f): the glass line at height fraction f (north side leans out).
+  const wAt = (sgn: number, f: number) => (sgn < 0 ? -CORR_HALF - SLOPE_OUT * f : CORR_HALF);
+  for (const sgn of [-1, 1]) {
+    glazing.quad(
+      V3at(tb0, wAt(sgn, 0), deckY),
+      V3at(tb1, wAt(sgn, 0), deckY),
+      V3at(tb1, wAt(sgn, 1), soffitY),
+      V3at(tb0, wAt(sgn, 1), soffitY),
+      [side[0] * sgn, 0, side[1] * sgn],
+    );
+    for (let t = tb0; t <= tb1 + 1e-6; t += (tb1 - tb0) / Math.round((tb1 - tb0) / 1.6)) {
+      mullions.bar(V3at(t, wAt(sgn, 0), deckY), V3at(t, wAt(sgn, 1), soffitY), 0.045);
+    }
+    for (const f of [0, 0.08, 1 / 3, 2 / 3, 1]) {
+      mullions.bar(V3at(tb0, wAt(sgn, f), deckY + bridgeH * f), V3at(tb1, wAt(sgn, f), deckY + bridgeH * f), f === 0.08 ? 0.03 : 0.05);
+    }
+  }
+  // Skylight strip between the ceiling edge and the leaning glass.
+  glazing.quad(
+    V3at(tb0, -CORR_HALF, soffitY),
+    V3at(tb1, -CORR_HALF, soffitY),
+    V3at(tb1, -CORR_HALF - SLOPE_OUT, soffitY),
+    V3at(tb0, -CORR_HALF - SLOPE_OUT, soffitY),
+    [0, 1, 0],
   );
-  push(buildFootprintLid({ outer: tube, holes: [] }, soffitY + 0.25, 'up'), materials.roofs.metal, false);
+  for (let t = tb0; t <= tb1 + 1e-6; t += 3.2) {
+    mullions.bar(V3at(t, -CORR_HALF, soffitY + 0.02), V3at(t, -CORR_HALF - SLOPE_OUT, soffitY + 0.02), 0.04);
+  }
+  push(glazing.geometry(), clearGlass, false);
+  push(mullions.geometry(), mullionMat);
+  // Roof over the bridge (and its skylight frame), fascia around it.
+  const tube = strip(tb0, tb1, -CORR_HALF - SLOPE_OUT, CORR_HALF);
+  const tubeRoof = strip(tb0, tb1, -CORR_HALF, CORR_HALF);
+  push(buildFootprintLid({ outer: tubeRoof, holes: [] }, soffitY + 0.25, 'up'), materials.roofs.metal, false);
   push(plainWalls(tube, soffitY, soffitY + 0.25, true), materials.frame);
-  const recess = strip(tRoadA - 0.6, tRoadB + 0.6, -CORR_HALF + 1.2, CORR_HALF - 1.2);
+  const recess = strip(tb0, tb1, -CORR_HALF + 1.2, CORR_HALF - 1.2);
   push(plainWalls(recess, soffitY + 0.25, y0 + BASE_TOP + 0.05, true), materials.roofs.slate, false);
   for (const sgn of [1, -1]) {
     // Glass sides stop walkers on the bridge, not traffic beneath it.
@@ -416,7 +490,12 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
       for (const [k, w] of [-4.5, -1.5, 1.5, 4.5].entries()) {
         const tt = t + (k % 2) * 2.1;
         if (tt > tOut - 1) continue;
-        flat(lamps, tt - 0.24, tt + 0.24, w - 0.24, w + 0.24, ly, false);
+        // Round downlights (photos): an octagon as three quads.
+        const r = 0.24;
+        const k2 = r * 0.4142;
+        flat(lamps, tt - k2, tt + k2, w - r, w + r, ly, false);
+        lamps.quad(V(tt - r, w - k2, ly), V(tt - k2, w - r, ly), V(tt - k2, w + r, ly), V(tt - r, w + k2, ly), [0, -1, 0]);
+        lamps.quad(V(tt + k2, w - r, ly), V(tt + r, w - k2, ly), V(tt + r, w + k2, ly), V(tt + k2, w + r, ly), [0, -1, 0]);
       }
     }
     for (let t = tIn + 0.5; t < tOut; t += 4.2) flat(joints, t - 0.015, t + 0.015, -CORR_HALF, CORR_HALF, soffitY - 0.01, false);
@@ -435,7 +514,8 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
     // gridded floor-to-ceiling curtain behind big brick piers with picnic
     // tables; the other a glass wall with silver horizontal bands.
     const inBase = (p: P2) =>
-      (baseEast.length >= 3 && pointInRing(p, baseEast)) || (baseWest.length >= 3 && pointInRing(p, baseWest));
+      !(atriumRing.length >= 3 && pointInRing(p, atriumRing)) &&
+      ((baseEast.length >= 3 && pointInRing(p, baseEast)) || (baseWest.length >= 3 && pointInRing(p, baseWest)));
     const runs = (sgn: number): Array<[number, number]> => {
       const out: Array<[number, number]> = [];
       let start: number | null = null;
@@ -611,6 +691,236 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   push(led.geometry(), ledMat, false);
   push(rail.geometry(), steelMat);
 
+  // ---- East atrium: grand stair to the bridge level, café, glazed front. ----
+  const paved: number[][][] = [];
+  if (atriumRing.length >= 3) buildAtrium();
+
+  function buildAtrium(): void {
+    const ring = atriumRing;
+    const V = (t: number, w: number, y: number): V3 => {
+      const p = at(t, w);
+      return [p[0], y, p[1]];
+    };
+    const flatQ = (m: QuadMesher, t0: number, t1: number, w0: number, w1: number, y: number, up: boolean) =>
+      m.quad(V(t0, w0, y), V(t1, w0, y), V(t1, w1, y), V(t0, w1, y), [0, up ? 1 : -1, 0]);
+    const box = (m: QuadMesher, t0: number, t1: number, w0: number, w1: number, ya: number, yb: number) => {
+      const c = (t: number, w: number, y: number) => V(t, w, y);
+      m.quad(c(t0, w0, yb), c(t1, w0, yb), c(t1, w1, yb), c(t0, w1, yb), [0, 1, 0]);
+      m.quad(c(t0, w0, ya), c(t1, w0, ya), c(t1, w0, yb), c(t0, w0, yb), [-side[0], 0, -side[1]]);
+      m.quad(c(t0, w1, ya), c(t1, w1, ya), c(t1, w1, yb), c(t0, w1, yb), [side[0], 0, side[1]]);
+      m.quad(c(t0, w0, ya), c(t0, w1, ya), c(t0, w1, yb), c(t0, w0, yb), [-dir[0], 0, -dir[1]]);
+      m.quad(c(t1, w0, ya), c(t1, w1, ya), c(t1, w1, yb), c(t1, w0, yb), [dir[0], 0, dir[1]]);
+    };
+    const rectRing = (t0: number, t1: number, w0: number, w1: number): P2[] => strip(t0, t1, w0, w1);
+
+    // Level floor just above the highest ground inside (the site falls south).
+    let floorY = -Infinity;
+    for (let t = ATRIUM_T0; t <= ATRIUM_T1; t += 2) {
+      for (let w = CORR_HALF; w <= 40; w += 2) {
+        const p = at(t, w);
+        if (pointInRing(p, ring)) floorY = Math.max(floorY, sampleGround(p[0], p[1]));
+      }
+    }
+    floorY += 0.03;
+    const ceilY = y0 + BASE_TOP - 0.02;
+    push(buildFootprintLid({ outer: ring, holes: [] }, floorY, 'up'), floorMat);
+    const c: P2 = [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length];
+    walkDecks.push({ ax: c[0], az: c[1], bx: c[0] + 1, bz: c[1], halfWidth: 0, ya: floorY, yb: floorY, polygon: ring });
+    paved.push(ring);
+
+    // Outer (south) edge: the edges not on the two cuts or the passage line.
+    const outer: Array<[P2, P2]> = [];
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i]!;
+      const q = ring[(i + 1) % ring.length]!;
+      const onCut = (x: P2, y: P2, f: (z: P2) => number, v: number) => Math.abs(f(x) - v) < 0.05 && Math.abs(f(y) - v) < 0.05;
+      if (onCut(p, q, tOf, ATRIUM_T0) || onCut(p, q, tOf, ATRIUM_T1) || onCut(p, q, wOf, CORR_HALF)) continue;
+      if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.05) continue;
+      outer.push([p, q]);
+    }
+    const max = (a: number, b: number) => (a > b ? a : b);
+
+    // Fine joints in the stone floor; white ceiling with skylight strips.
+    const joints = new QuadMesher();
+    const lights = new QuadMesher();
+    const ceiling = new QuadMesher();
+    const maxW = Math.max(...ring.map(wOf));
+    for (let t = ATRIUM_T0 + 1.5; t < ATRIUM_T1; t += 3) flatQ(joints, t - 0.012, t + 0.012, CORR_HALF, maxW, floorY + 0.004, true);
+    for (let w = CORR_HALF + 3; w < maxW; w += 3) flatQ(joints, ATRIUM_T0, ATRIUM_T1, w - 0.012, w + 0.012, floorY + 0.004, true);
+    push(buildFootprintLid({ outer: ring, holes: [] }, ceilY, 'down'), soffitMat, false);
+    for (const w of [9.5, 15, 20.5]) flatQ(lights, ATRIUM_T0 + 2, ATRIUM_T1 - 2, w - 0.9, w + 0.9, ceilY - 0.03, false);
+    push(lights.geometry(), lampMat, false);
+    push(ceiling.geometry(), soffitMat, false);
+
+    // Glazed south front with an open entrance in the middle.
+    const front = new QuadMesher();
+    const frame = new QuadMesher();
+    const inward: P2 = [-side[0], -side[1]];
+    const doorT0 = ENTRY_T - ENTRY_HALF;
+    const doorT1 = ENTRY_T + ENTRY_HALF;
+    const headY = floorY + 2.9;
+    let doorMid: P2 | null = null;
+    for (const [p, q] of outer) {
+      const tp = tOf(p);
+      const tq = tOf(q);
+      const point = (t: number): P2 => {
+        const f = (t - tp) / (tq - tp || 1);
+        return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+      };
+      const vy = (pt: P2, y: number): V3 => [pt[0], y, pt[1]];
+      const lo = Math.min(tp, tq);
+      const hi = Math.max(tp, tq);
+      const cuts = [lo, max(lo, Math.min(hi, doorT0)), max(lo, Math.min(hi, doorT1)), hi];
+      for (let k = 0; k < 3; k++) {
+        const a = cuts[k]!;
+        const b = cuts[k + 1]!;
+        if (b - a < 0.05) continue;
+        const door = k === 1;
+        const pa = point(a);
+        const pb = point(b);
+        front.quad(vy(pa, door ? headY : floorY - 0.4), vy(pb, door ? headY : floorY - 0.4), vy(pb, ceilY), vy(pa, ceilY), [side[0], 0, side[1]]);
+        if (door) {
+          doorMid = point((a + b) / 2);
+          frame.bar(vy(pa, floorY), vy(pa, headY), 0.06);
+          frame.bar(vy(pb, floorY), vy(pb, headY), 0.06);
+          frame.bar(vy(pa, headY), vy(pb, headY), 0.08);
+          // Canopy over the doors.
+          const o = 1.6;
+          const ca: P2 = [pa[0] - inward[0] * o, pa[1] - inward[1] * o];
+          const cb: P2 = [pb[0] - inward[0] * o, pb[1] - inward[1] * o];
+          frame.quad(vy(pa, headY + 0.5), vy(pb, headY + 0.5), vy(cb, headY + 0.5), vy(ca, headY + 0.5), [0, 1, 0]);
+          frame.quad(vy(pa, headY + 0.42), vy(pb, headY + 0.42), vy(cb, headY + 0.42), vy(ca, headY + 0.42), [0, -1, 0]);
+          continue;
+        }
+        const strips = Math.max(1, Math.round((b - a) / 1.6));
+        for (let j = 0; j <= strips; j++) {
+          const pt = point(a + ((b - a) * j) / strips);
+          frame.bar(vy(pt, floorY - 0.4), vy(pt, ceilY), 0.05);
+        }
+        // Wall line for collision, a hand's width inside the glass.
+        const w0: P2 = [pa[0] + inward[0] * 0.3, pa[1] + inward[1] * 0.3];
+        const w1: P2 = [pb[0] + inward[0] * 0.3, pb[1] + inward[1] * 0.3];
+        solid([pa, pb, w1, w0]);
+      }
+      for (const y of [floorY + 0.12, headY, floorY + 6.2, floorY + 9.4]) {
+        if (y < ceilY - 0.3) frame.bar(vy(point(lo), y), vy(point(hi), y), y === headY ? 0.06 : 0.04);
+      }
+    }
+    push(front.geometry(), clearGlass, false);
+    push(frame.geometry(), mullionMat);
+
+    // Entrance steps down to the ground outside the doors.
+    if (doorMid) {
+      const wEdge = wOf(doorMid);
+      const out = at(ENTRY_T, wEdge + 3.5);
+      const gOut = sampleGround(out[0], out[1]);
+      const rise = floorY - gOut;
+      if (rise > 0.12) {
+        const n = Math.ceil(rise / 0.16);
+        const going = 0.33;
+        const steps = new QuadMesher();
+        for (let i = 0; i < n; i++) {
+          const top = floorY - (rise * i) / n;
+          box(steps, ENTRY_T - ENTRY_HALF, ENTRY_T + ENTRY_HALF, wEdge + i * going, wEdge + (i + 1) * going, gOut - 0.4, top);
+        }
+        push(steps.geometry(), materials.trim);
+        const s0 = at(ENTRY_T, wEdge + n * going);
+        const s1 = at(ENTRY_T, wEdge - 0.05);
+        walkDecks.push({ ax: s0[0], az: s0[1], bx: s1[0], bz: s1[1], halfWidth: ENTRY_HALF, ya: gOut, yb: floorY });
+      }
+    }
+
+    // Grand stair from the hall floor up to the passage deck.
+    const nSteps = Math.max(4, Math.round((deckY - floorY) / STAIR_RISE));
+    const rise = (deckY - floorY) / nSteps;
+    const wFoot = CORR_HALF + nSteps * STAIR_GOING;
+    const treads = new QuadMesher();
+    const white = new QuadMesher();
+    const rails = new QuadMesher();
+    for (let i = 0; i < nSteps; i++) {
+      const wa = wFoot - (i + 1) * STAIR_GOING;
+      const wb = wFoot - i * STAIR_GOING;
+      const yTop = floorY + (i + 1) * rise;
+      flatQ(treads, STAIR_T - STAIR_HALF, STAIR_T + STAIR_HALF, wa, wb, yTop, true);
+      white.quad(V(STAIR_T - STAIR_HALF, wb, yTop - rise), V(STAIR_T + STAIR_HALF, wb, yTop - rise), V(STAIR_T + STAIR_HALF, wb, yTop), V(STAIR_T - STAIR_HALF, wb, yTop), [side[0], 0, side[1]]);
+    }
+    for (const sgn of [-1, 1]) {
+      const tIn = STAIR_T + sgn * STAIR_HALF;
+      const tOutB = STAIR_T + sgn * (STAIR_HALF + 0.16);
+      const top = (w: number) => floorY + ((wFoot - w) / (wFoot - CORR_HALF)) * (deckY - floorY) + 1.0;
+      for (const [tt, face] of [
+        [tIn, -sgn],
+        [tOutB, sgn],
+      ] as const) {
+        white.quad(V(tt, wFoot, floorY), V(tt, CORR_HALF, floorY), V(tt, CORR_HALF, top(CORR_HALF)), V(tt, wFoot, top(wFoot)), [dir[0] * face, 0, dir[1] * face]);
+      }
+      white.quad(V(tIn, wFoot, top(wFoot)), V(tIn, CORR_HALF, top(CORR_HALF)), V(tOutB, CORR_HALF, top(CORR_HALF)), V(tOutB, wFoot, top(wFoot)), [0, 1, 0]);
+      white.quad(V(tIn, wFoot, floorY), V(tOutB, wFoot, floorY), V(tOutB, wFoot, top(wFoot)), V(tIn, wFoot, top(wFoot)), [side[0], 0, side[1]]);
+      const tm = (tIn + tOutB) / 2;
+      rails.bar(V(tm, wFoot + 0.1, top(wFoot) + 0.02), V(tm, CORR_HALF, top(CORR_HALF) + 0.02), 0.035);
+      solid(rectRing(Math.min(tIn, tOutB), Math.max(tIn, tOutB), CORR_HALF, wFoot));
+    }
+    // Under the stair: closed white side down to the floor is the balustrade.
+    const sa = at(STAIR_T, wFoot);
+    const sb = at(STAIR_T, CORR_HALF - 0.05);
+    walkDecks.push({ ax: sa[0], az: sa[1], bx: sb[0], bz: sb[1], halfWidth: STAIR_HALF, ya: floorY, yb: deckY });
+    push(treads.geometry(), floorMat);
+    push(white.geometry(), whiteMat);
+
+    // Glass balustrade along the deck edge, open at the stair head.
+    const balT: Array<[number, number]> = [
+      [ATRIUM_T0, STAIR_T - STAIR_HALF - 0.16],
+      [STAIR_T + STAIR_HALF + 0.16, ATRIUM_T1],
+    ];
+    const bal = new QuadMesher();
+    const wb = CORR_HALF + 0.3;
+    for (const [t0, t1] of balT) {
+      bal.quad(V(t0, wb, deckY), V(t1, wb, deckY), V(t1, wb, deckY + 1.07), V(t0, wb, deckY + 1.07), [side[0], 0, side[1]]);
+      rails.bar(V(t0, wb, deckY + 1.07), V(t1, wb, deckY + 1.07), 0.03);
+      for (let t = t0; t <= t1 + 1e-6; t += (t1 - t0) / Math.max(1, Math.round((t1 - t0) / 1.5))) rails.bar(V(t, wb, deckY), V(t, wb, deckY + 1.07), 0.02);
+      solid(rectRing(t0, t1, CORR_HALF + 0.15, CORR_HALF + 0.4), { minY: deckY - 1.5 });
+    }
+    push(bal.geometry(), clearGlass, false);
+    push(rails.geometry(), steelMat);
+
+    // Café at the stair foot: counter against the wall under the passage,
+    // lit menu boards above it, bistro tables in the hall.
+    const cafe = new QuadMesher();
+    const counterTop = new QuadMesher();
+    const menu = new QuadMesher();
+    const chairs = new QuadMesher();
+    const ct0 = 167.5;
+    const ct1 = ATRIUM_T1 - 1.5;
+    box(cafe, ct0, ct1, CORR_HALF + 1.4, CORR_HALF + 2.3, floorY, floorY + 1.0);
+    box(counterTop, ct0 - 0.05, ct1 + 0.05, CORR_HALF + 1.35, CORR_HALF + 2.4, floorY + 1.0, floorY + 1.06);
+    box(cafe, ct0, ct1, CORR_HALF + 0.02, CORR_HALF + 0.55, floorY, floorY + 0.95);
+    box(counterTop, ct0, ct1, CORR_HALF + 0.02, CORR_HALF + 0.6, floorY + 0.95, floorY + 0.99);
+    for (let t = ct0 + 0.3; t < ct1 - 1; t += 2.4) {
+      menu.quad(V(t, CORR_HALF + 0.03, floorY + 1.55), V(t + 2.0, CORR_HALF + 0.03, floorY + 1.55), V(t + 2.0, CORR_HALF + 0.03, floorY + 2.25), V(t, CORR_HALF + 0.03, floorY + 2.25), [side[0], 0, side[1]]);
+    }
+    solid(rectRing(ct0, ct1, CORR_HALF, CORR_HALF + 2.4));
+    for (const t of [170.5, 174.5]) {
+      for (const w of [12, 15.5, 19, 22.5]) {
+        const p = at(t, w);
+        if (!pointInRing(p, ring)) continue;
+        box(counterTop, t - 0.4, t + 0.4, w - 0.4, w + 0.4, floorY + 0.72, floorY + 0.76);
+        box(chairs, t - 0.05, t + 0.05, w - 0.05, w + 0.05, floorY, floorY + 0.72);
+        for (const sgn of [-1, 1]) {
+          const tc = t + sgn * 0.75;
+          box(chairs, tc - 0.22, tc + 0.22, w - 0.22, w + 0.22, floorY + 0.44, floorY + 0.48);
+          box(chairs, tc + sgn * 0.2 - 0.03, tc + sgn * 0.2 + 0.03, w - 0.22, w + 0.22, floorY + 0.48, floorY + 0.9);
+          for (const dw of [-0.18, 0.18]) box(chairs, tc - 0.02, tc + 0.02, w + dw - 0.02, w + dw + 0.02, floorY, floorY + 0.44);
+        }
+        solid(rectRing(t - 0.45, t + 0.45, w - 0.45, w + 0.45));
+      }
+    }
+    push(cafe.geometry(), woodMat);
+    push(counterTop.geometry(), whiteMat);
+    push(menu.geometry(), menuMat, false);
+    push(chairs.geometry(), woodMat);
+    push(joints.geometry(), jointMat, false);
+  }
+
   // ---- Brick box columns through and above the ribbon. ----
   const crossesWalk = (ring: P2[]) => {
     const ws = ring.map(wOf);
@@ -663,6 +973,7 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
     extraCollisionLimits,
     walkDecks,
     replaceOutlineCollision: true,
+    paved,
   };
 }
 
