@@ -2,6 +2,7 @@ import { applyRealisticHeights } from './buildingHeights';
 import { restoreCoveredRoads } from './coveredRoads';
 import {
   WORLD_DATA_SCHEMA_VERSION,
+  type PavementFill,
   type RingPolygon,
   type WorldData,
 } from './WorldData';
@@ -105,5 +106,28 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   const data = validateWorldData(json);
   applyRealisticHeights(data);
   restoreCoveredRoads(data);
+  try {
+    const fills = await fetch(url.replace(/world\.json$/, 'pavement-fills.json'));
+    if (fills.ok) attachPavementFills(data, await fills.json());
+  } catch {
+    // Optional derived data: the map still works without it.
+  }
   return data;
+}
+
+/** Attach pavement fills from pavement-fills.json, skipping malformed ones. */
+export function attachPavementFills(data: WorldData, json: unknown): number {
+  const list = (json as { fills?: unknown } | null)?.fills;
+  if (!Array.isArray(list)) return 0;
+  const ids = new Set([...data.paths, ...data.roads].map((p) => p.id));
+  data.pavementFills = list.filter(
+    (f): f is PavementFill =>
+      !!f &&
+      typeof f.id === 'string' &&
+      typeof f.neighbour === 'string' &&
+      ids.has(f.neighbour) &&
+      Array.isArray(f.outer) &&
+      f.outer.length >= 3,
+  );
+  return data.pavementFills.length;
 }

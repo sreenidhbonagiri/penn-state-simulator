@@ -79,6 +79,48 @@ export interface BuildingGenerationOptions {
 }
 
 const PLAYER_CLEARANCE = 2.0;
+/** Canopy roofs: lowest top, slab depth and post size (m). */
+const CANOPY_MIN_TOP = 3.2;
+const CANOPY_SLAB = 0.35;
+const CANOPY_POST = 0.22;
+const CANOPY_POST_SPACING = 6;
+
+function isCanopy(b: WorldBuilding): boolean {
+  return (b.building === 'roof' || b.building === 'carport') && (b.minHeight ?? 0) < PLAYER_CLEARANCE;
+}
+
+/** Posts just inside each corner, plus intermediate ones along long edges. */
+function canopyPosts(ring: number[][]): Array<[number, number]> {
+  let cx = 0;
+  let cz = 0;
+  const n = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1]
+    ? ring.length - 1
+    : ring.length;
+  for (let i = 0; i < n; i++) {
+    cx += ring[i]![0]!;
+    cz += ring[i]![1]!;
+  }
+  cx /= n;
+  cz /= n;
+  const inset = (x: number, z: number): [number, number] => {
+    const d = Math.hypot(cx - x, cz - z) || 1;
+    const k = Math.min(0.35, d * 0.5) / d;
+    return [x + (cx - x) * k, z + (cz - z) * k];
+  };
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    out.push(inset(a[0]!, a[1]!));
+    const len = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!);
+    const extra = Math.floor(len / CANOPY_POST_SPACING);
+    for (let k = 1; k <= extra; k++) {
+      const t = k / (extra + 1);
+      out.push(inset(a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t));
+    }
+  }
+  return out.slice(0, 40);
+}
 const FOUNDATION_MIN = 0.75;
 const FOUNDATION_MAX = 3.0;
 
@@ -304,9 +346,41 @@ export function generateBuildings(
   const insetIds = findCoplanarInsets(data.buildings.filter((b) => !replacedIds.has(b.id)));
 
   for (const osmBuilding of data.buildings) {
-    const building = insetIds.has(osmBuilding.id)
+    let building = insetIds.has(osmBuilding.id)
       ? { ...osmBuilding, footprint: visualFootprint(osmBuilding, insetIds) }
       : osmBuilding;
+    // Canopies (building=roof / carport) stand on posts: the audit found 60
+    // footways ending against them because they were solid 3.5 m blocks.
+    // Draw the roof slab raised (no walls, no wall collision) plus posts.
+    if (isCanopy(building) && !replacedIds.has(building.id) && !building.suppressExtrusion) {
+      const top = Math.max(building.height, CANOPY_MIN_TOP);
+      building = { ...building, height: top, minHeight: Math.max(PLAYER_CLEARANCE + 0.2, top - CANOPY_SLAB) };
+      const posts = canopyPosts(building.footprint.outer);
+      const base = terrain.sampleFootprintBase(building.footprint.outer);
+      for (const [px, pz] of posts) {
+        const g = terrain.sample(px, pz);
+        const h = base + building.minHeight - g + 0.05;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(CANOPY_POST, h, CANOPY_POST), materials.buildingAccent);
+        post.position.set(px, g + h / 2, pz);
+        post.castShadow = true;
+        post.updateMatrixWorld();
+        post.geometry.applyMatrix4(post.matrixWorld);
+        post.position.set(0, 0, 0);
+        post.updateMatrixWorld();
+        enqueueOrdinaryMesh(post, building.footprint.outer);
+        const r = CANOPY_POST / 2 + 0.02;
+        collisionFootprints.push({
+          id: `${building.id}:post${collisionFootprints.length}`,
+          vertices: [
+            { x: px - r, z: pz - r },
+            { x: px + r, z: pz - r },
+            { x: px + r, z: pz + r },
+            { x: px - r, z: pz + r },
+          ],
+          holes: [],
+        });
+      }
+    }
     if (replacedIds.has(building.id)) {
       skipped.push({ id: building.id, reason: 'landmark_replaced' });
       continue;

@@ -154,4 +154,17 @@ export interface WorldData {
   areas: WorldArea[];
   trees: WorldTree[];
   landmarks: WorldLandmark[];
+  /**
+   * Small lawn pockets enclosed by pavement that the source outlines leave
+   * open (tools/geo/audit_routes.py --write-fills). Each is paved like the
+   * walk or road it borders.
+   */
+  pavementFills?: PavementFill[];
+}
+
+export interface PavementFill {
+  id: string;
+  /** Path or road id whose surface the fill takes. */
+  neighbour: string;
+  outer: number[][];
 }

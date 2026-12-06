@@ -460,6 +460,23 @@ export function generateSurfaces(
     }
   }
 
+  // Pockets of lawn the outlines leave between walks and roads are paved
+  // like the walk (or road) they border.
+  if (data.pavementFills?.length) {
+    const pathById = new Map(data.paths.map((p) => [p.id, p] as const));
+    const roadIds = new Set(data.roads.map((r) => r.id));
+    for (const fill of data.pavementFills) {
+      const polygon: RingPolygon = { outer: fill.outer, holes: [] };
+      const path = pathById.get(fill.neighbour);
+      if (path) {
+        const cls = path.tags?.footway === 'crossing' ? 'concrete' : pathSurfaceClass(path);
+        if (cls) pathPieces.push({ id: `${path.id}@fill`, polygon: expandPolygon(polygon, PATH_COVERAGE_EXPAND), cls });
+      } else if (roadIds.has(fill.neighbour)) {
+        roadPieces.push({ id: `${fill.neighbour}@fill`, polygon });
+      }
+    }
+  }
+
   const pavementFootprints: PolygonFootprint[] = [];
   for (const piece of [...roadPieces, ...pathPieces]) {
     if (footprintAreaApprox(piece.polygon) >= 0.5) {
@@ -605,7 +622,7 @@ export function generateSurfaces(
         continue;
       }
       const merged = normalizeForMerge(geometry);
-      addPathDirection(merged, lineOf.get(piece.id.replace('@join', '')));
+      addPathDirection(merged, lineOf.get(piece.id.replace(/@(join|fill)$/, '')));
       geometries.push(merged);
     }
     mergeOrSkip(geometries, classMaterial[cls], classMesh[cls], group);

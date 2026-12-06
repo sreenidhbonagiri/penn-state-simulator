@@ -402,3 +402,22 @@ Before = `1b9d2a8`, after = this pass. Same viewpoints, 14:00, High preset.
 - **Shadows:** `PCFShadowMap` (three r0.187 removed `PCFSoftShadowMap`).
 
 Frame times are in `routes/frame-times.json`.
+
+## Campus route audit
+
+`.venv/bin/python -m tools.geo.audit_routes [--json out.json] [--write-fills]`
+checks the baked map for walkability problems. Results before → after this pass:
+
+| Check | Before | After | Notes |
+|---|---|---|---|
+| Grass pockets enclosed by pavement | 662 | 662 found, 263 paved | Small (≤ 6 m²) or thin (< 0.7 m) pockets where walks, crosswalks and roads meet are paved by `public/data/pavement-fills.json`, in the neighbouring walk's material (or as road). Larger pockets, garden beds, tree pits and mapped areas stay lawn. |
+| Paths ending at a low wall | 95 | 33 | 60 ended at `building=roof` shelters drawn as solid 3.5 m blocks. Roofs and carports are now canopies on posts that you can walk under. The 33 left are Old Main's forecourt, terrace and wings, which are reached by the walk decks and stairs (covered by `oldMainPlayability.test.ts`). |
+| Tiny closed footway loops | 1 | 1 | w431253574 at (−75.1, 184.2) is a small loop mapped in OSM next to the roof canopy at (−69.7, 192.1). It was left as mapped. |
+| Dangling path ends | 289 | 289 | OSM desire lines that stop on lawn. Left as mapped. |
+
+The fills are derived data: rerun with `--write-fills` after re-baking `world.json`.
+The loader skips any fill whose neighbouring path or road no longer exists.
+
+Vitest now uses half the cores (`maxWorkers: '50%'`). Several files build the whole
+campus synchronously. With one worker per core on a busy machine they ran 3–8×
+slower, hit the 60 s test timeout and the worker's `onTaskUpdate` RPC timeout.
