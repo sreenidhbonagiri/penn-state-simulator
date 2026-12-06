@@ -44,9 +44,10 @@ export interface PlayerMovementConfig {
 
 export const DEFAULT_PLAYER_CONFIG: Readonly<PlayerMovementConfig> = {
   walkSpeed: 1.6,
-  // Sightseeing walk stays 1.6; sprint ~1.5× prior (4.5→6.8) for campus crossing.
+  // Sightseeing walk stays 1.6; an easy student run (6.0) for campus crossing.
+  // The jump is a small hop: 3.52 m/s rises 0.60 m with 60 Hz steps.
   sprintSpeed: 6.0,
-  jumpSpeed: 3.0,
+  jumpSpeed: 3.52,
   gravity: 9.81,
   radius: 0.35,
   height: 1.7,

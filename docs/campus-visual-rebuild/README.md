@@ -763,7 +763,7 @@ Feet and physics:
   profile (`holdFootProfile`), so the feet still plant.
 - The stride sync is re-measured on the tuned clips.
 - Sprint speed is now 6.0 m/s (was 6.8). Jump speed is 3.0 m/s (was 4.8),
-  a 0.46 m hop.
+  a 0.46 m hop (raised to 0.60 m in the next pass).
 
 Measured in game:
 - The planted foot slides at 0.04 m/s while walking. It slides at 0.15 m/s
@@ -824,4 +824,49 @@ Customize:
   the front, and from the standard gameplay camera behind.
 
 Checks, with the browser idle: typecheck passes; vitest 178/178; geography
+tests 22/22; production build passes.
+
+## Upright idle and a 0.60 m jump (after 234f0a7)
+
+**Idle posture.** Measured standing still, the guard idle carried the torso
+22° forward from hips to neck. The shoulders were 10 cm ahead of the hips and
+the head pitched another 18° forward. The stance layer
+(`relaxedStance.ts`) now:
+- tilts spine_01..03 back about the body's side axis until the shoulders are
+  over the hips, with most of the correction in the upper back so the belly
+  doesn't push forward;
+- straightens neck_01 so the head sits level (head levelling 0.7 → 0.85).
+
+The hips, the knees (a slight bend, 161°) and the planted feet are unchanged,
+and the arms still hang relaxed. Result:
+
+| Standing still | Before | After |
+|---|---|---|
+| Shoulders ahead of hips | 10 cm | 0.8 cm |
+| Neck-to-head pitch | 18° | about −1° (level) |
+
+The stance layer is blended by the idle clip's weight, so the walk lean (23°)
+and run lean (34°) are unchanged. The bike rider pose doesn't use it.
+Standing up again after dismounting gives the same upright stance. The pack
+and straps follow the back into the new stance (front, side and rear views
+checked).
+
+**Jump.**
+- Take-off speed is now 3.52 m/s. With 60 Hz steps that rises 0.60 m
+  (measured 0.603 m in game, standing and running). `tests/jumpHeight.test.ts`
+  checks it.
+- Airtime is 0.70 s from a standstill and 0.67 s while running.
+- The take-off pose hands over to the airborne pose at 0.30 s, just before the
+  apex at 0.36 s. The landing knee bend starts on touchdown (knee 130° → 109°),
+  then settles back to the idle or the run.
+- Feet stay grounded through every transition on the 4% grade and on flat
+  pavement.
+
+**Media.**
+- `motion/08-idle-side-before-after.jpg`: the same side camera, idle before
+  and after.
+- `motion/08-jump-060-gameplay.mp4`: the gameplay camera and a side view of a
+  standing jump, then a running jump, landing and stop.
+
+Checks, with the browser idle: typecheck passes; vitest 179/179; geography
 tests 22/22; production build passes.

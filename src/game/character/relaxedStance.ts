@@ -20,6 +20,9 @@ export interface StanceRig {
   root: THREE.Object3D;
   pelvis: THREE.Bone;
   spine: THREE.Bone;
+  /** spine_01..03 then neck_01: tilted back to stand the torso up. */
+  chain: THREE.Bone[];
+  neck: THREE.Bone | null;
   legs: Array<{
     side: number;
     upper: THREE.Bone;
@@ -51,11 +54,18 @@ const TOE_OUT = 0.12;
 /** How far the fingers open from the clip's curl toward the straight rest pose. */
 export const FINGER_RELAX = 0.65;
 /** How far the head turns from the clip toward looking straight ahead. */
-const HEAD_LEVEL = 0.7;
+const HEAD_LEVEL = 0.85;
 /** Hips this far below full leg extension when standing (root units). */
 export const KNEE_SOFT = 0.012;
 /** Hand this fraction of the arm's length below the shoulder: a soft elbow. */
 export const ARM_HANG = 0.955;
+/**
+ * Standing posture: hips-to-neck lean and neck-to-head lean (rad, forward
+ * positive). The guard idle hunches ~22° and pushes the head out another 18°;
+ * a relaxed upright stance carries the shoulders over the hips.
+ */
+export const TORSO_LEAN = 0.13;
+export const NECK_LEAN = 0.12;
 
 /**
  * Collect the bones. Call while the skeleton is still in its rest pose (before
@@ -98,7 +108,8 @@ export function stanceRigFromBones(root: THREE.Object3D, bones: Map<string, THRE
     const y = (b: THREE.Object3D) => root.worldToLocal(b.getWorldPosition(new THREE.Vector3())).y;
     hipAboveAnkle = y(pelvis) - legs.reduce((s, l) => s + y(l.foot), 0) / legs.length;
   }
-  return { root, pelvis, spine, legs, arms, fingers, head, hipAboveAnkle };
+  const chain = ['spine_01', 'spine_02', 'spine_03'].map(get).filter((b): b is THREE.Bone => !!b);
+  return { root, pelvis, spine, chain, neck: get('neck_01') ?? null, legs, arms, fingers, head, hipAboveAnkle };
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -112,7 +123,11 @@ const _pq = new THREE.Quaternion();
 const _footQ = new THREE.Quaternion();
 
 function rotateAboutUp(o: THREE.Object3D, angle: number): void {
-  _q.setFromAxisAngle(UP, angle);
+  rotateAbout(o, UP, angle);
+}
+
+function rotateAbout(o: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+  _q.setFromAxisAngle(axis, angle);
   o.getWorldQuaternion(_wq).premultiply(_q);
   if (o.parent) _wq.premultiply(o.parent.getWorldQuaternion(_pq).invert());
   o.quaternion.copy(_wq);
@@ -125,6 +140,41 @@ function lineYaw(root: THREE.Object3D, a: THREE.Object3D, b: THREE.Object3D): nu
   root.worldToLocal(b.getWorldPosition(_b));
   return Math.atan2(_b.z - _a.z, _b.x - _a.x);
 }
+
+const _side = new THREE.Vector3();
+
+/** Forward lean (rad) of the line from `a` to `b` in the root's frame (forward is -z). */
+export function leanOf(root: THREE.Object3D, a: THREE.Object3D, b: THREE.Object3D): number {
+  root.worldToLocal(a.getWorldPosition(_a));
+  root.worldToLocal(b.getWorldPosition(_b));
+  return Math.atan2(-(_b.z - _a.z), _b.y - _a.y);
+}
+
+/**
+ * Tilt `bones` back about the body's side axis, sharing the angle, until the
+ * line `from`-`to` leans `target`. The hips and legs do not move.
+ */
+function standUp(
+  rig: StanceRig,
+  bones: THREE.Bone[],
+  share: number[],
+  from: THREE.Object3D,
+  to: THREE.Object3D,
+  target: number,
+  w: number,
+): void {
+  if (!bones.length) return;
+  _side.set(1, 0, 0).transformDirection(rig.root.matrixWorld);
+  // Lower joints swing the line further per radian; two passes converge.
+  for (let pass = 0; pass < 2; pass++) {
+    const excess = leanOf(rig.root, from, to) - target;
+    if (excess <= 0.002) return;
+    bones.forEach((b, i) => rotateAbout(b, _side, excess * w * (share[i] ?? 1 / bones.length)));
+  }
+}
+
+/** How the torso correction is shared along spine_01..03: mostly the upper back. */
+const SPINE_SHARE = [0.15, 0.35, 0.5];
 
 /** Lay the relaxed stance over the current (clip) pose. */
 export function applyRelaxedStance(rig: StanceRig, weight: number): void {
@@ -197,6 +247,11 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
     const turn = THREE.MathUtils.euclideanModulo(want - heading + Math.PI, Math.PI * 2) - Math.PI;
     rotateAboutUp(leg.foot, turn * w);
   }
+
+  // Shoulders back over the hips, then the head over the shoulders.
+  const top = rig.neck ?? rig.chain[rig.chain.length - 1];
+  if (top) standUp(rig, rig.chain, SPINE_SHARE, rig.pelvis, top, TORSO_LEAN, w);
+  if (rig.neck && rig.head) standUp(rig, [rig.neck], [1], rig.neck, rig.head.bone, NECK_LEAN, w);
 
   for (const arm of rig.arms) {
     // Hands hang beside the thighs, the elbows soft and slightly back. Arm
