@@ -71,6 +71,6 @@ describe('sightseeing sprint pace', () => {
   it('keeps walk at sightseeing pace and sprint faster than the prior 4.5 m/s', () => {
     expect(DEFAULT_PLAYER_CONFIG.walkSpeed).toBeCloseTo(1.6, 5);
     expect(DEFAULT_PLAYER_CONFIG.sprintSpeed).toBeGreaterThan(4.5);
-    expect(DEFAULT_PLAYER_CONFIG.sprintSpeed).toBeCloseTo(6.8, 5);
+    expect(DEFAULT_PLAYER_CONFIG.sprintSpeed).toBeCloseTo(6.0, 5);
   });
 });

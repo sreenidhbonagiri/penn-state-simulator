@@ -724,3 +724,104 @@ clip 05, with the new student.
 
 Checks, with the browser idle: typecheck passes; vitest 170/170; geography
 tests 22/22; production build passes.
+
+## Natural sprint and jump; Penn State hoodie and backpack (after ead1aa3)
+
+**Why the sprint and jump looked creature-like.** The clips were measured on
+the same rig (`__clipStats`) before any change:
+
+| Clip | Torso lean | Arm swing | Knees | Pelvis |
+|---|---|---|---|---|
+| Walk (reference) | 23° | small | — | — |
+| Sprint | 53° | 78° arc, elbows 86° | fold to 50° | — |
+| Jump take-off | — | arms flung wide | 43° | drops 35 cm (wind-up after the key press) |
+| Jump airborne | — | wide | 68–81° (knees to the chest) | — |
+| Jump landing | 70° | — | 61° | 45 cm squat |
+
+The old physics also launched the jump at 4.8 m/s, for a 1.2 m apex.
+
+**Fix (same rig, same clips, tuned on load: `src/game/character/clipTuning.ts`).**
+
+Sprint:
+- The torso, head and shoulders move most of the way toward the walk's
+  posture. The pelvis tilts back, with the thighs counter-rotated so the
+  stride is unchanged.
+- The arm swing is about 70% of the clip's, with the elbows opened slightly.
+  The stride is 82% and the pelvis bob 60%.
+- Result: lean 34°, arm arc about 54°, elbows 100–111°, knees from 61°.
+
+Jump:
+- Play starts at the bottom of the crouch, so the student pushes off on the
+  key press.
+- Every pose keeps 35–45% of its departure from standing. The arms and thighs
+  are held closer still at take-off, so there are no wide arms or splayed
+  knees.
+- The landing is cut to 0.75 s: a short knee give, then recovery.
+
+Feet and physics:
+- The landing and sprint pelvis heights follow the original foot-contact
+  profile (`holdFootProfile`), so the feet still plant.
+- The stride sync is re-measured on the tuned clips.
+- Sprint speed is now 6.0 m/s (was 6.8). Jump speed is 3.0 m/s (was 4.8),
+  a 0.46 m hop.
+
+Measured in game:
+- The planted foot slides at 0.04 m/s while walking. It slides at 0.15 m/s
+  while sprinting at 6 m/s, which is 2.5%.
+- On a 4% concrete grade (downhill and uphill) and on flat Pollock Road:
+  walk → sprint, sprint → stop, sprint jump → run on and walk jump → walk
+  keep the lowest foot 1.2–2 cm above the ground.
+- The uphill run-on lifts the feet 4.5 cm, which looks like a light step. The
+  sprint stops in 0.8 m.
+
+A unit test for `meanRotation` found a bug: the average started from
+`Vector4()`, which is (0, 0, 0, 1). That biased every average posture toward
+the rest pose. It is now fixed, and `tests/clipTuning.test.ts` covers the
+tuning helpers.
+
+**Hoodie and backpack (built in `tools/avatar/build_makehuman.py`).** The
+head, hair, body, rig, jeans and sneakers are unchanged.
+
+Hoodie body:
+- The fitted long-sleeve top of MakeHuman's CC0 `male_casualsuit02`, fitted to
+  the same body and pushed out 4 mm so it reads as fleece. Its own jeans are
+  dropped.
+- Its striped, logo-printed texture is replaced by a seamless plain-knit swatch
+  cut from the same texture.
+
+Generated on the top's surface, each part copying the skin weights under it:
+- Ribbed cuffs and waistband, built from the garment's own wrist and hem edges.
+- The hood, down: a roll round the collar plus a padded flap on the upper
+  back, with a darker rim and centre seam.
+- A kangaroo pocket with slanted openings, and white drawstrings.
+- A chest patch where the game draws "PENN STATE" (the same canvas lettering
+  as the stylized student).
+
+Backpack:
+- The pack's front panel follows the curve of the back. Its weights come from
+  the spine under it, so it bends with the back instead of sliding off a
+  single bone.
+- The shoulder straps follow the body over the shoulders, down the chest
+  (outside the lettering) and under the arms to the pack. Arm weights are
+  removed from the straps, so they stay on the torso.
+
+Customize:
+- The hoodie swatch tints the fleece, with the ribbing a shade deeper.
+- The lettering turns navy on light hoodies.
+- The jeans, shoes, skin and hair swatches work as before.
+
+**Checks.**
+- Arm clearance: in sprint, jump and cycling stills, the arms swing clear of the
+  pack, and the straps and hood stay on the body.
+- Bike: mounting, riding and dismounting all work. The rider's hands reach the
+  bars in front of the pack.
+
+**Media.**
+- `motion/07-sprint-jump-before-after.mp4`: the same side and gameplay-camera
+  framing on the same route, playing the same script before and after. The
+  script is walk, sprint, sprint jump, run on, stop, standing jump, settle.
+- `motion/07-outfit-front.jpg` and `motion/07-outfit-rear.jpg`: the outfit from
+  the front, and from the standard gameplay camera behind.
+
+Checks, with the browser idle: typecheck passes; vitest 178/178; geography
+tests 22/22; production build passes.

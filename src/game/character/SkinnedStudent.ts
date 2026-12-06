@@ -4,6 +4,8 @@ import type { LocomotionState } from './CharacterAnimator';
 import { LOOK_OPTIONS, type Look } from './appearance';
 import { applyRiderPose, riderRigFromBones, type RiderRig, type RiderTargets } from '../bike/riderPose';
 import { groundFeetOnSlope, groundingLegsFromBones, type GroundingLeg, type GroundSampler } from './footGrounding';
+import { tuneJump, tuneSprint } from './clipTuning';
+import { chestPrintTexture } from './StylizedStudent';
 import { applyRelaxedStance, FINGER_RELAX, stanceRigFromBones, type StanceRig } from './relaxedStance';
 
 /**
@@ -31,6 +33,9 @@ export interface SkinnedStudentAssets {
   anims: GLTF;
   nativeSpeed: Record<string, number>;
 }
+
+const ANKLE_ABOVE_HEEL = 0.07;
+const _s = new THREE.Vector3();
 
 /** Bind-pose height of the source body (metres). */
 const SOURCE_HEIGHT = 1.81;
@@ -116,6 +121,21 @@ export class SkinnedStudent {
     });
 
     this.bones = bones;
+    // "PENN STATE" on the hoodie chest: the builder leaves a decal patch.
+    const letters = this.tinted.get('letters') ?? [];
+    if (letters.length) {
+      const print = chestPrintTexture();
+      if (print) this.disposables.push(print);
+      for (const m of letters) {
+        m.map = print;
+        m.transparent = true;
+        m.depthWrite = false;
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = -2;
+        m.visible = print !== null;
+        m.needsUpdate = true;
+      }
+    }
     if (assets.hair && !this.modelled) this.hairMats = attachHair(assets.hair.scene, model, bones, this.disposables);
     // The brows share the hair texture; colour them with the hair, not white.
     model.traverse((obj) => {
@@ -133,7 +153,6 @@ export class SkinnedStudent {
 
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of assets.anims.animations) {
-      const name = clip.name as ClipName;
       // Keep rotations everywhere, translation only on the pelvis (bob and
       // jump crouch); per-bone translations/scales from the source rig are
       // identical to bind pose and only cost time.
@@ -146,6 +165,10 @@ export class SkinnedStudent {
       if (pelvisMap) {
         for (const t of clip.tracks) if (t.name === 'pelvis.position') remapPelvisTrack(t, pelvisMap);
       }
+    }
+    tuneClips(assets.anims.animations, (clip) => this.lowestFoot(model, clip));
+    for (const clip of assets.anims.animations) {
+      const name = clip.name as ClipName;
       const action = this.mixer.clipAction(clip);
       if (name === 'Jump_Start' || name === 'Jump_Land') {
         action.setLoop(THREE.LoopOnce, 1);
@@ -224,6 +247,37 @@ export class SkinnedStudent {
     const idleY = ball.getWorldPosition(new THREE.Vector3()).y;
     model.position.y += restY - idleY;
     this.groundOffset = restY - idleY;
+  }
+
+  /**
+   * Lowest foot point (ball, or heel below the ankle) at each pelvis key of
+   * `clip`, in the pelvis parent's units, from a throwaway mixer.
+   */
+  private lowestFoot(model: THREE.Object3D, clip: THREE.AnimationClip): number[] | null {
+    const pelvis = clip.tracks.find((t) => t.name === 'pelvis.position');
+    const bones = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map((n) => model.getObjectByName(n));
+    const parent = model.getObjectByName('pelvis')?.parent;
+    if (!pelvis || bones.some((b) => !b) || !parent) return null;
+    const mixer = new THREE.AnimationMixer(model);
+    const action = mixer.clipAction(clip);
+    action.play();
+    const p = new THREE.Vector3();
+    const out: number[] = [];
+    for (const t of pelvis.times) {
+      action.time = t;
+      mixer.update(0);
+      model.updateMatrixWorld(true);
+      let low = Infinity;
+      bones.forEach((b, i) => {
+        parent.worldToLocal(b!.getWorldPosition(p));
+        // Ankle joints sit ~7 cm above the heel.
+        low = Math.min(low, i < 2 ? p.z : p.z - ANKLE_ABOVE_HEEL / parent.getWorldScale(_s).z);
+      });
+      out.push(low);
+    }
+    action.stop();
+    mixer.uncacheRoot(model);
+    return out;
   }
 
   /** Vertical lift applied to sit the idle pose on the ground (metres). */
@@ -337,6 +391,12 @@ export class SkinnedStudent {
       for (const m of this.tinted.get(part) ?? []) m.color.setHex(hex).multiplyScalar(k);
     };
     set('tee', pick('hoodie'), gain('tee'));
+    set('hoodie', pick('hoodie'), gain('hoodie'));
+    // Ribbed cuffs and waistband: the same fleece colour, a shade deeper.
+    set('rib', pick('hoodie'), gain('rib') * 0.78);
+    // White lettering; navy on light hoodies so it stays readable.
+    const light = new THREE.Color(pick('hoodie')).getHSL({ h: 0, s: 0, l: 0 }).l > 0.5;
+    set('letters', light ? 0x1b2c55 : 0xffffff, 1);
     set('jeans', pick('pants'), gain('jeans'));
     // The sneakers' texture is white; the swatch tints it directly.
     set('shoe', pick('shoes'), 1);
@@ -672,6 +732,50 @@ export function clipPelvisMap(body: THREE.Object3D, clipScene: THREE.Object3D): 
   const sb = bp.parent ? bp.parent.getWorldScale(new THREE.Vector3()).x : 1;
   const sc = cp.parent ? cp.parent.getWorldScale(new THREE.Vector3()).x : 1;
   return { body: bp.position.clone(), clip: cp.position.clone(), k: lb / sb / (lc / sc) };
+}
+
+const tuned = new WeakSet<THREE.AnimationClip>();
+/**
+ * Natural sprint and jump (clipTuning.ts); once per clip set, which is shared.
+ * `lowestFoot` samples the lowest foot height at each pelvis key; after tuning,
+ * the pelvis is moved so that profile matches the original clip, so the feet
+ * touch down (and leave the ground) exactly when they did before.
+ */
+function tuneClips(clips: THREE.AnimationClip[], lowestFoot: (clip: THREE.AnimationClip) => number[] | null): void {
+  const by = (n: string) => clips.find((c) => c.name === n);
+  const walk = by('Walk_Loop');
+  const keepContact = (clip: THREE.AnimationClip, edit: () => void) => {
+    const before = lowestFoot(clip);
+    edit();
+    const after = lowestFoot(clip);
+    const pelvis = clip.tracks.find((t) => t.name === 'pelvis.position');
+    if (before && after && pelvis) holdFootProfile(pelvis, before, after);
+  };
+  // The jog plays on the way up to sprint speed: same treatment.
+  for (const run of [by('Sprint_Loop'), by('Jog_Fwd_Loop')]) {
+    if (run && walk && !tuned.has(run)) {
+      keepContact(run, () => tuneSprint(run, walk));
+      tuned.add(run);
+    }
+  }
+  const [start, loop, land, idle] = ['Jump_Start', 'Jump_Loop', 'Jump_Land', 'Idle_Loop'].map(by);
+  if (start && loop && land && idle && !tuned.has(start)) {
+    tuneJump(start, loop, land, idle);
+    // Landing: the feet stay planted through the absorb.
+    const after = lowestFoot(land);
+    const pelvis = land.tracks.find((t) => t.name === 'pelvis.position');
+    if (after && pelvis) holdFootProfile(pelvis, after.map(() => Math.min(...after)), after);
+    tuned.add(start);
+  }
+}
+
+/**
+ * Lower or raise each pelvis key by how much the lowest foot moved (heights
+ * in the pelvis's parent frame, which is Z-up in this rig).
+ */
+export function holdFootProfile(pelvis: THREE.KeyframeTrack, before: number[], after: number[]): void {
+  const n = Math.min(pelvis.times.length, before.length, after.length);
+  for (let k = 0; k < n; k++) pelvis.values[k * 3 + 2]! -= after[k]! - before[k]!;
 }
 
 const remapped = new WeakSet<THREE.KeyframeTrack>();

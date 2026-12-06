@@ -42,7 +42,7 @@ function mesh(
 }
 
 /** "PENN STATE" chest print as a transparent canvas texture (browser only). */
-function chestPrintTexture(): THREE.CanvasTexture | null {
+export function chestPrintTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
