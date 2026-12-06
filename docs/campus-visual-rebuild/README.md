@@ -377,3 +377,28 @@ islands and separate footways stay as mapped.
 | Beaver Stadium | 6.4 | 5.5 |
 
 The tufts now draw about 100k fewer triangles.
+
+## Routes, avatar and trees (`routes/`)
+
+Before = `1b9d2a8`, after = this pass. Same viewpoints, 14:00, High preset.
+
+| View | Before | After |
+|---|---|---|
+| Old Main, west footway | ![](routes/before-1-oldmain-west.jpg) | ![](routes/after-1-oldmain-west.jpg) |
+| Old Main forecourt | ![](routes/before-2-oldmain-forecourt.jpg) | ![](routes/after-2-oldmain-forecourt.jpg) |
+| Old Main lawn | ![](routes/before-3-oldmain-lawn.jpg) | ![](routes/after-3-oldmain-lawn.jpg) |
+| Brick walk toward HUB | ![](routes/before-4-pattee-walk.jpg) | ![](routes/after-4-pattee-walk.jpg) |
+| HUB lawn | ![](routes/before-5-hub.jpg) | ![](routes/after-5-hub.jpg) |
+| Creamery | ![](routes/before-6-creamery.jpg) | ![](routes/after-6-creamery.jpg) |
+| Westgate | ![](routes/before-7-westgate.jpg) | ![](routes/after-7-westgate.jpg) |
+| Beaver Stadium | ![](routes/before-8-stadium.jpg) | ![](routes/after-8-stadium.jpg) |
+
+- **Old Main route:** the forecourt, central flight and terrace are walk decks with raised-only collision. Step flights sit where OSM steps meet the forecourt edge. A new flight and landing connect the west footway, which used to dead-end at the terrace wall.
+- **Collision:** building `min_height` is relative, so it no longer switches off walls for bodies above y = 0 (a regression from `7d8ab0e`). Height-limited solids use an absolute `maxY`.
+- **Avatar:** the rigged CC0 student is the default and follows the Customize colours.
+- **Trees:** vase elms and columnar crowns join the round, broad and conifer shapes.
+- **Ground:** brick pavers are drawn at real size (0.2 × 0.1 m) in clay red. Gardens over 250 m² render as lawn.
+- **Creamery:** the upper floors over the storefront keep their windows.
+- **Shadows:** `PCFShadowMap` (three r0.187 removed `PCFSoftShadowMap`).
+
+Frame times are in `routes/frame-times.json`.

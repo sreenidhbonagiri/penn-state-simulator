@@ -1,0 +1,24 @@
+{
+  "settings": "High preset, 1280x720 viewport at device pixel ratio 2 (2560x1440 drawing buffer), 14:00, 60 frames after 10 warm-up, readPixels-synchronised",
+  "before_commit": "1b9d2a8",
+  "before": {
+    "oldmain-west": {"avgMs": 10.53, "p95Ms": 12.1, "calls": 717},
+    "oldmain-forecourt": {"avgMs": 14.12, "p95Ms": 19.1, "calls": 605},
+    "oldmain-lawn": {"avgMs": 12.36, "p95Ms": 14.3, "calls": 722},
+    "pattee-walk": {"avgMs": 13.19, "p95Ms": 15.4, "calls": 670},
+    "hub": {"avgMs": 13.44, "p95Ms": 16.4, "calls": 617},
+    "creamery": {"avgMs": 11.59, "p95Ms": 15.4, "calls": 544},
+    "westgate": {"avgMs": 9.2, "p95Ms": 11.4, "calls": 343},
+    "stadium": {"avgMs": 8.19, "p95Ms": 9.9, "calls": 250}
+  },
+  "after": {
+    "oldmain-west": {"avgMs": 12.43, "p95Ms": 17.7, "calls": 621},
+    "oldmain-forecourt": {"avgMs": 11.77, "p95Ms": 14.3, "calls": 587},
+    "oldmain-lawn": {"avgMs": 11.7, "p95Ms": 15.9, "calls": 626},
+    "pattee-walk": {"avgMs": 10.81, "p95Ms": 14.3, "calls": 583},
+    "hub": {"avgMs": 11.89, "p95Ms": 16.0, "calls": 528},
+    "creamery": {"avgMs": 9.08, "p95Ms": 10.2, "calls": 465},
+    "westgate": {"avgMs": 6.49, "p95Ms": 7.8, "calls": 258},
+    "stadium": {"avgMs": 6.5, "p95Ms": 8.3, "calls": 173}
+  }
+}
