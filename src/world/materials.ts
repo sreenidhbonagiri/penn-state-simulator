@@ -86,8 +86,8 @@ export function createCampusMaterials(): CampusMaterials {
   // Footway asphalt is a touch lighter and greyer than road asphalt (less oil).
   const pathAsphalt = new THREE.MeshStandardMaterial({ color: 0x5f5e5c, roughness: 0.9, metalness: 0.0 });
   applySurfaceDetail(pathAsphalt, 'asphalt');
-  // Warm red-brown campus pavers.
-  const pathPavers = new THREE.MeshStandardMaterial({ color: 0x927a62, roughness: 0.86, metalness: 0.0 });
+  // Red clay brick pavers (campus plazas and malls).
+  const pathPavers = new THREE.MeshStandardMaterial({ color: 0x9c6852, roughness: 0.86, metalness: 0.0 });
   applySurfaceDetail(pathPavers, 'pavers');
   const pathGravel = new THREE.MeshStandardMaterial({ color: 0x9d8f78, roughness: 0.96, metalness: 0.0 });
   applySurfaceDetail(pathGravel, 'gravel');

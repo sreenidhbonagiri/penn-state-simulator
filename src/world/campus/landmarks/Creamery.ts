@@ -185,13 +185,16 @@ export function createCreameryLandmark(
     merged.dispose();
   };
 
-  // Drop windows that sit on the storefront plane so glass reads cleanly.
+  // Drop the ground-floor windows that sit on the storefront plane so the
+  // glass reads cleanly; upper floors keep theirs (a blank wall above the
+  // shop read as a windowless warehouse).
   const plane = front.midX * front.outX + front.midZ * front.outZ;
+  const storefrontTop = approachY + 5.2;
   const windowSpecs = styled.windowSpecs.filter((w) => {
     const along = w.x * front.outX + w.z * front.outZ;
     const alongDir =
       (w.x - front.midX) * front.dirX + (w.z - front.midZ) * front.dirZ;
-    if (Math.abs(alongDir) < bayW * 0.55 && along > plane - 1.5) return false;
+    if (Math.abs(alongDir) < bayW * 0.55 && along > plane - 1.5 && w.y < storefrontTop) return false;
     return true;
   });
 

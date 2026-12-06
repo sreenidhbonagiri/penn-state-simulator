@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { LocomotionState } from './CharacterAnimator';
+import { LOOK_OPTIONS, type Look } from './appearance';
 import { applyRiderPose, riderRigFromBones, type RiderRig, type RiderTargets } from '../bike/riderPose';
 
 /**
@@ -48,6 +49,14 @@ export class SkinnedStudent {
   private readonly disposables: Array<{ dispose: () => void }> = [];
   private bones = new Map<string, THREE.Bone>();
   private riderRig: RiderRig | null | undefined;
+  /** Clothing / skin colours the body shader reads (linear RGB). */
+  private readonly look = {
+    uTop: { value: new THREE.Color() },
+    uPants: { value: new THREE.Color() },
+    uShoe: { value: new THREE.Color() },
+    uSkin: { value: new THREE.Color(1, 1, 1) },
+  };
+  private hairMats: THREE.MeshStandardMaterial[] = [];
 
   constructor(assets: SkinnedStudentAssets, height: number) {
     this.root.name = 'SkinnedStudent';
@@ -70,14 +79,15 @@ export class SkinnedStudent {
         // Skinned bounds follow the bind pose; never cull the player.
         mesh.frustumCulled = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat && /Superhero/i.test(mat.name)) applyClothing(mat);
+        if (mat && /Superhero/i.test(mat.name)) applyClothing(mat, this.look);
         this.disposables.push(mesh.geometry);
         if (mat) this.disposables.push(mat);
       }
     });
 
     this.bones = bones;
-    if (assets.hair) attachHair(assets.hair.scene, model, bones, this.disposables);
+    if (assets.hair) this.hairMats = attachHair(assets.hair.scene, model, bones, this.disposables);
+    this.setLook({ skin: 1, hair: 1, hoodie: 2, pants: 1, shoes: 0 });
     softenProportions(bones);
 
     this.mixer = new THREE.AnimationMixer(model);
@@ -213,6 +223,22 @@ export class SkinnedStudent {
     if (this.riderRig) applyRiderPose(this.riderRig, targets);
   }
 
+  /**
+   * Apply the Customize choices: skin tone, hair, top (the "hoodie" swatch
+   * colours the tee), jeans and sneakers.
+   */
+  setLook(look: Look): void {
+    const pick = (part: keyof Look) => LOOK_OPTIONS[part][look[part]]?.color ?? LOOK_OPTIONS[part][0]!.color;
+    this.look.uTop.value.setHex(pick('hoodie'));
+    this.look.uPants.value.setHex(pick('pants'));
+    this.look.uShoe.value.setHex(pick('shoes'));
+    // The body texture's skin is a light tan; tint it toward the choice.
+    const ref = new THREE.Color(SKIN_TEXTURE_REF);
+    const want = new THREE.Color(pick('skin'));
+    this.look.uSkin.value.setRGB(want.r / ref.r, want.g / ref.g, want.b / ref.b);
+    for (const m of this.hairMats) m.color.setHex(pick('hair')).multiplyScalar(HAIR_TEXTURE_GAIN);
+  }
+
   dispose(): void {
     this.mixer.stopAllAction();
     for (const d of this.disposables) d.dispose();
@@ -268,13 +294,22 @@ function softenProportions(bones: Map<string, THREE.Bone>): void {
   if (waist) waist.scale.set(1.04, 1, 1.04);
 }
 
+/** Average sRGB skin colour of the source body texture. */
+const SKIN_TEXTURE_REF = 0xd9a283;
+/**
+ * The hair texture is near-neutral; this gain on a swatch (linear) lands the
+ * shaded hair close to the swatch colour (checked against Dark brown and Blond).
+ */
+const HAIR_TEXTURE_GAIN = 7;
+
 /** Rebind the head-rigged hair mesh to the body's bones by name. */
 function attachHair(
   hairScene: THREE.Object3D,
   model: THREE.Object3D,
   bones: Map<string, THREE.Bone>,
   disposables: Array<{ dispose: () => void }>,
-): void {
+): THREE.MeshStandardMaterial[] {
+  const mats: THREE.MeshStandardMaterial[] = [];
   const meshes: THREE.SkinnedMesh[] = [];
   hairScene.traverse((obj) => {
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(obj as THREE.SkinnedMesh);
@@ -286,7 +321,7 @@ function attachHair(
     });
     return found as THREE.SkinnedMesh | null;
   })();
-  if (!body) return;
+  if (!body) return mats;
   for (const hair of meshes) {
     const src = hair.skeleton;
     const mapped = src.bones.map((b) => bones.get(b.name));
@@ -303,9 +338,11 @@ function attachHair(
       mat.color.setRGB(0.42, 0.27, 0.17);
       mat.roughness = 0.6;
       disposables.push(mat);
+      mats.push(mat);
     }
     disposables.push(hair.geometry);
   }
+  return mats;
 }
 
 /**
@@ -313,8 +350,11 @@ function attachHair(
  * a navy crew-neck tee with short sleeves. Clothing areas drop most of the
  * anatomy normal map and get fabric weave / denim grain and fabric roughness.
  */
-function applyClothing(material: THREE.MeshStandardMaterial): void {
+type LookUniforms = Record<'uTop' | 'uPants' | 'uShoe' | 'uSkin', { value: THREE.Color }>;
+
+function applyClothing(material: THREE.MeshStandardMaterial, look: LookUniforms): void {
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, look);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBind;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBind = position;');
@@ -323,6 +363,10 @@ function applyClothing(material: THREE.MeshStandardMaterial): void {
         '#include <common>',
         `#include <common>
 varying vec3 vBind;
+uniform vec3 uTop;
+uniform vec3 uPants;
+uniform vec3 uShoe;
+uniform vec3 uSkin;
 float clothMask;
 float clothRough;
 float stHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
@@ -343,18 +387,18 @@ float stHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453
   float shirt = step(hemY, y) * (1.0 - step(collar, y)) * (1.0 - step(0.37, ax));
   float rib = shirt * (1.0 - step(0.012, collar - y)); // collar rib
   float hem = shirt * (1.0 - step(0.018, y - hemY));
-  vec3 col = diffuseColor.rgb;
+  vec3 col = diffuseColor.rgb * uSkin;
   clothRough = 0.0;
   // Mid-wash denim: twill diagonal, lighter on thighs and knees, darker seams.
   float twill = sin((vBind.x + vBind.y) * 900.0) * 0.5 + 0.5;
   float fade = smoothstep(0.35, 0.75, y) * (1.0 - smoothstep(0.75, 0.95, y)) + (1.0 - smoothstep(0.0, 0.05, abs(y - 0.5)));
   // (Linear colour: these sit in the lighting pipeline, not sRGB.)
-  vec3 denim = mix(vec3(0.028, 0.055, 0.13), vec3(0.07, 0.11, 0.21), fade * 0.65) * (0.88 + 0.12 * twill);
+  vec3 denim = mix(uPants * 0.75, uPants * 1.6, fade * 0.65) * (0.88 + 0.12 * twill);
   // Heather-grey jersey: two-tone fleck.
   float fleck = stHash(floor(vBind.xy * 700.0) + floor(vBind.z * 700.0));
-  vec3 tee = mix(vec3(0.11, 0.115, 0.125), vec3(0.2, 0.2, 0.215), fleck);
+  vec3 tee = uTop * mix(0.82, 1.12, fleck);
   tee *= 1.0 - 0.3 * (rib + hem);
-  vec3 sneaker = mix(vec3(0.02, 0.022, 0.028), vec3(0.75, 0.73, 0.69), sole);
+  vec3 sneaker = mix(uShoe, vec3(0.75, 0.73, 0.69), sole);
   col = mix(col, denim, jeans);
   col = mix(col, tee, shirt);
   col = mix(col, sneaker, shoe);

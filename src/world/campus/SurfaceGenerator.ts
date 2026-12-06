@@ -175,6 +175,8 @@ function crosswalkBars(
 /** Road Y lift above terrain (just above paths so roads win where they overlap). */
 export const ROAD_SURFACE_LIFT = 0.06;
 /** Garden / wood / pitch lift: above terrain, below every pavement. */
+/** Gardens larger than this (m²) render as the terrain lawn. */
+export const GARDEN_BED_MAX_AREA = 250;
 export const LAND_COVER_LIFT = 0.02;
 /** Crosswalk paint sits just above the road surface. */
 export const CROSSWALK_LIFT = ROAD_SURFACE_LIFT + 0.012;
@@ -510,8 +512,11 @@ export function generateSurfaces(
   ).length;
   // Distinct land cover is conformed to the terrain grid like pavement, so the
   // stack is exact everywhere: terrain 0 < land cover < paths < roads.
+  // OSM leisure=garden on campus is mostly landscaped lawn under trees; drawn
+  // as a planted bed it left large darker patches with hard edges. Only
+  // bed-sized gardens keep the mulch-and-planting look; the rest are lawn.
   collectDraped(
-    data.areas.filter((a) => a.kind === 'garden'),
+    data.areas.filter((a) => a.kind === 'garden' && footprintAreaApprox(a.polygon) <= GARDEN_BED_MAX_AREA),
     LAND_COVER_LIFT,
     'garden',
     materials.garden,

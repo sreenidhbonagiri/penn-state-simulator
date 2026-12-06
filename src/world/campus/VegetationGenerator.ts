@@ -18,7 +18,23 @@ export interface VegetationGenerationResult {
   skipped: Array<{ id: string; reason: string }>;
 }
 
-type CanopyKind = 'round' | 'broad' | 'cone';
+/**
+ * Crown shapes seen on campus: rounded maples, broad spreading oaks, vase
+ * American elms (the Old Main lawn and malls), narrow columnar street trees
+ * and conifers.
+ */
+type CanopyKind = 'round' | 'broad' | 'cone' | 'vase' | 'column';
+const CANOPY_KINDS: readonly CanopyKind[] = ['round', 'broad', 'cone', 'vase', 'column'];
+
+/** Per-kind proportions (fractions of tree height). */
+const SHAPE: Record<CanopyKind, { trunk: number; radius: number; lift: number; tall: number }> = {
+  round: { trunk: 0.3, radius: 0.32, lift: 0.15, tall: 0.95 },
+  broad: { trunk: 0.3, radius: 0.32, lift: 0.15, tall: 0.95 },
+  cone: { trunk: 0.16, radius: 0.24, lift: 0.2, tall: 1.15 },
+  // Elms: a tall clear bole forking into limbs, crown high and wide.
+  vase: { trunk: 0.42, radius: 0.4, lift: -0.05, tall: 0.7 },
+  column: { trunk: 0.16, radius: 0.19, lift: 0.25, tall: 2.3 },
+};
 
 function hash01(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -33,8 +49,9 @@ function hash01(n: number): number {
 function pickCanopy(kind: CanopyKind): THREE.BufferGeometry {
   const blobs: THREE.BufferGeometry[] = [];
   const centre = new THREE.Vector3(0, kind === 'cone' ? 0.9 : 0.6, 0);
-  const rand = (i: number) => hash01(i * 7.31 + (kind === 'broad' ? 3 : kind === 'cone' ? 11 : 0));
-  const count = kind === 'cone' ? 10 : 13;
+  const salt = { round: 0, broad: 3, cone: 11, vase: 17, column: 23 }[kind];
+  const rand = (i: number) => hash01(i * 7.31 + salt);
+  const count = kind === 'cone' ? 10 : kind === 'vase' ? 15 : kind === 'column' ? 11 : 13;
   for (let i = 0; i < count; i++) {
     let ox: number;
     let oy: number;
@@ -49,6 +66,24 @@ function pickCanopy(kind: CanopyKind): THREE.BufferGeometry {
       oz = Math.sin(a) * spread;
       oy = 0.1 + t * 1.65;
       r = 0.62 * (1 - t) + 0.18;
+    } else if (kind === 'vase') {
+      // Umbrella of blobs: wide at the top, thin underneath, open below.
+      const a = (i / count) * Math.PI * 2 + rand(i) * 0.8;
+      const ring = i < 4 ? 0.35 : 0.95;
+      const spread = ring * (0.85 + rand(i + 40) * 0.3);
+      ox = Math.cos(a) * spread;
+      oz = Math.sin(a) * spread;
+      oy = 0.55 + (i < 4 ? 0.45 : 0.15 + rand(i + 60) * 0.3);
+      r = 0.38 + rand(i + 20) * 0.18;
+    } else if (kind === 'column') {
+      // Stacked along the axis, widest a third of the way up.
+      const t = i / (count - 1);
+      const a = rand(i) * Math.PI * 2;
+      const spread = 0.28 * Math.sin(Math.PI * (0.2 + t * 0.75));
+      ox = Math.cos(a) * spread;
+      oz = Math.sin(a) * spread;
+      oy = 0.15 + t * 1.1;
+      r = 0.5 * Math.sin(Math.PI * (0.15 + t * 0.8)) + 0.12;
     } else {
       // Points on a squashed sphere shell plus a core blob.
       const a = rand(i) * Math.PI * 2;
@@ -72,7 +107,8 @@ function pickCanopy(kind: CanopyKind): THREE.BufferGeometry {
       v.fromBufferAttribute(pos, k);
       nb.set(v.x - ox, v.y - oy, v.z - oz).normalize();
       nc.copy(v).sub(centre);
-      if (kind === 'cone') nc.y *= 0.4;
+      if (kind === 'cone' || kind === 'column') nc.y *= 0.4;
+      if (kind === 'vase') nc.y = Math.max(nc.y, 0.1);
       nc.normalize();
       nb.lerp(nc, 0.7).normalize();
       normals.set([nb.x, nb.y, nb.z], k * 3);
@@ -85,9 +121,40 @@ function pickCanopy(kind: CanopyKind): THREE.BufferGeometry {
   for (const g of blobs) g.dispose();
   if (merged) {
     if (kind === 'broad') merged.scale(1.25, 0.82, 1.25);
+    if (kind === 'column') merged.scale(1, 1 / SHAPE.column.tall * 1.6, 1);
     return merged;
   }
   return new THREE.IcosahedronGeometry(1, 0);
+}
+
+/**
+ * Trunk in unit height (scaled by the trunk height per tree). Elms fork into
+ * three or four limbs that climb into the crown; the rest keep one stub.
+ */
+function makeTrunk(kind: CanopyKind): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const bole = new THREE.CylinderGeometry(0.11, 0.22, 1, 8);
+  bole.translate(0, 0.5, 0);
+  parts.push(bole);
+  if (kind === 'vase') {
+    for (let i = 0; i < 4; i++) {
+      const limb = new THREE.CylinderGeometry(0.045, 0.085, 0.75, 6);
+      limb.translate(0, 0.375, 0);
+      limb.rotateZ(0.5 + (i % 2) * 0.12);
+      limb.rotateY((i / 4) * Math.PI * 2 + 0.4);
+      limb.translate(0, 0.72, 0);
+      parts.push(limb);
+    }
+  } else {
+    const branch = new THREE.CylinderGeometry(0.04, 0.07, 0.6, 5);
+    branch.rotateZ(Math.PI / 3);
+    branch.translate(0.28, 0.78, 0);
+    parts.push(branch);
+  }
+  const merged = mergeGeometries(parts, false);
+  if (!merged) return bole;
+  for (const g of parts) g.dispose();
+  return merged;
 }
 
 let leafTexture: THREE.DataTexture | null = null;
@@ -189,8 +256,17 @@ export function generateVegetation(
       continue;
     }
     const h = Math.abs(tree.osmId);
+    const pick = (h >> 2) % 20;
     const kind: CanopyKind =
-      h % 11 === 0 ? 'cone' : h % 3 === 0 ? 'broad' : 'round';
+      h % 11 === 0
+        ? 'cone'
+        : pick < 6
+          ? 'vase'
+          : pick < 8
+            ? 'column'
+            : h % 3 === 0
+              ? 'broad'
+              : 'round';
     // Early autumn: mostly rich greens, with maples and oaks turning
     // orange, red and gold (about one broadleaf in four).
     const autumn = kind !== 'cone' && (h >> 3) % 5 === 0;
@@ -255,7 +331,7 @@ export function generateVegetation(
         x,
         z,
         height: 6 + hash01(seed + 9) * 6,
-        kind: hash01(seed + 3) > 0.55 ? 'cone' : 'round',
+        kind: hash01(seed + 3) > 0.55 ? 'cone' : hash01(seed + 4) > 0.7 ? 'broad' : 'round',
         foliageColor: [0x35603b, 0x416f35, 0x2f5636, 0x4b7a3f][Math.floor(hash01(seed + 5) * 4)]!,
         trunkScale: 0.9,
       });
@@ -264,23 +340,12 @@ export function generateVegetation(
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.22, 1, 8);
-  trunkGeo.translate(0, 0.5, 0);
-  // Slight branch stub near canopy for silhouette variety (still shared geo).
-  const branchGeo = new THREE.CylinderGeometry(0.04, 0.07, 0.6, 5);
-  branchGeo.rotateZ(Math.PI / 3);
-  branchGeo.translate(0.28, 0.78, 0);
-  const trunkMerged = mergeGeometries([trunkGeo, branchGeo], false) ?? trunkGeo;
-  if (trunkMerged !== trunkGeo) {
-    trunkGeo.dispose();
-    branchGeo.dispose();
+  const trunkGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
+  const canopyGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
+  for (const kind of CANOPY_KINDS) {
+    trunkGeos[kind] = makeTrunk(kind);
+    canopyGeos[kind] = pickCanopy(kind);
   }
-
-  const canopyGeos: Record<CanopyKind, THREE.BufferGeometry> = {
-    round: pickCanopy('round'),
-    broad: pickCanopy('broad'),
-    cone: pickCanopy('cone'),
-  };
 
   // Bucket by geographic chunk + canopy variant so frustum culling works.
   const buckets = new Map<string, TreeSpec[]>();
@@ -309,7 +374,7 @@ export function generateVegetation(
   for (const [key, list] of buckets) {
     const [chunkPart, variant] = key.split('|');
     const kind = variant as CanopyKind;
-    const trunks = new THREE.InstancedMesh(trunkMerged, materials.trunk, list.length);
+    const trunks = new THREE.InstancedMesh(trunkGeos[kind], materials.trunk, list.length);
     const canopies = new THREE.InstancedMesh(
       canopyGeos[kind],
       foliage,
@@ -338,8 +403,9 @@ export function generateVegetation(
     list.forEach((spec, i) => {
       const groundY = terrain.sample(spec.x, spec.z);
       // Full, low crowns: short trunks under big rounded canopies.
-      const trunkHeight = spec.height * (kind === 'cone' ? 0.16 : 0.3) * spec.trunkScale;
-      const canopyRadius = Math.max(1.1, spec.height * (kind === 'cone' ? 0.24 : 0.32));
+      const shape = SHAPE[kind];
+      const trunkHeight = spec.height * shape.trunk * spec.trunkScale;
+      const canopyRadius = Math.max(1.1, spec.height * shape.radius);
       const lean = (hash01(spec.x * 12.3 + spec.z * 7.1) - 0.5) * 0.1;
       const yaw = hash01(spec.x * 3.1 + spec.z) * Math.PI * 2;
 
@@ -350,16 +416,9 @@ export function generateVegetation(
       matrix.compose(position, quaternion, scale);
       trunks.setMatrixAt(i, matrix);
 
-      const canopyY =
-        groundY +
-        trunkHeight +
-        (kind === 'cone' ? canopyRadius * 0.2 : canopyRadius * 0.15);
+      const canopyY = groundY + trunkHeight + canopyRadius * shape.lift;
       position.set(spec.x, canopyY, spec.z);
-      scale.set(
-        canopyRadius,
-        kind === 'cone' ? canopyRadius * 1.15 : canopyRadius * 0.95,
-        canopyRadius,
-      );
+      scale.set(canopyRadius, canopyRadius * shape.tall, canopyRadius);
       matrix.compose(position, quaternion, scale);
       canopies.setMatrixAt(i, matrix);
       // Small per-tree hue / value jitter on top of the species green.
@@ -395,7 +454,7 @@ export function generateVegetation(
     for (const mat of foliageMats.values()) mat.dispose();
     foliageMats.clear();
     for (const geo of Object.values(canopyGeos)) geo.dispose();
-    trunkMerged.dispose();
+    for (const geo of Object.values(trunkGeos)) geo.dispose();
   };
 
   return { group, treeCount, generatedExtra, skipped };

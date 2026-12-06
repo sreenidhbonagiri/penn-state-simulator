@@ -253,8 +253,9 @@ export class Game {
       `[Game] world build ${buildMs.toFixed(0)} ms (${environment}, style=${detailedBuildings ? 'detailed' : 'basic'})`,
     );
 
-    // Default avatar: the stylized student in a navy Penn State hoodie.
-    // ?avatar=student loads the rigged CC0 student; ?avatar=classic the old rig.
+    // Default avatar: the rigged CC0 student (walk / jog / sprint clips). The
+    // stylized rig shows until it loads and stays if loading fails;
+    // ?avatar=stylized or ?avatar=classic keep a procedural rig instead.
     const avatarParam = new URLSearchParams(window.location.search).get('avatar');
     this.player = new Player(this.world.spawn, {}, {
       spawnYaw: this.world.spawnYaw,
@@ -264,7 +265,7 @@ export class Game {
       rig: avatarParam === 'classic' ? 'classic' : 'stylized',
     });
     this.world.scene.add(this.player.object);
-    if (avatarParam === 'student') {
+    if (avatarParam !== 'stylized' && avatarParam !== 'classic') {
       void this.loadStudentAvatar();
     }
 
@@ -660,9 +661,12 @@ export class Game {
     this.hud.setScreen('customize');
   }
 
+  private student: SkinnedStudent | null = null;
+
   private setLook(look: Look): void {
     this.look = look;
     applyLook(this.player.rig, look);
+    if (this.player.getAvatarKind() === 'student') this.student?.setLook(look);
     saveLook(look);
   }
 
@@ -947,7 +951,10 @@ export class Game {
     try {
       const assets = await loadSkinnedStudentAssets();
       if (this.disposed) return;
-      this.player.attachSkinnedAvatar(new SkinnedStudent(assets, 1.72));
+      const student = new SkinnedStudent(assets, 1.72);
+      student.setLook(this.look);
+      this.student = student;
+      this.player.attachSkinnedAvatar(student);
     } catch (error) {
       console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
     }

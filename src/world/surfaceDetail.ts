@@ -116,20 +116,20 @@ function makeDetail(kind: SurfaceKind, size = 256): THREE.DataTexture {
       });
     case 'pavers':
       return dataTexture(size, (x, y) => {
-        // Running-bond pavers: 4 columns x 8 rows per tile (0.6 m x 0.3 m at
-        // a 2.4 m tile), dark sand joints, per-paver tone and wear.
-        const rowH = size / 8;
-        const colW = size / 4;
+        // Running-bond brick pavers: 8 columns x 16 rows per tile (real
+        // 0.2 m x 0.1 m bricks at a 1.6 m tile), sand joints, per-brick tone.
+        const rowH = size / 16;
+        const colW = size / 8;
         const row = Math.floor(y / rowH);
         const xo = x + (row % 2 ? colW / 2 : 0);
-        const col = Math.floor(xo / colW) % 4;
+        const col = Math.floor(xo / colW) % 8;
         const jx = Math.min(xo % colW, colW - (xo % colW));
         const jy = Math.min(y % rowH, rowH - (y % rowH));
         const joint = Math.min(1, Math.min(jx, jy) / 2.2);
         const tone = hash(col, row, 81);
         const wear = fbm(x, y, size, 16, 2, 83);
         return [
-          (0.5 + (tone - 0.5) * 0.35 + (wear - 0.5) * 0.25) * (0.55 + 0.45 * joint),
+          (0.5 + (tone - 0.5) * 0.45 + (wear - 0.5) * 0.22) * (0.62 + 0.38 * joint),
           hash(x, y, 85),
           1 - joint * 0.6,
         ];
@@ -187,7 +187,7 @@ const PARAMS: Record<SurfaceKind, DetailParams> = {
   wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0, joint: 0 },
   pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6, joint: 0 },
   concrete: { tile: 1.6, grain: 0.2, speck: 0.06, macroTile: 40, macro: 0.32, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0, joint: 1.5 },
-  pavers: { tile: 2.4, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0, joint: 0 },
+  pavers: { tile: 1.6, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0, joint: 0 },
   gravel: { tile: 2.0, grain: 0.3, speck: 0.1, macroTile: 40, macro: 0.4, macroTint: [1.1, 1.02, 0.9], roughVar: 0.06, stripe: 0, joint: 0 },
   asphalt: { tile: 1.8, grain: 0.22, speck: 0.08, macroTile: 45, macro: 0.38, macroTint: [1.12, 1.1, 1.08], roughVar: 0.05, stripe: 0, joint: 0 },
 };
