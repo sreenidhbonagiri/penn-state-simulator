@@ -40,6 +40,7 @@ import {
 } from './architecture/FacadeGenerator';
 import { createRoofMesh } from './architecture/RoofGenerator';
 import {
+  OLD_MAIN_FORECOURT_ID,
   createOldMainLandmark,
   isOldMainReplacedBuilding,
 } from './landmarks/OldMain';
@@ -144,8 +145,20 @@ export function generateBuildings(
         groundY,
         archMats,
         (x, z) => terrain.sample(x, z),
+        {
+          forecourt: byId.get(OLD_MAIN_FORECOURT_ID),
+          steps: data.paths.filter((p) => p.highway === 'steps'),
+          paving: materials.path,
+        },
       );
       group.add(landmark.group);
+      walkDecks.push(...landmark.walkDecks);
+      landmark.solids.forEach((ring, i) => {
+        collisionFootprints.push({ id: `${oldMainOutline.id}:solid${i}`, vertices: ringToVec2(ring), holes: [] });
+      });
+      landmark.raised.forEach(({ ring, maxY }, i) => {
+        collisionFootprints.push({ id: `${oldMainOutline.id}:raised${i}`, vertices: ringToVec2(ring), holes: [], maxY });
+      });
       windowSpecs.push(...landmark.windowSpecs);
       triangleEstimate += landmark.triangleEstimate;
       renderedCount += 1;
@@ -168,13 +181,16 @@ export function generateBuildings(
         if (b.parentId === oldMainOutline.id && (b.minHeight ?? 0) < PLAYER_CLEARANCE) {
           if (footprintAreaApprox(b.footprint) >= 1) {
             addCollision(b, collisionFootprints, collisionIds);
+            const maxY = landmark.partMaxY[b.id];
+            if (maxY !== undefined) collisionFootprints[collisionFootprints.length - 1]!.maxY = maxY;
           }
         }
       }
-      // Preserve collision for the replaced OSM steps plinth. Grow it slightly so
-      // the stop lines up with the wider decorative stair stone (not past it).
+      // Preserve collision for the replaced OSM steps plinth, unless the
+      // landmark made the flight walkable (its cheek walls are solid instead).
+      // Grow it slightly so the stop lines up with the wider stair stone.
       const oldMainSteps = data.buildings.find((b) => b.id === 'w387468599');
-      if (oldMainSteps && footprintAreaApprox(oldMainSteps.footprint) >= 1) {
+      if (landmark.walkDecks.length === 0 && oldMainSteps && footprintAreaApprox(oldMainSteps.footprint) >= 1) {
         if (collisionIds.has(oldMainSteps.id)) {
           // already added
         } else {
@@ -275,7 +291,7 @@ export function generateBuildings(
           id: `${id}:extra${i}`,
           vertices: ringToVec2(ring),
           holes: [],
-          ...(limits?.minHeight !== undefined ? { minHeight: limits.minHeight } : {}),
+          ...(limits?.maxY !== undefined ? { maxY: limits.maxY } : {}),
           ...(limits?.minY !== undefined ? { minY: limits.minY } : {}),
         });
       });

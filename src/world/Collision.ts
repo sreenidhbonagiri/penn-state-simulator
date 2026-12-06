@@ -8,8 +8,14 @@ export interface PolygonFootprint {
   id: string;
   vertices: readonly Vec2[];
   holes?: readonly (readonly Vec2[])[];
-  /** If set, this solid only collides when the body's height is below this Y. */
+  /**
+   * Building min_height (metres above its own ground). Informational only:
+   * raised parts are left out of collision when they are built, and this is
+   * relative, so it is never compared against a body's absolute height.
+   */
   minHeight?: number;
+  /** If set, this solid only collides when the body's feet are below this absolute Y. */
+  maxY?: number;
   /** If set, this solid only collides when the body's height is at or above this Y. */
   minY?: number;
 }
@@ -17,7 +23,7 @@ export interface PolygonFootprint {
 /** False when a height-limited footprint does not apply to a body at `y`. */
 export function footprintAppliesAt(fp: PolygonFootprint, y: number | undefined): boolean {
   if (y === undefined) return fp.minY === undefined;
-  if (fp.minHeight !== undefined && y >= fp.minHeight) return false;
+  if (fp.maxY !== undefined && y >= fp.maxY) return false;
   if (fp.minY !== undefined && y < fp.minY) return false;
   return true;
 }

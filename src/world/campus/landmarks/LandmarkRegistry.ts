@@ -45,7 +45,7 @@ export interface LandmarkResult {
    */
   replaceOutlineCollision?: boolean;
   /** Height limits for `extraCollision` rings, by index (absolute Y). */
-  extraCollisionLimits?: Array<{ minHeight?: number; minY?: number } | undefined>;
+  extraCollisionLimits?: Array<{ maxY?: number; minY?: number } | undefined>;
   /** Raised walking surfaces in world XZ / absolute Y. */
   walkDecks?: WalkDeck[];
 }

@@ -11,6 +11,23 @@ export interface WalkDeck {
   halfWidth: number;
   ya: number;
   yb: number;
+  /**
+   * Optional flat outline (world XZ). When set the deck is this polygon at
+   * height `ya` instead of the strip, e.g. a paved forecourt.
+   */
+  polygon?: ReadonlyArray<readonly number[]>;
+}
+
+function insidePolygon(poly: ReadonlyArray<readonly number[]>, x: number, z: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i]![0]!;
+    const zi = poly[i]![1]!;
+    const xj = poly[j]![0]!;
+    const zj = poly[j]![1]!;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 /** How far above the feet a deck may be and still be stepped onto (m). */
@@ -18,6 +35,7 @@ export const DECK_STEP_UP = 1.0;
 
 /** Deck surface height at (x, z), or null when the point is off the deck. */
 export function deckHeightAt(deck: WalkDeck, x: number, z: number): number | null {
+  if (deck.polygon) return insidePolygon(deck.polygon, x, z) ? deck.ya : null;
   const dx = deck.bx - deck.ax;
   const dz = deck.bz - deck.az;
   const len2 = dx * dx + dz * dz;

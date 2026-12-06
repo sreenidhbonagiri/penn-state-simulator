@@ -221,7 +221,9 @@ export class Game {
     this.settings = loadSettings();
     this.renderer = createRenderer(this.canvas);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // three r0.187 removed PCFSoftShadowMap; PCFShadowMap now filters softly
+    // using shadow.radius, so ask for it directly instead of the fallback.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -493,7 +495,7 @@ export class Game {
           avatar: this.player.getAvatarKind(),
           clips: [...clips],
           pos: [p.x, p.y, p.z].map((v) => Number(v.toFixed(2))),
-          footGap: Number((p.y - this.world.sampleGround(p.x, p.z)).toFixed(3)),
+          footGap: Number((p.y - this.world.sampleSurface(p.x, p.z, p.y)).toFixed(3)),
           yaw: Number(this.player.getYaw().toFixed(2)),
         };
       },

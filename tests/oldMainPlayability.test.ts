@@ -11,6 +11,7 @@ import {
   pointInSolid,
 } from '../src/world/Collision';
 import { Player, DEFAULT_PLAYER_CONFIG } from '../src/game/Player';
+import { surfaceHeightAt } from '../src/world/walkDecks';
 import { CharacterAnimator } from '../src/game/character/CharacterAnimator';
 import { createCharacterRig } from '../src/game/character/CharacterModel';
 import {
@@ -50,39 +51,51 @@ function blankInput(partial: Partial<Parameters<Player['update']>[1]> = {}) {
 }
 
 describe('Old Main playability', () => {
-  it('keeps outline + steps collision so walls block and the stair plinth still stops', () => {
+  it('keeps the outline solid and makes the stairs, terrace and forecourt walkable', () => {
     const materials = createCampusMaterials();
     const detailed = generateBuildings(world, materials, sampler, { detailed: true });
     const outline = detailed.collisionFootprints.find((fp) => fp.id === 'w35026793');
-    const steps = detailed.collisionFootprints.find((fp) => fp.id === 'w387468599');
     expect(outline).toBeTruthy();
-    expect(steps).toBeTruthy();
 
     // Approach the south face beside the stairs: outline hull must reject entry.
     expect(pointInSolid({ x: 25, z: 20 }, outline!)).toBe(false);
     const pushed = moveCircleWithCollisions(
-      { position: { x: 12, z: 8 }, radius: 0.35 },
+      { position: { x: 12, z: 8 }, radius: 0.35, y: 1 },
       { x: 0, z: -6 },
       [outline!],
     );
     expect(pointInSolid(pushed.position, outline!)).toBe(false);
 
-    // Front of the OSM steps plinth still blocks (decorative stair stop).
-    let sx = 0;
-    let sz = 0;
-    for (const v of steps!.vertices) {
-      sx += v.x;
-      sz += v.z;
-    }
-    sx /= steps!.vertices.length;
-    sz /= steps!.vertices.length;
-    const intoSteps = moveCircleWithCollisions(
-      { position: { x: sx, z: sz + 6 }, radius: 0.35 },
-      { x: 0, z: -8 },
-      [steps!],
-    );
-    expect(intoSteps.collided).toBe(true);
-    expect(pointInSolid(intoSteps.position, steps!)).toBe(false);
+    // Walk like the player: feet follow the walk surface, collision sees them.
+    const decks = detailed.walkDecks;
+    const solids = detailed.collisionFootprints;
+    const walk = (x: number, z: number, dx: number, dz: number, metres: number) => {
+      const len = Math.hypot(dx, dz);
+      let pos = { x, z };
+      let y = sampler.sample(x, z);
+      for (let i = 0; i < metres / 0.25; i++) {
+        const moved = moveCircleWithCollisions(
+          { position: pos, radius: 0.35, y },
+          { x: (dx / len) * 0.25, z: (dz / len) * 0.25 },
+          solids,
+        );
+        pos = moved.position;
+        y = surfaceHeightAt(decks, pos.x, pos.z, y, sampler.sample(pos.x, pos.z));
+      }
+      return { ...pos, y };
+    };
+    const terraceY = 2.5;
+    // South lawn walks → forecourt steps → central flight → terrace.
+    const south = walk(7.2, 52, 0, -1, 10);
+    expect(south.y).toBeGreaterThan(sampler.sample(7.2, 52) + 0.5);
+    const up = walk(16.9, 23.7, -0.672, -0.74, 9);
+    expect(up.y).toBeGreaterThan(terraceY);
+    // West footway (the live-playtest dead end) → new flight → terrace walk.
+    const west = walk(-14.5, 36, 0.69, -0.72, 10);
+    expect(west.y).toBeGreaterThan(terraceY);
+    // A body on the lawn still cannot walk into the wing behind the terrace.
+    const wing = walk(-1.9, 32.6, -0.672, -0.74, 12);
+    expect(pointInSolid(wing, outline!)).toBe(false);
 
     detailed.disposeExtras();
     materials.dispose();
@@ -302,7 +315,40 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
     terrain.group.updateMatrixWorld(true);
     surfaces.group.updateMatrixWorld(true);
 
-    const targets: THREE.Object3D[] = [...terrainMeshes, paths!];
+    // Raycast only the triangles near the strip: the merged campus Paths mesh
+    // is ~1M triangles, and brute-forcing it blocked the worker for 20+ s,
+    // long enough for Vitest's worker RPC (onTaskUpdate) to time out.
+    const region = new THREE.Box3(
+      new THREE.Vector3(playerX - 30, -1e4, playerZ - 40),
+      new THREE.Vector3(playerX + 30, 1e4, playerZ + 25),
+    );
+    const cropped = (mesh: THREE.Mesh, name: string): THREE.Mesh | null => {
+      const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+      const src = geo.getAttribute('position');
+      const out: number[] = [];
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      const c = new THREE.Vector3();
+      for (let i = 0; i + 2 < src.count; i += 3) {
+        a.fromBufferAttribute(src, i).applyMatrix4(mesh.matrixWorld);
+        b.fromBufferAttribute(src, i + 1).applyMatrix4(mesh.matrixWorld);
+        c.fromBufferAttribute(src, i + 2).applyMatrix4(mesh.matrixWorld);
+        if (!region.containsPoint(a) && !region.containsPoint(b) && !region.containsPoint(c)) continue;
+        out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      }
+      if (geo !== mesh.geometry) geo.dispose();
+      if (out.length === 0) return null;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      m.name = name;
+      return m;
+    };
+    const targets: THREE.Object3D[] = [
+      ...terrainMeshes.map((m) => cropped(m, m.name)),
+      cropped(paths!, 'Paths'),
+    ].filter((m): m is THREE.Mesh => m !== null);
+    expect(targets.some((m) => m.name === 'Paths')).toBe(true);
     const raycaster = new THREE.Raycaster();
 
     type HitRow = {
@@ -400,20 +446,11 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
       terrainOccludesPath: occlusions.length,
       firstOcclusions: occlusions.slice(0, 12),
     };
-    // eslint-disable-next-line no-console
-    console.log(
-      '[sidewalk-oblique-rays]',
-      JSON.stringify(
-        summary,
-        (_k, v) => (typeof v === 'number' ? Number(Number(v).toFixed(4)) : v),
-        2,
-      ),
-    );
 
     // Only fail when a ray hits terrain first and still intersects pavement behind it.
     expect(
       occlusions.length,
-      `terrain occludes pavement on ${occlusions.length} oblique rays`,
+      `terrain occludes pavement on ${occlusions.length} oblique rays: ${JSON.stringify(summary)}`,
     ).toBe(0);
 
     surfaces.group.traverse((obj) => {
@@ -423,9 +460,8 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
       if (obj instanceof THREE.Mesh) obj.geometry.dispose();
     });
     materials.dispose();
-    // Brute-force raycasts against the merged campus Paths mesh (now conformed
-    // to the terrain grid, ~1M tris) — slower than the 5 s default.
-  }, 60_000);
+    for (const t of targets) (t as THREE.Mesh).geometry.dispose();
+  });
 
   it('samples pavement vs terrain vs grass across the strip near (14,55)', () => {
     // Local geometry repro for setGameplayView({ x:14, z:55, yaw:0, pitch:0.1 }).
@@ -538,16 +574,6 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
       firstMissing: missingNearCamera.slice(0, 8),
     };
 
-    // Always print so a non-reproducing run still documents samples.
-    // eslint-disable-next-line no-console
-    console.log(
-      '[sidewalk-strip]',
-      JSON.stringify(
-        summary,
-        (_k, v) => (typeof v === 'number' ? Number(v.toFixed?.(4) ?? v) : v),
-        2,
-      ),
-    );
 
     // Reproduce-or-report: only assert a defect the samples actually show.
     // If pavement is present and neither terrain nor grass wins on faces, the
@@ -557,7 +583,7 @@ describe('Old Main lawn sidewalk ribbon (diff.png)', () => {
     if (reproduced) {
       expect(
         terrainAbovePath.length + grassAbovePath.length,
-        `green strip cause: terrainWins=${terrainAbovePath.length} grassWins=${grassAbovePath.length}`,
+        `green strip cause: ${JSON.stringify(summary)}`,
       ).toBe(0);
     } else {
       // Geometry does not reproduce the strip; keep this as a coverage smoke check.

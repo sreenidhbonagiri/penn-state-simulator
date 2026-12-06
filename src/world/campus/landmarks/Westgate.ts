@@ -202,8 +202,8 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
   const soffitY = deckY + CORR_CLEAR;
 
   const extraCollision: number[][][] = [];
-  const extraCollisionLimits: Array<{ minHeight?: number; minY?: number } | undefined> = [];
-  const solid = (ring: P2[], limits?: { minHeight?: number; minY?: number }) => {
+  const extraCollisionLimits: Array<{ maxY?: number; minY?: number } | undefined> = [];
+  const solid = (ring: P2[], limits?: { maxY?: number; minY?: number }) => {
     if (ring.length < 3) return;
     extraCollision.push(ring);
     extraCollisionLimits.push(limits);
@@ -275,7 +275,7 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
         ),
         smooth,
       );
-      solid(mid, { minHeight: deckY - 0.8 });
+      solid(mid, { maxY: deckY - 0.8 });
     }
   }
 

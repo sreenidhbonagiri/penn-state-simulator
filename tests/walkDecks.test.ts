@@ -38,10 +38,17 @@ describe('height-limited collision', () => {
       [fp],
     ).position.x;
 
-  it('minHeight solids block only below their height', () => {
-    const under = { ...wall, minHeight: 5 };
+  it('maxY solids block only below their height', () => {
+    const under = { ...wall, maxY: 5 };
     expect(move(under, 0)).toBeLessThan(1);
     expect(move(under, 6)).toBeCloseTo(3);
+  });
+
+  it('building min_height (relative) never switches collision off', () => {
+    // Regression: ordinary buildings carry minHeight 0; a body standing at
+    // y = 1 must still be blocked by them.
+    expect(move({ ...wall, minHeight: 0 }, 1)).toBeLessThan(1);
+    expect(move({ ...wall, minHeight: 0 }, 40)).toBeLessThan(1);
   });
 
   it('minY solids block only at or above their height', () => {

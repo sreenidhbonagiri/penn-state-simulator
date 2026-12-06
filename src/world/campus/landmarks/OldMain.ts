@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { RingPolygon, WorldBuilding, WorldLandmark } from '../../../data/WorldData';
+import type { RingPolygon, WorldBuilding, WorldLandmark, WorldPathLike } from '../../../data/WorldData';
+import type { WalkDeck } from '../../walkDecks';
 import type { ArchitectureMaterials } from '../architecture/MaterialPalette';
 import { createExtrudedMesh, ringPolygonToShape } from '../ringGeometry';
 import { collectWallWindows, ringSignedAreaXZ, type FacadeWindowSpec } from '../architecture/FacadeGenerator';
@@ -15,7 +16,20 @@ export interface OldMainBuildResult {
   windowSpecs: FacadeWindowSpec[];
   triangleEstimate: number;
   replacedIds: string[];
+  /** Walkable surfaces: stair flight, terrace, forecourt and its steps. */
+  walkDecks: WalkDeck[];
+  /** World rings that are always solid (stair cheeks, parapets). */
+  solids: number[][][];
+  /** World rings solid only for bodies below `maxY` (raised paving). */
+  raised: Array<{ ring: number[][]; maxY: number }>;
+  /** OSM part ids under a walk surface: solid only below this absolute Y. */
+  partMaxY: Record<string, number>;
 }
+
+/** OSM ids of the Old Main front: the forecourt and the portico steps plinth. */
+export const OLD_MAIN_FORECOURT_ID = 'w37861541';
+export const OLD_MAIN_TERRACE_PART_ID = 'w387468597';
+export const OLD_MAIN_STEPS_ID = 'w387468599';
 
 interface FrontEdge {
   /** Index of the edge start vertex in the outline ring. */
@@ -83,12 +97,19 @@ export function createOldMainLandmark(
   groundY: number,
   materials: ArchitectureMaterials,
   sampleGround?: (x: number, z: number) => number,
+  approach?: {
+    forecourt?: WorldBuilding | undefined;
+    steps?: readonly WorldPathLike[];
+    /** Shared campus paving (world-space detail), used for the forecourt top. */
+    paving?: THREE.Material;
+  },
 ): OldMainBuildResult {
   const group = new THREE.Group();
   group.name = 'LandmarkOldMain';
   // Include the OSM `building=steps` plinth in front of Old Main so the
   // batched extrusion does not cover our readable stair flight.
-  const replacedIds = [outline.id, 'w387468599'];
+  const replacedIds = [outline.id, OLD_MAIN_STEPS_ID];
+  if (approach?.forecourt) replacedIds.push(approach.forecourt.id);
 
   // Rough fieldstone walls are darker and greyer than the portico limestone
   // (photo, sunlit: stone #d0bd97 vs limestone #efdbb9).
@@ -131,6 +152,7 @@ export function createOldMainLandmark(
 
   const chunk = primaryChunkKeyForRing(outline.footprint.outer);
   const pieces: ChunkMergePiece[] = [];
+  const extraDisposers: Array<() => void> = [];
   const tmp = new THREE.Matrix4();
   const rot = new THREE.Matrix4();
   const putWorld = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
@@ -371,19 +393,207 @@ export function createOldMainLandmark(
   wall(-15.95, -15.5, 0.4, terraceFront);
   wall(13.9, 14.35, 0.0, terraceFront);
 
+  // The flight lands on the forecourt paving when there is one.
+  const forecourtTopY = (() => {
+    const ring = approach?.forecourt?.footprint.outer;
+    if (!ring || !sampleGround) return frontGroundY;
+    let top = frontGroundY;
+    for (const p of ring) top = Math.max(top, sampleGround(p[0]!, p[1]!));
+    return top + 0.04;
+  })();
+  const stairBaseY = forecourtTopY;
   // Single central flight from the lawn (sized to the OSM steps plinth,
   // which stays in collision) between stone cheek walls.
   const steps = 8;
-  const rise = (floorY - frontGroundY) / steps;
+  const rise = (floorY - stairBaseY) / steps;
   const run = (stairFoot - terraceFront) / steps;
   for (let s = 0; s < steps; s++) {
     const z1 = stairFoot - s * run;
-    span(trimMat, stairX - stairHalf, stairX + stairHalf, terraceBottom, frontGroundY + (s + 1) * rise, z1 - run, z1);
+    span(trimMat, stairX - stairHalf, stairX + stairHalf, terraceBottom, stairBaseY + (s + 1) * rise, z1 - run, z1);
   }
   for (const side of [-1, 1]) {
     const x = stairX + side * (stairHalf + 0.3);
     span(stoneMat, x - 0.3, x + 0.3, terraceBottom, parapetTop, terraceFront - 0.45, stairFoot + 0.2);
     span(trimMat, x - 0.35, x + 0.35, parapetTop, parapetTop + 0.12, terraceFront - 0.5, stairFoot + 0.25);
+  }
+
+  // --- walkable front: terrace decks, forecourt, step flights ---
+  // The terrace, its flight and the semicircular forecourt are OSM building
+  // parts; as solids they stopped the player at the foot of the stairs and
+  // the west footway ran into the terrace end. Walk surfaces + raised-only
+  // collision make the real route work: lawn walks → forecourt steps →
+  // forecourt → central flight → terrace, and the west footway → steps →
+  // landing → terrace walk along the wing.
+  const walkDecks: WalkDeck[] = [];
+  const solids: number[][][] = [];
+  const raised: Array<{ ring: number[][]; maxY: number }> = [];
+  const partMaxY: Record<string, number> = {};
+  const ground = (x: number, z: number) => (sampleGround ? sampleGround(x, z) : groundY);
+  const localRing = (x0: number, x1: number, z0: number, z1: number): number[][] =>
+    [toWorld(x0, z0), toWorld(x1, z0), toWorld(x1, z1), toWorld(x0, z1)].map((p) => [p.x, p.z]);
+  /** Flat or sloped deck over local x0..x1 × z0..z1, rising along `axis`. */
+  const localDeck = (
+    x0: number,
+    x1: number,
+    z0: number,
+    z1: number,
+    y0: number,
+    y1 = y0,
+    axis: 'x' | 'z' = 'x',
+  ) => {
+    const a = axis === 'x' ? toWorld(x0, (z0 + z1) / 2) : toWorld((x0 + x1) / 2, z0);
+    const b = axis === 'x' ? toWorld(x1, (z0 + z1) / 2) : toWorld((x0 + x1) / 2, z1);
+    const half = axis === 'x' ? Math.abs(z1 - z0) / 2 : Math.abs(x1 - x0) / 2;
+    walkDecks.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, halfWidth: half, ya: y0, yb: y1 });
+  };
+  // Terrace top (centre + wing strips) and the central flight.
+  localDeck(-15.5, 13.9, wallZ, terraceFront, floorY);
+  localDeck(-25.4, -15.5, wallZ, 0.4, floorY);
+  localDeck(13.9, 23.8, wallZ, 0.0, floorY);
+  localDeck(stairX - stairHalf, stairX + stairHalf, stairFoot + 0.3, terraceFront, stairBaseY, floorY, 'z');
+  // Parapets and stair cheeks are solid at every height.
+  const parapetRings: Array<[number, number, number, number]> = [
+    [-15.5, stairX - stairHalf - 0.6, terraceFront - 0.45, terraceFront],
+    [stairX + stairHalf + 0.6, 13.9, terraceFront - 0.45, terraceFront],
+    [-25.4, -15.5, -0.05, 0.4],
+    [13.9, 23.8, -0.45, 0.0],
+    [-15.95, -15.5, 0.4, terraceFront],
+    [13.9, 14.35, 0.0, terraceFront],
+  ];
+  for (const side of [-1, 1]) {
+    const x = stairX + side * (stairHalf + 0.3);
+    parapetRings.push([x - 0.3, x + 0.3, terraceFront - 0.45, stairFoot + 0.2]);
+  }
+  for (const [x0, x1, z0, z1] of parapetRings) solids.push(localRing(x0, x1, z0, z1));
+  partMaxY[OLD_MAIN_TERRACE_PART_ID] = floorY - 0.3;
+
+  // West approach: the footway along the west pavilion climbs to a landing
+  // at the end of the terrace walk (OSM steps w482124776, footway w482124778).
+  {
+    const landing0 = -27.6;
+    const flight0 = -33.6;
+    const zIn = -1.7;
+    const zOut = 1.0;
+    const footY = ground(toWorld(flight0, (zIn + zOut) / 2).x, toWorld(flight0, (zIn + zOut) / 2).z);
+    const rise = floorY - footY;
+    if (rise > 0.3) {
+      span(stoneMat, landing0, -25.4, terraceBottom, floorY, zIn, zOut);
+      span(trimMat, landing0 + 0.15, -25.4, floorY - 0.03, floorY + 0.03, zIn, zOut - 0.15);
+      const n = Math.max(2, Math.round(rise / 0.17));
+      const runW = (landing0 - flight0) / n;
+      for (let i = 0; i < n; i++) {
+        span(trimMat, flight0 + i * runW, landing0, Math.min(footY, terraceBottom), footY + (i + 1) * (rise / n), zIn, zOut);
+      }
+      // Outer cheek wall + coping along the flight and landing.
+      span(stoneMat, flight0, -25.4, terraceBottom, floorY + 0.6, zOut, zOut + 0.35);
+      span(trimMat, flight0 - 0.05, -25.4, floorY + 0.6, floorY + 0.72, zOut - 0.05, zOut + 0.4);
+      solids.push(localRing(flight0, -25.4, zOut, zOut + 0.35));
+      localDeck(landing0, -25.4, zIn, zOut, floorY);
+      localDeck(flight0, landing0, zIn, zOut, footY, floorY);
+    }
+  }
+
+  // Forecourt: the raised semicircular paving the flight lands on.
+  const forecourt = approach?.forecourt;
+  if (forecourt) {
+    const ring = forecourt.footprint.outer;
+    const topY = forecourtTopY;
+    let lowY = Infinity;
+    for (const p of ring) lowY = Math.min(lowY, ground(p[0]!, p[1]!));
+    const base = Math.min(lowY, terraceBottom) - 0.3;
+    const ownPaving = approach?.paving ? null : new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 0.9 });
+    const paving = approach?.paving ?? ownPaving!;
+    const slab = createExtrudedMesh(forecourt.footprint, topY - base, [stoneMat, paving], {
+      castShadow: false,
+      receiveShadow: true,
+    });
+    if (slab) {
+      slab.position.y = base;
+      slab.name = 'OldMainForecourt';
+      group.add(slab);
+      extraDisposers.push(() => {
+        slab.geometry.dispose();
+        ownPaving?.dispose();
+      });
+    }
+    walkDecks.push({ ax: 0, az: 0, bx: 0, bz: 0, halfWidth: 0, ya: topY, yb: topY, polygon: ring });
+    raised.push({ ring, maxY: topY - 0.3 });
+
+    // Short flights where the lawn walks meet the forecourt wall (OSM steps
+    // polygons just outside its edge).
+    const signedArea = ringSignedAreaXZ(ring);
+    for (const st of approach?.steps ?? []) {
+      const poly = st.polygon?.outer;
+      if (!poly || poly.length < 3) continue;
+      let cx0 = 0;
+      let cz0 = 0;
+      for (const p of poly) {
+        cx0 += p[0]!;
+        cz0 += p[1]!;
+      }
+      cx0 /= poly.length;
+      cz0 /= poly.length;
+      // Nearest forecourt edge.
+      let best: { d: number; ex: number; ez: number; nx: number; nz: number; tx: number; tz: number } | null = null;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        const dx = b[0]! - a[0]!;
+        const dz = b[1]! - a[1]!;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.5) continue;
+        const t = Math.max(0, Math.min(1, ((cx0 - a[0]!) * dx + (cz0 - a[1]!) * dz) / (len * len)));
+        const ex = a[0]! + dx * t;
+        const ez = a[1]! + dz * t;
+        const d = Math.hypot(cx0 - ex, cz0 - ez);
+        // Outward normal: right of the edge for a clockwise ring.
+        const sgn = signedArea > 0 ? 1 : -1;
+        const nx = (dz / len) * sgn;
+        const nz = (-dx / len) * sgn;
+        if (!best || d < best.d) best = { d, ex, ez, nx, nz, tx: dx / len, tz: dz / len };
+      }
+      if (!best || best.d > 2.5) continue;
+      // Make sure the normal points away from the forecourt interior.
+      if ((cx0 - best.ex) * best.nx + (cz0 - best.ez) * best.nz < 0) {
+        best.nx = -best.nx;
+        best.nz = -best.nz;
+      }
+      const span0 = 1.1; // half width along the wall
+      let length = 1.4;
+      let footY = ground(best.ex + best.nx * length, best.ez + best.nz * length);
+      let rise = topY - footY;
+      if (rise < 0.12) continue;
+      length = Math.max(1.0, (Math.ceil(rise / 0.16) * 0.34));
+      footY = ground(best.ex + best.nx * length, best.ez + best.nz * length);
+      rise = topY - footY;
+      const n = Math.max(2, Math.ceil(rise / 0.16));
+      const run = length / n;
+      const ang = Math.atan2(-best.tz, best.tx);
+      for (let i = 0; i < n; i++) {
+        const d0 = i * run;
+        const top = topY - i * (rise / n);
+        const geo = new THREE.BoxGeometry(span0 * 2, top - base, run);
+        geo.applyMatrix4(
+          new THREE.Matrix4()
+            .makeTranslation(
+              best.ex + best.nx * (d0 + run / 2),
+              base + (top - base) / 2,
+              best.ez + best.nz * (d0 + run / 2),
+            )
+            .multiply(new THREE.Matrix4().makeRotationY(ang)),
+        );
+        putWorld(geo, trimMat);
+      }
+      walkDecks.push({
+        ax: best.ex - best.nx * 0.05,
+        az: best.ez - best.nz * 0.05,
+        bx: best.ex + best.nx * length,
+        bz: best.ez + best.nz * length,
+        halfWidth: span0,
+        ya: topY,
+        yb: footY,
+      });
+    }
   }
 
   // Giant Ionic order: eight across the front plus a rear pair at the ends.
@@ -512,13 +722,14 @@ export function createOldMainLandmark(
   if (body) triangleEstimate += estimateTris(body);
   triangleEstimate += 12 + 4 * 16;
   group.userData.disposeExtras = () => {
+    for (const d of extraDisposers) d();
     merged.dispose();
     dialGeo.dispose();
     stoneMat.dispose();
     slateMat.dispose();
   };
 
-  return { group, windowSpecs, triangleEstimate, replacedIds };
+  return { group, windowSpecs, triangleEstimate, replacedIds, walkDecks, solids, raised, partMaxY };
 }
 
 function findSouthFrontEdge(
