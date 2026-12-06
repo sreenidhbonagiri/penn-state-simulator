@@ -7,6 +7,7 @@ import { groundFeetOnSlope, groundingLegsFromBones, type GroundingLeg, type Grou
 import { tuneJump, tuneSprint } from './clipTuning';
 import { chestPrintTexture } from './StylizedStudent';
 import { applyRelaxedStance, FINGER_RELAX, stanceRigFromBones, type StanceRig } from './relaxedStance';
+import { createIdleLife, stepIdleLife } from './idleLife';
 
 /**
  * Rigged, skinned student avatar.
@@ -312,18 +313,21 @@ export class SkinnedStudent {
       if (a.time >= a.getClip().duration - 0.02) this.play('Jump_Loop', 0.12);
     }
     this.mixer.update(dt);
-    this.relax();
+    this.relax(dt);
   }
 
   /**
    * Relaxed stance over the guard-ready idle clip, by the idle's blend weight;
    * while moving, only open the fists a little.
    */
-  private relax(): void {
+  private readonly idleLife = createIdleLife();
+
+  private relax(dt: number): void {
     if (!this.stance) return;
     const idle = this.actions.get('Idle_Loop');
     const w = idle && idle.isRunning() ? idle.getEffectiveWeight() : 0;
-    if (w > 0.001) applyRelaxedStance(this.stance, w);
+    stepIdleLife(this.idleLife, dt, w);
+    if (w > 0.001) applyRelaxedStance(this.stance, w, this.idleLife);
     if (w < 0.999) {
       const k = (1 - w) * FINGER_RELAX * 0.6;
       for (const f of this.stance.fingers) f.bone.quaternion.slerp(f.rest, k);

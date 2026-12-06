@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { solveTwoBoneIK } from '../bike/twoBoneIK';
+import { breath, drift, type IdleLife } from './idleLife';
 
 /**
  * A relaxed standing pose layered on the library's idle clip.
@@ -39,10 +40,13 @@ export interface StanceRig {
     lower: THREE.Bone;
     hand: THREE.Bone;
     handRest: THREE.Quaternion;
+    /** First thumb joint: its direction from the wrist says which way the palm faces. */
+    thumb: THREE.Bone | null;
   }>;
   /** Rest height of the pelvis above the ankles, in the root's frame (0 if unknown). */
   hipAboveAnkle: number;
-  fingers: Array<{ bone: THREE.Bone; rest: THREE.Quaternion }>;
+  /** `keep`: how much of the clip's fist curl this joint keeps at idle. */
+  fingers: Array<{ bone: THREE.Bone; rest: THREE.Quaternion; keep: number }>;
   /** Head orientation relative to the root in the rest pose (looking ahead). */
   head: { bone: THREE.Bone; rest: THREE.Quaternion } | null;
 }
@@ -66,6 +70,27 @@ export const ARM_HANG = 0.955;
  */
 export const TORSO_LEAN = 0.13;
 export const NECK_LEAN = 0.12;
+/**
+ * Weight shift at full lean onto one foot (root units / rad): hips over toward
+ * that foot, its hip a little higher (the other knee softens), and the
+ * shoulders tilting gently the other way.
+ */
+export const WEIGHT_SHIFT = { hips: 0.026, drop: 0.008, hipTilt: 0.05, shoulderCounter: 1.1 };
+/** Chest lift per breath (rad) and how far a glance turns the neck vs the head. */
+export const BREATH_CHEST = 0.011;
+export const GLANCE_NECK_SHARE = 0.35;
+
+/**
+ * A relaxed hand curls most at the knuckles and least at the finger tips,
+ * the little finger a touch more than the index; the thumb stays loose. Keeping
+ * an even share of the clip's fist at every joint reads as a claw instead.
+ */
+export function fingerKeep(finger: string, joint: number): number {
+  if (finger === 'thumb') return 0.25;
+  const byJoint = [0.34, 0.2, 0.12][joint - 1] ?? 0.15;
+  const byFinger = { index: 0.85, middle: 1, ring: 1.08, pinky: 1.15 }[finger] ?? 1;
+  return byJoint * byFinger;
+}
 
 /**
  * Collect the bones. Call while the skeleton is still in its rest pose (before
@@ -89,11 +114,14 @@ export function stanceRigFromBones(root: THREE.Object3D, bones: Map<string, THRE
     const ua = get(`upperarm_${s}`);
     const la = get(`lowerarm_${s}`);
     const hand = get(`hand_${s}`);
-    if (ua && la && hand) arms.push({ side, upper: ua, lower: la, hand, handRest: hand.quaternion.clone() });
+    if (ua && la && hand) {
+      arms.push({ side, upper: ua, lower: la, hand, handRest: hand.quaternion.clone(), thumb: get(`thumb_01_${s}`) ?? null });
+    }
   }
   const fingers: StanceRig['fingers'] = [];
   for (const [name, bone] of bones) {
-    if (/^(thumb|index|middle|ring|pinky)_0[1-3]_[lr]$/.test(name)) fingers.push({ bone, rest: bone.quaternion.clone() });
+    const m = /^(thumb|index|middle|ring|pinky)_0([1-3])_[lr]$/.exec(name);
+    if (m) fingers.push({ bone, rest: bone.quaternion.clone(), keep: fingerKeep(m[1]!, Number(m[2])) });
   }
   const headBone = get('Head');
   let head: StanceRig['head'] = null;
@@ -142,6 +170,8 @@ function lineYaw(root: THREE.Object3D, a: THREE.Object3D, b: THREE.Object3D): nu
 }
 
 const _side = new THREE.Vector3();
+const _fwdAxis = new THREE.Vector3();
+const _upAxis = new THREE.Vector3();
 
 /** Forward lean (rad) of the line from `a` to `b` in the root's frame (forward is -z). */
 export function leanOf(root: THREE.Object3D, a: THREE.Object3D, b: THREE.Object3D): number {
@@ -176,8 +206,30 @@ function standUp(
 /** How the torso correction is shared along spine_01..03: mostly the upper back. */
 const SPINE_SHARE = [0.15, 0.35, 0.5];
 
+const _f = new THREE.Vector3();
+const _want = new THREE.Vector3();
+const _cross = new THREE.Vector3();
+
+/**
+ * Roll the forearm about its own axis (the hand stays put) until the thumb
+ * points forward and a little inward: palm to the thigh, as a relaxed arm hangs.
+ */
+function palmToThigh(rig: StanceRig, arm: StanceRig['arms'][number], w: number): void {
+  const { root } = rig;
+  arm.lower.getWorldPosition(_a);
+  arm.hand.getWorldPosition(_b);
+  _f.subVectors(_b, _a).normalize();
+  arm.thumb!.getWorldPosition(_t).sub(_b);
+  _t.addScaledVector(_f, -_t.dot(_f)).normalize();
+  // Forward is -z in the root's frame; inward is toward the centre line.
+  _want.set(-arm.side * 0.45, 0, -0.9).transformDirection(root.matrixWorld);
+  _want.addScaledVector(_f, -_want.dot(_f)).normalize();
+  const angle = Math.atan2(_cross.crossVectors(_t, _want).dot(_f), _t.dot(_want));
+  rotateAbout(arm.lower, _f, angle * w);
+}
+
 /** Lay the relaxed stance over the current (clip) pose. */
-export function applyRelaxedStance(rig: StanceRig, weight: number): void {
+export function applyRelaxedStance(rig: StanceRig, weight: number, life?: IdleLife): void {
   const w = THREE.MathUtils.clamp(weight, 0, 1);
   if (w <= 0.001) return;
   const { root } = rig;
@@ -203,6 +255,9 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
     rig.pelvis.getWorldPosition(_a);
     root.worldToLocal(_a);
     _a.x *= 1 - w;
+    const shift = life?.shift ?? 0;
+    _a.x += shift * WEIGHT_SHIFT.hips * w;
+    _a.y -= Math.abs(shift) * WEIGHT_SHIFT.drop * w;
     _a.z = THREE.MathUtils.lerp(_a.z, 0.02, w);
     // The guard idle crouches ~4 cm; stand up to just short of locked knees.
     if (rig.hipAboveAnkle > 0 && rig.legs.length > 0) {
@@ -213,6 +268,13 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
     rig.pelvis.parent.worldToLocal(_a);
     rig.pelvis.position.copy(_a);
     rig.pelvis.updateWorldMatrix(false, true);
+    if (shift) {
+      // Hip hike over the standing leg; the torso tilts back the other way.
+      _fwdAxis.set(0, 0, 1).transformDirection(root.matrixWorld);
+      const tilt = shift * WEIGHT_SHIFT.hipTilt * w;
+      rotateAbout(rig.pelvis, _fwdAxis, tilt);
+      if (rig.chain[0]) rotateAbout(rig.chain[0], _fwdAxis, -tilt * WEIGHT_SHIFT.shoulderCounter);
+    }
   }
 
   for (const leg of rig.legs) {
@@ -252,6 +314,12 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
   const top = rig.neck ?? rig.chain[rig.chain.length - 1];
   if (top) standUp(rig, rig.chain, SPINE_SHARE, rig.pelvis, top, TORSO_LEAN, w);
   if (rig.neck && rig.head) standUp(rig, [rig.neck], [1], rig.neck, rig.head.bone, NECK_LEAN, w);
+  // Breathing: the upper chest lifts a little on each breath.
+  const chest = rig.chain[rig.chain.length - 1];
+  if (life && chest) {
+    _side.set(1, 0, 0).transformDirection(root.matrixWorld);
+    rotateAbout(chest, _side, breath(life) * BREATH_CHEST * w);
+  }
 
   for (const arm of rig.arms) {
     // Hands hang beside the thighs, the elbows soft and slightly back. Arm
@@ -274,11 +342,14 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
     _pole.y -= 0.3;
     root.localToWorld(_pole);
     solveTwoBoneIK(arm.upper, arm.lower, arm.hand, _t, _pole);
-    arm.hand.quaternion.slerp(arm.handRest, 0.6 * w);
+    // Straight wrist (the guard clip cocks it forward), then roll the forearm
+    // so the thumb leads and the palm faces the thigh.
+    arm.hand.quaternion.slerp(arm.handRest, w);
     arm.hand.updateWorldMatrix(false, true);
+    if (arm.thumb) palmToThigh(rig, arm, w);
   }
 
-  for (const f of rig.fingers) f.bone.quaternion.slerp(f.rest, FINGER_RELAX * w);
+  for (const f of rig.fingers) f.bone.quaternion.slerp(f.rest, (1 - f.keep) * w);
 
   // The guard stance tucks the chin; bring the gaze up toward level ahead.
   if (rig.head && rig.head.bone.parent) {
@@ -287,6 +358,20 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
     hb.getWorldQuaternion(_wq).slerp(_q, HEAD_LEVEL * w);
     hb.parent!.updateWorldMatrix(true, false);
     hb.quaternion.copy(hb.parent!.getWorldQuaternion(_pq).invert().multiply(_wq));
+    hb.updateWorldMatrix(false, true);
+  }
+  // Glances: turn the neck and head together, with a slow drift while holding.
+  if (life && rig.head) {
+    const yaw = (life.yaw + drift(life) * 0.03) * w;
+    const nod = (life.pitch + drift(life) * 0.012) * w;
+    _side.set(1, 0, 0).transformDirection(root.matrixWorld);
+    _upAxis.set(0, 1, 0).transformDirection(root.matrixWorld);
+    if (rig.neck) {
+      rotateAbout(rig.neck, _upAxis, yaw * GLANCE_NECK_SHARE);
+      rotateAbout(rig.neck, _side, -nod * GLANCE_NECK_SHARE);
+    }
+    rotateAbout(rig.head.bone, _upAxis, yaw * (1 - GLANCE_NECK_SHARE));
+    rotateAbout(rig.head.bone, _side, -nod * (1 - GLANCE_NECK_SHARE));
   }
   root.updateMatrixWorld(true);
 }

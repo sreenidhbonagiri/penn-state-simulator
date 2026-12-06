@@ -870,3 +870,46 @@ checked).
 
 Checks, with the browser idle: typecheck passes; vitest 179/179; geography
 tests 22/22; production build passes.
+
+## A more natural idle (after 139091d)
+
+Up close, the idle still read as a mannequin:
+- **Hands:** the guard clip cocks the wrist forward about 40°. The palms faced
+  forward and cupped upward, and every finger joint kept the same share of the
+  clip's fist, which looks like a claw.
+- **Frozen body:** perfectly square on both feet, the head fixed straight
+  ahead, and only the clip's faint breathing.
+
+Changes, all in the idle stance layer, so they fade out the moment he moves:
+- **Hands** (`relaxedStance.ts`):
+  - The wrist is straight.
+  - The forearm rolls about its own axis (the hand stays put, and the sleeve
+    hides the twist) until the thumb leads, so the palm faces the thigh.
+  - The fingers curl most at the knuckles and least at the tips, the little
+    finger a touch more than the index (`fingerKeep`). The thumb stays loose.
+- **Idle life** (`idleLife.ts`, deterministic):
+  - **Weight shift:** every 5–9 s (the first about 2 s after stopping) the hips
+    ease 2–2.5 cm toward one foot, or back to the middle. The standing hip
+    rises slightly, the other knee softens, and the shoulders tilt gently the
+    other way.
+  - **Breathing:** the upper chest rises once every 4.2 s.
+  - **Glances:** every 3–7 s the head turns up to about 24° to look around,
+    holds with a slight drift, and comes back. The neck takes about a third
+    of the turn.
+
+Checks:
+- Over 20 s of shifting and glancing, the feet move less than 2 mm, and the
+  balls of the feet stay about 2 cm above the ground.
+- Walk, sprint, stop and jump transitions into and out of the idle are
+  unchanged on the 4% grade and on flat pavement.
+- The run lean stays 34°. Bike mounting, riding and dismounting all work.
+- `tests/idleLife.test.ts` covers the timing, ranges, easing, reset and finger
+  curl.
+
+Media:
+- `motion/09-idle-natural.mp4`: 12 s standing still, from a fixed
+  three-quarter front camera.
+- `motion/09-idle-front-before-after.jpg`: the same framing before and after.
+
+Checks, with the browser idle: typecheck passes; vitest 184/184; geography
+tests 22/22; production build passes.
