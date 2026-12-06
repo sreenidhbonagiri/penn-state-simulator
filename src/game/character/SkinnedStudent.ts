@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { LocomotionState } from './CharacterAnimator';
 import { LOOK_OPTIONS, type Look } from './appearance';
 import { applyRiderPose, riderRigFromBones, type RiderRig, type RiderTargets } from '../bike/riderPose';
+import { applyRelaxedStance, FINGER_RELAX, stanceRigFromBones, type StanceRig } from './relaxedStance';
 
 /**
  * Rigged, skinned student avatar.
@@ -49,6 +50,7 @@ export class SkinnedStudent {
   private readonly disposables: Array<{ dispose: () => void }> = [];
   private bones = new Map<string, THREE.Bone>();
   private riderRig: RiderRig | null | undefined;
+  private readonly stance: StanceRig | null;
   /** Clothing / skin colours the body shader reads (linear RGB). */
   private readonly look = {
     uTop: { value: new THREE.Color() },
@@ -79,7 +81,11 @@ export class SkinnedStudent {
         // Skinned bounds follow the bind pose; never cull the player.
         mesh.frustumCulled = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat && /Superhero/i.test(mat.name)) applyClothing(mat, this.look);
+        if (mat && /Superhero/i.test(mat.name)) {
+          applyClothing(mat, this.look);
+          if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) slimLimbs(mesh as THREE.SkinnedMesh);
+          loosenClothes(mesh.geometry);
+        }
         this.disposables.push(mesh.geometry);
         if (mat) this.disposables.push(mat);
       }
@@ -87,8 +93,15 @@ export class SkinnedStudent {
 
     this.bones = bones;
     if (assets.hair) this.hairMats = attachHair(assets.hair.scene, model, bones, this.disposables);
+    // The brows share the hair texture; colour them with the hair, not white.
+    model.traverse((obj) => {
+      const mat = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (/eyebrow/i.test(obj.name) && mat?.isMeshStandardMaterial) this.hairMats.push(mat);
+    });
     this.setLook({ skin: 1, hair: 1, hoodie: 2, pants: 1, shoes: 0 });
     softenProportions(bones);
+    // Read rest rotations before any clip plays.
+    this.stance = stanceRigFromBones(this.root, bones);
 
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of assets.anims.animations) {
@@ -210,6 +223,22 @@ export class SkinnedStudent {
       if (a.time >= a.getClip().duration - 0.02) this.play('Jump_Loop', 0.12);
     }
     this.mixer.update(dt);
+    this.relax();
+  }
+
+  /**
+   * Relaxed stance over the guard-ready idle clip, by the idle's blend weight;
+   * while moving, only open the fists a little.
+   */
+  private relax(): void {
+    if (!this.stance) return;
+    const idle = this.actions.get('Idle_Loop');
+    const w = idle && idle.isRunning() ? idle.getEffectiveWeight() : 0;
+    if (w > 0.001) applyRelaxedStance(this.stance, w);
+    if (w < 0.999) {
+      const k = (1 - w) * FINGER_RELAX * 0.6;
+      for (const f of this.stance.fingers) f.bone.quaternion.slerp(f.rest, k);
+    }
   }
 
   /** Seated on the bike: idle clip underneath, IK pose on top. */
@@ -292,6 +321,114 @@ function softenProportions(bones: Map<string, THREE.Bone>): void {
   if (neck) neck.scale.set(1 / CHEST_WIDTH, 1, 1 / CHEST_DEPTH);
   // Undo the wasp waist a little.
   if (waist) waist.scale.set(1.04, 1, 1.04);
+}
+
+/**
+ * Radial scale per limb bone: vertices skinned to the bone move toward its
+ * axis (bone origin to child origin, in the bind pose), so the superhero
+ * musculature thins to an ordinary build without changing bone lengths, joint
+ * positions or the animation. Blended by skin weight, so joints stay smooth.
+ */
+export const LIMB_SLIM: Record<string, [child: string, scale: number]> = {
+  upperarm_l: ['lowerarm_l', 0.8],
+  upperarm_r: ['lowerarm_r', 0.8],
+  lowerarm_l: ['hand_l', 0.86],
+  lowerarm_r: ['hand_r', 0.86],
+  thigh_l: ['calf_l', 0.9],
+  thigh_r: ['calf_r', 0.9],
+  calf_l: ['foot_l', 0.9],
+  calf_r: ['foot_r', 0.9],
+  neck_01: ['Head', 0.86],
+  clavicle_l: ['upperarm_l', 0.88],
+  clavicle_r: ['upperarm_r', 0.88],
+};
+
+export function slimLimbs(mesh: THREE.SkinnedMesh): void {
+  const geo = mesh.geometry;
+  if (geo.userData.slimmed) return;
+  const skel = mesh.skeleton;
+  const index = new Map(skel.bones.map((b, i) => [b.name, i] as const));
+  const origin = (i: number) => new THREE.Vector3().setFromMatrixPosition(skel.boneInverses[i]!.clone().invert());
+  const segs = new Map<number, { a: THREE.Vector3; ab: THREE.Vector3; len2: number; k: number }>();
+  for (const [name, [child, k]] of Object.entries(LIMB_SLIM)) {
+    const i = index.get(name);
+    const j = index.get(child);
+    if (i === undefined || j === undefined) continue;
+    const a = origin(i);
+    const ab = origin(j).sub(a);
+    segs.set(i, { a, ab, len2: ab.lengthSq(), k });
+  }
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const si = geo.getAttribute('skinIndex') as THREE.BufferAttribute;
+  const sw = geo.getAttribute('skinWeight') as THREE.BufferAttribute;
+  if (!pos || !si || !sw || segs.size === 0) return;
+  const bindInv = mesh.bindMatrixInverse;
+  const p = new THREE.Vector3();
+  const proj = new THREE.Vector3();
+  const delta = new THREE.Vector3();
+  for (let v = 0; v < pos.count; v++) {
+    p.fromBufferAttribute(pos, v).applyMatrix4(mesh.bindMatrix);
+    delta.set(0, 0, 0);
+    for (let c = 0; c < 4; c++) {
+      const w = sw.getComponent(v, c);
+      if (w <= 0) continue;
+      const seg = segs.get(si.getComponent(v, c));
+      if (!seg) continue;
+      const t = THREE.MathUtils.clamp(proj.subVectors(p, seg.a).dot(seg.ab) / seg.len2, 0, 1);
+      proj.copy(seg.a).addScaledVector(seg.ab, t);
+      delta.addScaledVector(proj.sub(p), w * (1 - seg.k));
+    }
+    if (delta.lengthSq() === 0) continue;
+    p.add(delta).applyMatrix4(bindInv);
+    pos.setXYZ(v, p.x, p.y, p.z);
+  }
+  pos.needsUpdate = true;
+  geo.computeBoundingSphere();
+  geo.userData.slimmed = true;
+}
+
+/**
+ * The clothes are painted on the skin, so they read as leggings and a
+ * compression shirt. Push the clothed regions out along the (welded) normal:
+ * the jeans widen toward the hem like a straight cut, and the tee stands off
+ * the waist so it drapes from the chest instead of following the V-taper.
+ * Regions match the paint masks in applyClothing (bind-pose height), with
+ * soft edges so the surface never steps.
+ */
+export function loosenClothes(geo: THREE.BufferGeometry): void {
+  if (geo.userData.loosened) return;
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
+  if (!pos || !nrm) return;
+  const ss = THREE.MathUtils.smoothstep;
+  const key = (i: number) => `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
+  // Weld split vertices (UV / hard-edge seams) so they move together.
+  const welded = new Map<string, THREE.Vector3>();
+  for (let i = 0; i < pos.count; i++) {
+    const k = key(i);
+    const n = welded.get(k) ?? new THREE.Vector3();
+    n.x += nrm.getX(i);
+    n.y += nrm.getY(i);
+    n.z += nrm.getZ(i);
+    welded.set(k, n);
+  }
+  for (const n of welded.values()) n.normalize();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const ax = Math.abs(pos.getX(i));
+    const jeans = ss(y, 0.12, 0.16) * (1 - ss(y, 0.97, 1.0));
+    const jeansOff = jeans * (0.007 + 0.012 * (1 - ss(y, 0.2, 0.55)));
+    const collar = 1.47 + 0.09 * ss(ax, 0.065, 0.15);
+    const shirt = ss(y, 0.95, 0.98) * (1 - ss(y, collar - 0.04, collar)) * (1 - ss(ax, 0.33, 0.37));
+    const waist = ss(y, 0.96, 1.05) * (1 - ss(y, 1.12, 1.28));
+    const shirtOff = shirt * (0.009 + 0.016 * waist);
+    const off = Math.max(jeansOff, shirtOff);
+    if (off <= 0) continue;
+    const n = welded.get(key(i))!;
+    pos.setXYZ(i, pos.getX(i) + n.x * off, y + n.y * off, pos.getZ(i) + n.z * off);
+  }
+  pos.needsUpdate = true;
+  geo.userData.loosened = true;
 }
 
 /** Average sRGB skin colour of the source body texture. */
