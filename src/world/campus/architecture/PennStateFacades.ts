@@ -31,7 +31,9 @@ export type FacadeArchetypeId =
   | 'residential'
   | 'utility'
   | 'greenhouse'
-  | 'blank';
+  | 'blank'
+  | 'midcentury_plain'
+  | 'buff_brick';
 
 export interface FacadeArchetype {
   id: FacadeArchetypeId;
@@ -102,7 +104,8 @@ export const FACADE_ARCHETYPES: Record<FacadeArchetypeId, FacadeArchetype> = {
     label: 'Mid-century brick',
     kind: 'brick',
     wall: 0x8a5040,
-    trim: 0xc9c3b6,
+    // Concrete slab edges read grey against the brick, not painted white.
+    trim: 0xaea89d,
     frame: 0xb8b2a8,
     floorH: 3.0,
     groundH: 3.4,
@@ -220,6 +223,43 @@ export const FACADE_ARCHETYPES: Record<FacadeArchetypeId, FacadeArchetype> = {
     roof: 'flat',
     roofRise: 0,
   },
+  // Mid-century brick with no exposed slab edges: tall windows in pairs of
+  // bays, the common lab and classroom block of the 1950s-60s.
+  midcentury_plain: {
+    id: 'midcentury_plain',
+    label: 'Mid-century brick, plain',
+    kind: 'brick',
+    wall: 0x7d4434,
+    trim: 0x9d968b,
+    frame: 0x5c5a56,
+    floorH: 3.7,
+    groundH: 4.2,
+    bay: 2.9,
+    winW: 1.05,
+    winH: 2.0,
+    sill: 0.85,
+    flags: 0,
+    roof: 'flat',
+    roofRise: 0,
+  },
+  // Buff / tan brick with concrete bands (1960s science and engineering).
+  buff_brick: {
+    id: 'buff_brick',
+    label: 'Buff brick',
+    kind: 'brick',
+    wall: 0xb39b78,
+    trim: 0xa29d93,
+    frame: 0x4f5357,
+    floorH: 3.9,
+    groundH: 4.3,
+    bay: 3.4,
+    winW: 2.4,
+    winH: 1.5,
+    sill: 0.95,
+    flags: FLAG_FLOOR_BANDS,
+    roof: 'flat',
+    roofRise: 0,
+  },
 };
 
 /** Named buildings whose look is known (most are matched by name pattern). */
@@ -227,6 +267,8 @@ const NAME_RULES: Array<[RegExp, FacadeArchetypeId]> = [
   [/Westgate|Millennium Science|Business Building|Lewis Katz|Huck Life|Life Sciences|Chemistry Building|Health and Human Development|Biobehavioral|Palmer Museum|Pegula|Information Sciences/i, 'modern_glass'],
   [/Hammond|Leonhard|Reber|Research Building|Laboratory|Lab\b/i, 'modern_ribbon'],
   [/Carnegie|Old Botany|Old Chemistry|Engineering Units|Irvin|Watts|Jordan Hall|Thompson Hall|Hamilton Hall|McKee/i, 'limestone_hall'],
+  // The alumni centre is the stone former University House.
+  [/Hintz Family Alumni Center/i, 'limestone_hall'],
   [/Greenhouse|Conservatory/i, 'greenhouse'],
   [/Parking|Garage|Deck|Steam|Power Plant|Substation|Pump|Storage|Maintenance|Physical Plant/i, 'utility'],
 ];
@@ -283,7 +325,8 @@ export function facadeArchetypeIdFor(
   const tall = building.height >= 20;
   if (type === 'dormitory' || type === 'apartments') {
     // Taller residence halls are the 1960s blocks; low ones are Georgian.
-    return tall ? 'midcentury_brick' : 'georgian_brick';
+    if (!tall) return 'georgian_brick';
+    return h % 3 === 0 ? 'midcentury_plain' : 'midcentury_brick';
   }
   if (material === 'brick') return tall ? 'midcentury_brick' : 'georgian_brick';
 
@@ -291,13 +334,16 @@ export function facadeArchetypeIdFor(
   // mid-century blocks and some concrete labs; taller ones skew modern.
   const r = (h % 100) / 100;
   if (tall) {
-    if (r < 0.45) return 'midcentury_brick';
+    if (r < 0.22) return 'midcentury_brick';
+    if (r < 0.42) return 'midcentury_plain';
+    if (r < 0.55) return 'buff_brick';
     if (r < 0.75) return 'modern_ribbon';
     if (r < 0.88) return 'georgian_brick';
     return 'modern_glass';
   }
   if (r < 0.6) return 'georgian_brick';
-  if (r < 0.75) return 'midcentury_brick';
+  if (r < 0.68) return 'midcentury_brick';
+  if (r < 0.75) return 'midcentury_plain';
   if (r < 0.87) return 'modern_ribbon';
   if (r < 0.94) return 'limestone_hall';
   return 'modern_glass';
@@ -308,4 +354,42 @@ export function facadeArchetypeFor(
   parent?: WorldBuilding | null,
 ): FacadeArchetype {
   return FACADE_ARCHETYPES[facadeArchetypeIdFor(building, parent)];
+}
+
+/**
+ * Per-building variant of an archetype: the shared shader reads bay rhythm,
+ * window size and storey height per vertex, so neighbours of one archetype
+ * need not share one window grid. Each building keeps its own stable choice
+ * of window proportion (tall pairs, square, or wide) and bay spacing.
+ */
+export function facadeVariantFor(
+  building: WorldBuilding,
+  parent?: WorldBuilding | null,
+): FacadeArchetype {
+  const base = facadeArchetypeFor(building, parent);
+  if (base.floorH <= 0 || base.id === 'greenhouse' || base.id === 'residential' || base.id === 'modern_glass') return base;
+  const h = hashId((parent?.id ?? building.id) + ':v');
+  const pick = (h % 1000) / 1000;
+  const bayScale = 0.85 + ((h >>> 10) % 100) / 100 * 0.35;
+  const floorScale = 0.95 + ((h >>> 17) % 100) / 100 * 0.1;
+  const out: FacadeArchetype = { ...base, bay: base.bay * bayScale, floorH: base.floorH * floorScale };
+  if (base.id === 'modern_ribbon') return out;
+  // Window shape: a third tall and narrow, a third wide, the rest as drawn.
+  if (pick < 0.33) {
+    out.winW = Math.min(base.winW, base.bay * bayScale * 0.42);
+    out.winH = Math.min(base.floorH * floorScale - base.sill - 0.5, base.winH * 1.3);
+  } else if (pick < 0.66) {
+    out.winW = Math.min(base.bay * bayScale * 0.8, base.winW * 1.45);
+    out.winH = base.winH * 0.85;
+  }
+  return out;
+}
+
+/** Brick tones seen across campus: red, red-brown, dark brown, orange-red. */
+const BRICK_TONES = [0x9a4b37, 0x7a3e30, 0x5e3328, 0xad6040, 0x83504a];
+
+/** Wall colour for an ordinary building: brick picks one of the campus tones. */
+export function ordinaryWallTone(arch: FacadeArchetype, id: string): number {
+  if (arch.kind !== 'brick' || arch.id === 'buff_brick') return arch.wall;
+  return BRICK_TONES[hashId(id + ':tone') % BRICK_TONES.length]!;
 }

@@ -1,0 +1,90 @@
+# Campus recognizability milestone
+
+All screenshots are taken at player height from the normal gameplay camera.
+Each pair is before (left) and after (right), with the same position and
+view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
+
+| Checkpoint | Commit | Evidence |
+|---|---|---|
+| 1. Millennium Science Complex | `d2aec0c` | [millennium/](./millennium/): approach, under the cantilever, courtyard, Pollock Rd, Bigler Rd, corner |
+| 2. Westgate interior | `e717440` | [westgate/](./westgate/): 8 pairs and [walkthrough.mp4](./westgate/walkthrough.mp4), which starts outside the south entrance, crosses the hall, climbs the stair and walks the bridge west |
+| 3. ECoRE | `15c998f` | [ecore/](./ecore/): campus approach, plaza, east face, quad side |
+| 4. Façade pass | this commit | [facades/](./facades/): central (c1, c2), east (e1, e2) and west (w1, w2) routes. The ordinary street comparison is **c1** (Pollock Road at Pond Lab) |
+
+## Gameplay checks (bounded browser runs)
+
+- **Millennium:** both footways under the cantilever are open. The enclosed ground-floor walls, fins and pavilions block movement. The camera stays under the soffit.
+- **Westgate:** the east-to-west run goes from outside the south front, up the entrance steps, across the hall, up the grand stair (5.67 → 8.93 m) and over the bridge to the west ramp, with no stuck events. The west-to-east run returns to the hall door. The café counter, the stair balustrades (from the floor), the deck-edge glass, the glazed front and both bridge sides block movement. A walk along N. Atherton St under the bridge is clear.
+- **ECoRE:** the walk from Westgate reaches the plaza. The façade and the entrance front block movement. The footway across the plaza is open.
+- **Oswald Tower site:** you can walk across it between Burrowes and Pond Lab.
+
+## Where the details came from
+
+### From references
+
+**Millennium Science Complex** (PSU News, Thornton Tomasetti, Rafael Viñoly, the AE thesis, and Dwell and Architect photos):
+- The L plan with two wings.
+- The roughly 150 ft cantilever over the plaza.
+- The square opening above the gravel garden.
+- Stepped green roofs.
+- Precast brick panels with dark brick bands and ribbon glass with shades.
+
+**Westgate** (Wikipedia, Viñoly, and public interior photos):
+- The passage crosses N. Atherton Street as a glazed bridge.
+- One side of the bridge has raked glazing with a skylight slot; the other side is a vertical curtain wall.
+- White panel ceiling with downlights and a light polished floor.
+- A straight wide stair with solid white balustrades runs beside tall glazing, with café tables at its foot.
+
+**ECoRE** (Payette, Dezeen, Architectural Record, and the College of Engineering master plan):
+- Identity and position: north of Earth and Engineering Sciences, with EDIB to the west of center and Leonhard to the south.
+- Five storeys above grade.
+- A glazed campus-facing head with dense copper-anodised fins and copper panels.
+- Folded, sloping rooflines.
+- The Vertical Commons atrium as the main entrance onto a plaza.
+- Iron-spot brick wings with punched windows.
+
+**Oswald Tower** was demolished in 2025 and its site became a lawn (StateCollege.com, 2025-05-20). It is removed from the world.
+
+### Approximations
+
+**Millennium:** storey and soffit heights, chamfer geometry, fin spacing and colours.
+
+**Westgate interior:** the Penn State IST self-guided tour PDF could not be read (HTTP 403, and a third-party mirror was blocked), so these are all photo-based estimates:
+- The atrium extent (walk t 150–178).
+- The stair position and width.
+- The café layout.
+- Ceiling skylight strips.
+- Entrance position.
+- Glazing module sizes.
+
+Only the hall, stair, café and passage along the modelled route are interior. Classrooms, the Chaiken Center and upper floors are not modelled.
+
+**ECoRE:**
+- Floor heights (5.4 m ground, 4.25 m above).
+- The roof crease placed through the atrium corner.
+- Fin spacing (0.85 m), twist and depth.
+- The head/wing split at x = −668.
+- Paired window rhythm, canopy shape and plaza extent.
+
+**Façade pass:**
+- The new `midcentury_plain` and `buff_brick` archetypes.
+- Per-building window proportion and bay rhythm (`facadeVariantFor`).
+- The five brick tones (`ordinaryWallTone`).
+- The grey slab-edge trim.
+
+These give generic variety, not per-building matches. Only the Hintz Family Alumni Center (the stone former University House) received a specific material.
+
+## Buildings reviewed on the routes
+
+- **Central (c1, c2):** Oswald Tower (removed), Pond Laboratory, Chandlee, Whitmore, Davey, Osmond, Sparks, Thompson Hall, Pattee (landmark), Jordan, Hamilton, Watts.
+- **East (e1, e2):** McElwain, Mifflin, Pollock Building, Simmons, Hartranft, Wolf, White Building, Frances Atherton, Chace, Beaver, Hibbs.
+- **West (w1, w2):** Hintz Family Alumni Center (now stone), Hammond, Sackett, Hosler, Deike, Steidle, EE West, Willard (landmark).
+
+## Remaining high-impact mismatches
+
+1. **Pollock Halls** (Wolf, Ritner, Hiester, Shulze, Porter, Shunk, Beaver, Hartranft, Mifflin): still generic seven-storey banded brick. Phased renovations (2026–2030) add new façades and metal panels, but no façade drawings or photos were found.
+2. **Hammond Building:** a long stone-fronted 1959 building on College Avenue with a pedestrian passage through its centre. Demolition is planned for 2028. It is still drawn as a concrete ribbon block with no passage.
+3. **Sackett Building:** its 1957 south wing was demolished in 2025, with renovation and new wings due in fall 2027. The OSM outline still shows the old building.
+4. **Davey Laboratory** (observatory dome), **Deike**, **Pond Lab** and **Whitmore:** generic archetypes. No public photo references were collected this pass.
+5. **EDIB:** still generic brick next to the new ECoRE.
+6. **Flat roofs:** still dominant. Roof equipment and penthouses exist only on landmarks.

@@ -1,3 +1,4 @@
+import { removeDemolished } from './campusCorrections';
 import { applyRealisticHeights } from './buildingHeights';
 import { restoreCoveredRoads } from './coveredRoads';
 import {
@@ -104,6 +105,7 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   }
   const json: unknown = await response.json();
   const data = validateWorldData(json);
+  removeDemolished(data);
   applyRealisticHeights(data);
   restoreCoveredRoads(data);
   try {

@@ -20,7 +20,8 @@ import {
   FLAG_LINTEL,
   FLAG_STONE_BASE,
   buildingSeed,
-  facadeArchetypeFor,
+  facadeVariantFor,
+  ordinaryWallTone,
   type FacadeArchetype,
 } from './architecture/PennStateFacades';
 import type { RoofStyleId } from './architecture/BuildingStyle';
@@ -533,7 +534,7 @@ export function generateBuildings(
         // windows, the base course, floor bands and frieze from per-vertex
         // attributes (PennStateFacades archetypes), so no window instances.
         const parent = building.parentId ? byId.get(building.parentId) : null;
-        const arch = facadeArchetypeFor(building, parent);
+        const arch = facadeVariantFor(building, parent);
         // Parts share their building's seed so tone and blinds match.
         const seed = buildingSeed(parent?.id ?? building.id);
         const roofStyle = roofStyleFor(building, arch);
@@ -559,7 +560,7 @@ export function generateBuildings(
           archetype: arch,
           levels: building.levels,
           seed,
-          wallColor: wallColorFor(arch, seed),
+          wallColor: wallColorFor({ ...arch, wall: ordinaryWallTone(arch, parent?.id ?? building.id) }, seed),
         });
         if (!walls) {
           skipped.push({ id: building.id, reason: 'shape_failed' });
@@ -612,7 +613,7 @@ export function generateBuildings(
 
         // Entrances where footways arrive (ground-level buildings only).
         if (entranceMats && !raised && building.height >= 4 && arch.id !== 'blank' && arch.id !== 'greenhouse') {
-          const kind = arch.id === 'georgian_brick' || arch.id === 'limestone_hall' || arch.id === 'midcentury_brick' || arch.id === 'residential'
+          const kind = arch.id === 'georgian_brick' || arch.id === 'limestone_hall' || arch.id === 'midcentury_brick' || arch.id === 'midcentury_plain' || arch.id === 'buff_brick' || arch.id === 'residential'
             ? 'classic'
             : 'modern';
           for (const spec of planEntrances(building.footprint.outer, pathEnds)) {
