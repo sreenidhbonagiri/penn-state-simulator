@@ -1,0 +1,15 @@
+{
+  "settings": "High preset, 1280x720 viewport at device pixel ratio 2 (2560x1440 drawing buffer), 14:00, debug benchmark(60) after a 2.5 s settle, gameplay camera",
+  "before_commit": "7bc62a2",
+  "before": {
+    "oldmain": {"avgMs": 11.21, "p95Ms": 12.8, "calls": 606, "tris": 2487741},
+    "hub": {"avgMs": 12.57, "p95Ms": 15.2, "calls": 605, "tris": 2648616},
+    "pattee": {"avgMs": 10.02, "p95Ms": 11.9, "calls": 452, "tris": 1935927, "view": "from the Mall (-205.5, -108)"},
+    "westgate": {"avgMs": 8.92, "p95Ms": 10.0, "calls": 432, "tris": 1626354},
+    "creamery": {"avgMs": 10.21, "p95Ms": 12.6, "calls": 438, "tris": 1907392},
+    "street-pollock": {"avgMs": 8.62, "p95Ms": 9.7, "calls": 400, "tris": 1796426},
+    "street-east": {"avgMs": 10.18, "p95Ms": 11.6, "calls": 552, "tris": 2377094},
+    "route-creamery": {"avgMs": 9.76, "p95Ms": 10.8, "calls": 513, "tris": 2331585},
+    "route-stadium": {"avgMs": 6.78, "p95Ms": 8.8, "calls": 200, "tris": 1177356}
+  }
+}

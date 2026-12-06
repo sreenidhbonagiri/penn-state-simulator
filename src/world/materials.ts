@@ -46,9 +46,9 @@ export function createCampusMaterials(): CampusMaterials {
     metalness: 0.0,
   });
   applySurfaceDetail(grass, 'lawn');
-  // Planted beds: deeper green with warm mulch patches.
+  // Planted beds: dark shredded-bark mulch (shrubs are instanced on top).
   const garden = new THREE.MeshStandardMaterial({
-    color: 0x55703a,
+    color: 0x4a3828,
     roughness: 0.93,
     metalness: 0.0,
   });

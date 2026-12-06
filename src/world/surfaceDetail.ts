@@ -93,7 +93,6 @@ function makeDetail(kind: SurfaceKind, size = 256): THREE.DataTexture {
   switch (kind) {
     case 'lawn':
     case 'pitch':
-    case 'garden':
       return dataTexture(size, (x, y) => {
         // Grass: anisotropic blade streaks + clumps.
         const blades = fbm(x * 0.35, y * 1.6, size, 24, 3, 11);
@@ -102,6 +101,7 @@ function makeDetail(kind: SurfaceKind, size = 256): THREE.DataTexture {
         return [0.5 + (blades - 0.5) * 0.9 + (clumps - 0.5) * 0.6, speck, clumps];
       });
     case 'wood':
+    case 'garden':
       return dataTexture(size, (x, y) => {
         const litter = fbm(x, y, size, 12, 4, 31);
         const speck = hash(x, y, 7);
@@ -183,7 +183,7 @@ interface DetailParams {
 
 const PARAMS: Record<SurfaceKind, DetailParams> = {
   lawn: { tile: 2.6, grain: 0.2, speck: 0.03, macroTile: 120, macro: 0.5, macroTint: [1.07, 1.05, 0.84], roughVar: 0.04, stripe: 0, joint: 0 },
-  garden: { tile: 2.2, grain: 0.3, speck: 0.08, macroTile: 60, macro: 0.6, macroTint: [1.25, 0.95, 0.75], roughVar: 0.05, stripe: 0, joint: 0 },
+  garden: { tile: 1.6, grain: 0.45, speck: 0.12, macroTile: 30, macro: 0.4, macroTint: [1.1, 1.0, 0.9], roughVar: 0.05, stripe: 0, joint: 0 },
   wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0, joint: 0 },
   pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6, joint: 0 },
   concrete: { tile: 1.6, grain: 0.2, speck: 0.06, macroTile: 40, macro: 0.32, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0, joint: 1.5 },

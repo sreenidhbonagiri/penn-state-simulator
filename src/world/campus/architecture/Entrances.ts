@@ -1,0 +1,197 @@
+import * as THREE from 'three';
+import type { WorldPathLike } from '../../../data/WorldData';
+
+/**
+ * Building entrances for ordinary campus buildings.
+ *
+ * OSM rarely maps doors, but the footways do lead to them: a walk that ends
+ * at (or within a step of) a wall marks a real entrance. Each such point gets
+ * a door assembly in the building's idiom, so walls stop reading as unbroken
+ * window grids and every footway arrives somewhere:
+ *  - 'classic' (Georgian brick, limestone halls, mid-century brick): a pair of
+ *    dark panelled doors under a glazed transom, framed by limestone
+ *    pilasters and an entablature, with steps when the door sits above grade;
+ *  - 'modern' (ribbon, curtain wall, utility): aluminium-framed glass doors
+ *    and sidelights under a flat metal canopy.
+ * The assemblies are visual only; collision stays on the footprint.
+ */
+
+export type EntranceKind = 'classic' | 'modern';
+
+export interface EntranceSpec {
+  x: number;
+  z: number;
+  /** Unit vector along the wall. */
+  dirX: number;
+  dirZ: number;
+  /** Unit outward normal. */
+  outX: number;
+  outZ: number;
+}
+
+export interface PathEnd {
+  x: number;
+  z: number;
+}
+
+const ENTRANCE_PATHS = new Set(['footway', 'pedestrian', 'path', 'steps', 'cycleway', 'service']);
+/** A walk ending this close to a wall (m) is treated as arriving at a door. */
+export const ENTRANCE_REACH = 1.6;
+/** Doors keep this far from a wall corner (m). */
+const CORNER_CLEAR = 2.0;
+const MIN_WALL = 4.5;
+const MIN_SPACING = 8;
+const MAX_PER_BUILDING = 3;
+
+/** End points of every footway-like way (both ends). */
+export function collectPathEnds(paths: readonly WorldPathLike[]): PathEnd[] {
+  const out: PathEnd[] = [];
+  for (const p of paths) {
+    if (!ENTRANCE_PATHS.has(p.highway)) continue;
+    if (p.tags?.footway === 'crossing' || p.tags?.footway === 'sidewalk') continue;
+    const cl = p.centerline ?? [];
+    if (cl.length < 2) continue;
+    out.push({ x: cl[0]![0]!, z: cl[0]![1]! }, { x: cl[cl.length - 1]![0]!, z: cl[cl.length - 1]![1]! });
+  }
+  return out;
+}
+
+/** Entrances on one footprint ring for the path ends that arrive at it. */
+export function planEntrances(ring: number[][], ends: readonly PathEnd[]): EntranceSpec[] {
+  if (ring.length < 3) return [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [x, z] of ring) {
+    minX = Math.min(minX, x!);
+    maxX = Math.max(maxX, x!);
+    minZ = Math.min(minZ, z!);
+    maxZ = Math.max(maxZ, z!);
+  }
+  const inside = (x: number, z: number) => {
+    let hit = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, zi] = ring[i]!;
+      const [xj, zj] = ring[j]!;
+      if (zi! > z !== zj! > z && x < ((xj! - xi!) * (z - zi!)) / (zj! - zi!) + xi!) hit = !hit;
+    }
+    return hit;
+  };
+  const out: EntranceSpec[] = [];
+  for (const end of ends) {
+    if (end.x < minX - ENTRANCE_REACH || end.x > maxX + ENTRANCE_REACH) continue;
+    if (end.z < minZ - ENTRANCE_REACH || end.z > maxZ + ENTRANCE_REACH) continue;
+    let best: { d: number; spec: EntranceSpec } | null = null;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      const dx = b[0]! - a[0]!;
+      const dz = b[1]! - a[1]!;
+      const len = Math.hypot(dx, dz);
+      if (len < MIN_WALL) continue;
+      const t = ((end.x - a[0]!) * dx + (end.z - a[1]!) * dz) / (len * len);
+      const along = THREE.MathUtils.clamp(t * len, CORNER_CLEAR, len - CORNER_CLEAR);
+      const px = a[0]! + (dx / len) * along;
+      const pz = a[1]! + (dz / len) * along;
+      const d = Math.hypot(end.x - px, end.z - pz);
+      if (d > ENTRANCE_REACH || (best && d >= best.d)) continue;
+      let outX = dz / len;
+      let outZ = -dx / len;
+      if (inside(px + outX * 0.3, pz + outZ * 0.3)) {
+        outX = -outX;
+        outZ = -outZ;
+      }
+      best = { d, spec: { x: px, z: pz, dirX: dx / len, dirZ: dz / len, outX, outZ } };
+    }
+    if (!best) continue;
+    if (out.some((e) => Math.hypot(e.x - best!.spec.x, e.z - best!.spec.z) < MIN_SPACING)) continue;
+    out.push(best.spec);
+    if (out.length >= MAX_PER_BUILDING) break;
+  }
+  return out;
+}
+
+export interface EntranceMaterials {
+  door: THREE.Material;
+  glass: THREE.Material;
+  stone: THREE.Material;
+  frame: THREE.Material;
+  canopy: THREE.Material;
+}
+
+/**
+ * World-space meshes (geometry already transformed) for one entrance. `doorY`
+ * is the door threshold, `groundY` the grade outside it.
+ */
+export function buildEntrance(
+  spec: EntranceSpec,
+  kind: EntranceKind,
+  doorY: number,
+  groundY: number,
+  mats: EntranceMaterials,
+): THREE.Mesh[] {
+  const root = new THREE.Group();
+  root.position.set(spec.x, doorY, spec.z);
+  root.rotation.y = Math.atan2(spec.outX, spec.outZ);
+  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, shadow = false) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.castShadow = shadow;
+    m.receiveShadow = true;
+    root.add(m);
+  };
+  if (kind === 'classic') {
+    // Paired panelled doors (with a centre stile) under a glazed transom.
+    box(1.84, 2.6, 0.08, mats.door, 0, 1.3, 0.04);
+    box(0.06, 2.6, 0.1, mats.stone, 0, 1.3, 0.06);
+    for (const sx of [-0.46, 0.46]) {
+      box(0.62, 0.9, 0.03, mats.stone, sx, 0.75, 0.1);
+      box(0.62, 1.1, 0.03, mats.stone, sx, 1.95, 0.1);
+      box(0.5, 0.78, 0.04, mats.door, sx, 0.75, 0.11);
+      box(0.5, 0.98, 0.04, mats.door, sx, 1.95, 0.11);
+    }
+    box(1.84, 0.62, 0.06, mats.glass, 0, 2.95, 0.05);
+    // Limestone surround: pilasters, entablature and a projecting cornice.
+    for (const sx of [-1.12, 1.12]) box(0.36, 3.45, 0.24, mats.stone, sx, 1.72, 0.12, true);
+    box(2.96, 0.5, 0.3, mats.stone, 0, 3.6, 0.15, true);
+    box(3.2, 0.14, 0.46, mats.stone, 0, 3.92, 0.23, true);
+  } else {
+    // Glass doors and sidelights in a clear-anodised frame, flat canopy.
+    for (const sx of [-0.5, 0.5]) box(0.94, 2.4, 0.05, mats.glass, sx, 1.2, 0.04);
+    for (const sx of [-1.45, 1.45]) box(0.82, 2.4, 0.05, mats.glass, sx, 1.2, 0.04);
+    for (const sx of [-1.88, -1.0, 0, 1.0, 1.88]) box(0.08, 2.5, 0.12, mats.frame, sx, 1.25, 0.06);
+    box(3.84, 0.1, 0.12, mats.frame, 0, 2.45, 0.06);
+    box(0.7, 0.04, 0.05, mats.frame, -0.5, 1.05, 0.1);
+    box(0.7, 0.04, 0.05, mats.frame, 0.5, 1.05, 0.1);
+    box(4.4, 0.18, 1.7, mats.canopy, 0, 3.0, 0.85, true);
+    box(4.44, 0.3, 0.06, mats.frame, 0, 2.98, 1.71);
+  }
+  // Steps down to grade when the threshold sits above it.
+  const rise = doorY - groundY;
+  if (rise > 0.1) {
+    const n = Math.min(6, Math.ceil(rise / 0.17));
+    const r = rise / n;
+    const w = kind === 'classic' ? 3.3 : 4.0;
+    for (let i = 0; i < n; i++) {
+      const top = -i * r;
+      // Each step extends down to grade so nothing floats on slopes.
+      const h = top + rise + 0.05;
+      box(w + i * 0.1, h, 0.34, mats.stone, 0, top - h / 2, 0.2 + i * 0.34);
+    }
+  }
+  root.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+  });
+  // Bake into world space and detach, so the meshes carry no transform.
+  for (const m of meshes) {
+    m.geometry.applyMatrix4(m.matrixWorld);
+    root.remove(m);
+    m.position.set(0, 0, 0);
+    m.rotation.set(0, 0, 0);
+    m.updateMatrixWorld(true);
+  }
+  return meshes;
+}

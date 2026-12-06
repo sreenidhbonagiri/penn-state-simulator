@@ -244,6 +244,8 @@ describe('campus generation with architecture', () => {
     expect(detailed.collisionFootprints.some((fp) => fp.id === 'w387468599')).toBe(false);
     expect(detailed.collisionFootprints.some((fp) => fp.id.startsWith('w35026793:solid'))).toBe(true);
     expect(detailed.walkDecks.length).toBeGreaterThan(5);
+    // Footways that arrive at ordinary buildings get doors.
+    expect(detailed.entranceCount).toBeGreaterThan(150);
     const willardFp = detailed.collisionFootprints.find((fp) => fp.id === 'w431324439');
     expect(willardFp).toBeTruthy();
     let cx = 0;

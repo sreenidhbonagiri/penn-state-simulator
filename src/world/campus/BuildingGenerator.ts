@@ -39,6 +39,7 @@ import {
   type FacadeWindowSpec,
 } from './architecture/FacadeGenerator';
 import { createRoofMesh } from './architecture/RoofGenerator';
+import { buildEntrance, collectPathEnds, planEntrances, type EntranceMaterials } from './architecture/Entrances';
 import {
   OLD_MAIN_FORECOURT_ID,
   createOldMainLandmark,
@@ -69,6 +70,8 @@ export interface BuildingGenerationResult {
   detailed: boolean;
   disposeExtras: () => void;
   walkDecks: WalkDeck[];
+  /** Door assemblies placed where footways meet ordinary building walls. */
+  entranceCount: number;
 }
 
 export interface BuildingGenerationOptions {
@@ -175,6 +178,23 @@ export function generateBuildings(
   }
 
   const replacedIds = new Set<string>();
+
+  // Footway ends that arrive at walls mark entrances (Entrances.ts).
+  const pathEnds = collectPathEnds(data.paths);
+  let entranceMats: EntranceMaterials | null = null;
+  if (archMats) {
+    const door = new THREE.MeshStandardMaterial({ color: 0x2b2a27, roughness: 0.55, metalness: 0.05 });
+    const frame = archMats.frame.clone();
+    frame.color.setHex(0xc9cdd0);
+    frame.metalness = 0.4;
+    frame.roughness = 0.4;
+    entranceMats = { door, glass: archMats.glass, stone: archMats.trim, frame, canopy: archMats.roofs.metal };
+    disposers.push(() => {
+      door.dispose();
+      frame.dispose();
+    });
+  }
+  let entranceCount = 0;
 
   if (detailed && archMats) {
     const oldMainOutline = data.buildings.find((b) => b.id === 'w35026793');
@@ -587,6 +607,21 @@ export function generateBuildings(
         if (roof.mesh) {
           enqueueOrdinaryMesh(roof.mesh, building.footprint.outer);
         }
+
+        // Entrances where footways arrive (ground-level buildings only).
+        if (entranceMats && !raised && building.height >= 4 && arch.id !== 'blank' && arch.id !== 'greenhouse') {
+          const kind = arch.id === 'georgian_brick' || arch.id === 'limestone_hall' || arch.id === 'midcentury_brick' || arch.id === 'residential'
+            ? 'classic'
+            : 'modern';
+          for (const spec of planEntrances(building.footprint.outer, pathEnds)) {
+            const outside = terrain.sample(spec.x + spec.outX * 1.2, spec.z + spec.outZ * 1.2);
+            const doorY = Math.max(baseY, outside);
+            for (const mesh of buildEntrance(spec, kind, doorY, outside, entranceMats)) {
+              enqueueOrdinaryMesh(mesh, building.footprint.outer);
+            }
+            entranceCount += 1;
+          }
+        }
       }
     }
 
@@ -653,6 +688,7 @@ export function generateBuildings(
     windowCount: windowSpecs.length,
     detailed,
     walkDecks,
+    entranceCount,
     disposeExtras: () => {
       for (const dispose of disposers) dispose();
     },

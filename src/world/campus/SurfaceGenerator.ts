@@ -662,6 +662,39 @@ export function generateSurfaces(
     return best;
   };
 
+  // Planting in bed-sized gardens: low rounded shrubs and perennials on a
+  // jittered grid kept 0.45 m inside the bed edge and off any paving, so beds
+  // read as mulch-and-planting rather than a dark lawn patch.
+  const beds = data.areas.filter(
+    (a) => a.kind === 'garden' && footprintAreaApprox(a.polygon) <= GARDEN_BED_MAX_AREA,
+  );
+  const shrubs = planBedShrubs(beds, (x, z) => pavementOffsetAt(x, z) > 0);
+  if (shrubs.length > 0) {
+    const geo = new THREE.IcosahedronGeometry(0.5, 1);
+    geo.translate(0, 0.32, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+    const mesh = new THREE.InstancedMesh(geo, mat, shrubs.length);
+    mesh.name = 'GardenShrubs';
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const c = new THREE.Color();
+    shrubs.forEach((sh, i) => {
+      q.setFromAxisAngle(UP_AXIS, sh.yaw);
+      m.compose(
+        new THREE.Vector3(sh.x, terrain.sample(sh.x, sh.z) + LAND_COVER_LIFT - 0.06, sh.z),
+        q,
+        new THREE.Vector3(sh.size, sh.size * sh.squash, sh.size),
+      );
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c.setHex(sh.color));
+    });
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+    counts.garden = Math.max(counts.garden, beds.length);
+  }
+
   return {
     group,
     counts,
@@ -669,6 +702,85 @@ export function generateSurfaces(
     pavementOffsetAt,
     bounds,
   };
+}
+
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+/** Boxwood, yew, holly, a purple-leaf shrub and a few flowering perennials. */
+const SHRUB_COLORS = [0x3f5f2c, 0x34522a, 0x4b6b33, 0x2f4a26, 0x5a3a3e, 0x6e7c3a, 0xb07a2e, 0x8e5a7a];
+export const SHRUB_SPACING = 1.25;
+export const SHRUB_EDGE_INSET = 0.45;
+
+export interface BedShrub {
+  x: number;
+  z: number;
+  size: number;
+  squash: number;
+  yaw: number;
+  color: number;
+}
+
+/** Shrub positions inside each bed polygon (deterministic). */
+export function planBedShrubs(
+  beds: ReadonlyArray<{ id: string; polygon: RingPolygon }>,
+  paved: (x: number, z: number) => boolean,
+): BedShrub[] {
+  const out: BedShrub[] = [];
+  for (const bed of beds) {
+    const ring = bed.polygon.outer;
+    if (ring.length < 3) continue;
+    const verts = ringToVec2(ring);
+    const solid: PolygonFootprint = { id: bed.id, vertices: verts, holes: bed.polygon.holes.map((h) => ringToVec2(h)) };
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [x, z] of ring) {
+      minX = Math.min(minX, x!);
+      maxX = Math.max(maxX, x!);
+      minZ = Math.min(minZ, z!);
+      maxZ = Math.max(maxZ, z!);
+    }
+    let seed = 0;
+    for (let i = 0; i < bed.id.length; i++) seed = (seed * 31 + bed.id.charCodeAt(i)) >>> 0;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let gx = minX + SHRUB_SPACING / 2; gx < maxX; gx += SHRUB_SPACING) {
+      for (let gz = minZ + SHRUB_SPACING / 2; gz < maxZ; gz += SHRUB_SPACING) {
+        const x = gx + (rnd() - 0.5) * SHRUB_SPACING * 0.6;
+        const z = gz + (rnd() - 0.5) * SHRUB_SPACING * 0.6;
+        if (rnd() < 0.18) continue; // gaps of open mulch
+        if (!pointInSolid({ x, z }, solid)) continue;
+        if (distanceToRing(x, z, ring) < SHRUB_EDGE_INSET) continue;
+        if (paved(x, z)) continue;
+        const pick = rnd();
+        out.push({
+          x,
+          z,
+          size: 0.75 + rnd() * 0.6,
+          squash: 0.55 + rnd() * 0.3,
+          yaw: rnd() * Math.PI * 2,
+          color: SHRUB_COLORS[Math.min(SHRUB_COLORS.length - 1, Math.floor(pick * pick * SHRUB_COLORS.length * 1.4))]!,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function distanceToRing(x: number, z: number, ring: number[][]): number {
+  let best = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const dx = b[0]! - a[0]!;
+    const dz = b[1]! - a[1]!;
+    const len2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]!) * dx + (z - a[1]!) * dz) / len2));
+    best = Math.min(best, Math.hypot(x - a[0]! - t * dx, z - a[1]! - t * dz));
+  }
+  return best;
 }
 
 export function solidsFromBuildings(data: WorldData): PolygonFootprint[] {
