@@ -334,6 +334,9 @@ class FacadeSink {
     }
   }
 
+  /** False while emitting an upper layer (its datum is not the ground). */
+  onGround = true;
+
   /** Horizontal top of a façade-material box (no windows on flat faces). */
   flat(pts: V3[], spec: Spec): void {
     const color = new THREE.Color(spec.color);
@@ -371,7 +374,8 @@ class FacadeSink {
     this.col.push(color.r, color.g, color.b);
     this.fcA.push(spec.floorH, spec.bay, spec.winW, spec.winH);
     this.fcB.push(baseY, topY, u, runLen);
-    this.fcC.push(spec.groundH, spec.sill, this.seed, arch);
+    // Seed + 2 marks walls that do not stand on the ground (no water table).
+    this.fcC.push(spec.groundH, spec.sill, this.onGround ? this.seed : this.seed + 2, arch);
   }
 
   geometry(): THREE.BufferGeometry | null {
@@ -518,7 +522,10 @@ export function createHubLandmark(
       if (yb - ya < 0.02) continue;
       const spec = SPECS[layers[i]!.spec];
       const datum = i === 0 ? baseY : lo;
-      sinkFor(spec).wall(p, q, n, ya, yb, spec, datum, Math.min(y1, hi), u0, u1, runLen);
+      const sink = sinkFor(spec);
+      sink.onGround = i === 0;
+      sink.wall(p, q, n, ya, yb, spec, datum, Math.min(y1, hi), u0, u1, runLen);
+      sink.onGround = true;
     }
     // Brick piers in the gaps between window columns.
     const pier = style.piers;

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 
 export const GRASS_CELL = 4;
 export const GRASS_CELLS_ACROSS = 14;
-export const GRASS_TUFTS_PER_CELL = 96;
+export const GRASS_TUFTS_PER_CELL = 72;
 const BLADES_PER_TUFT = 7;
 const FADE_RADIUS = ((GRASS_CELLS_ACROSS - 2) * GRASS_CELL) / 2;
 
@@ -32,6 +32,30 @@ function mix32(h: number): number {
 function hash2(x: number, z: number, s: number): number {
   const h = mix32(mix32(mix32(x | 0) + (z | 0)) + (s | 0));
   return (h >>> 0) / 4294967296;
+}
+
+/** Smooth value noise on a `cell`-metre lattice, in [0, 1). */
+function valueNoise(x: number, z: number, cell: number, seed: number): number {
+  const gx = x / cell;
+  const gz = z / cell;
+  const x0 = Math.floor(gx);
+  const z0 = Math.floor(gz);
+  const fx = gx - x0;
+  const fz = gz - z0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const a = hash2(x0, z0, seed);
+  const b = hash2(x0 + 1, z0, seed);
+  const c = hash2(x0, z0 + 1, seed);
+  const d = hash2(x0 + 1, z0 + 1, seed);
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+/** Probability that a tuft grows here: dense clumps, sparse gaps. */
+export function clumpDensity(x: number, z: number): number {
+  const n = valueNoise(x, z, 3.5, 71) * 0.65 + valueNoise(x, z, 11, 73) * 0.35;
+  const t = Math.min(1, Math.max(0, (n - 0.3) / 0.4));
+  return 0.15 + 0.85 * t * t * (3 - 2 * t);
 }
 
 /** One tuft: a few tapered, slightly curved blades fanned around the origin. */
@@ -146,12 +170,20 @@ varying float vBladeT;
 varying float vTuftTint;`,
         )
         .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+// Light both faces of a blade like the lawn under it: DoubleSide flips the
+// normal on back faces, which turned half of every tuft into a black stroke.
+normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);`,
+        )
+        .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-// Dark roots to sunlit, slightly yellower tips; per-tuft value jitter.
-vec3 tip = diffuseColor.rgb * vec3(1.32, 1.3, 0.98);
-diffuseColor.rgb = mix(diffuseColor.rgb * 0.88, tip, smoothstep(0.0, 1.0, vBladeT));
-diffuseColor.rgb *= 0.88 + vTuftTint * 0.24;`,
+// Roots match the lawn beneath so tufts read as texture, not dark specks;
+// tips a touch lighter and warmer; small per-tuft value jitter.
+vec3 tip = diffuseColor.rgb * vec3(1.16, 1.14, 0.95);
+diffuseColor.rgb = mix(diffuseColor.rgb * 0.84, tip, smoothstep(0.0, 1.0, vBladeT));
+diffuseColor.rgb *= 0.86 + vTuftTint * 0.26;`,
         );
     };
     material.customProgramCacheKey = () => 'grass-field';
@@ -198,7 +230,8 @@ diffuseColor.rgb *= 0.88 + vTuftTint * 0.24;`,
     for (let i = 0; i < GRASS_TUFTS_PER_CELL; i++) {
       const x = (cx + hash2(cx, cz, i * 2 + 1)) * GRASS_CELL;
       const z = (cz + hash2(cx, cz, i * 2 + 2)) * GRASS_CELL;
-      if (blocked(x, z)) {
+      // Clumps with lawn showing between them, not an even carpet of tufts.
+      if (hash2(cx, cz, i + 4000) > clumpDensity(x, z) || blocked(x, z)) {
         this.mesh.setMatrixAt(start + i, this.zero);
         continue;
       }

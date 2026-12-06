@@ -1,0 +1,2 @@
+{"method":"same as frame-times-before.json",
+"bench":{"oldmain_hub":{"avgMs":9.76,"p95Ms":11.6,"calls":647,"tris":2390054},"hub":{"avgMs":10.59,"p95Ms":11.8,"calls":692,"tris":2708954},"street":{"avgMs":4.71,"p95Ms":5.6,"calls":207,"tris":682192},"westgate":{"avgMs":6.78,"p95Ms":8.0,"calls":325,"tris":899639},"creamery":{"avgMs":6.21,"p95Ms":7.1,"calls":363,"tris":1058424},"stadium":{"avgMs":5.52,"p95Ms":6.4,"calls":170,"tris":960658}}}

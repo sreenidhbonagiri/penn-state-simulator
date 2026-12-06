@@ -31,8 +31,9 @@ export interface CampusMaterials {
 export function createCampusMaterials(): CampusMaterials {
   // One shared lawn look for terrain AND mapped OSM grass (same colour, same
   // world-space detail), so overlays never read as a second green.
-  // Fresh, saturated campus-lawn green (stylised, not olive).
-  const lawnGreen = 0x5f9a3c;
+  // Mown campus lawn: a soft, slightly warm green (less saturated than the
+  // stylised lime it replaced), varied by the shared macro patches.
+  const lawnGreen = 0x649445;
   const ground = new THREE.MeshStandardMaterial({
     color: lawnGreen,
     roughness: 0.95,

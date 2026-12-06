@@ -177,17 +177,19 @@ interface DetailParams {
   roughVar: number;
   /** Mowing stripe width in metres (0 = none). */
   stripe: number;
+  /** Control-joint spacing along a path in metres (0 = none). */
+  joint: number;
 }
 
 const PARAMS: Record<SurfaceKind, DetailParams> = {
-  lawn: { tile: 2.6, grain: 0.22, speck: 0.05, macroTile: 140, macro: 0.55, macroTint: [1.12, 1.06, 0.78], roughVar: 0.04, stripe: 0 },
-  garden: { tile: 2.2, grain: 0.3, speck: 0.08, macroTile: 60, macro: 0.6, macroTint: [1.25, 0.95, 0.75], roughVar: 0.05, stripe: 0 },
-  wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0 },
-  pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6 },
-  concrete: { tile: 3.2, grain: 0.18, speck: 0.07, macroTile: 70, macro: 0.35, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0 },
-  pavers: { tile: 2.4, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0 },
-  gravel: { tile: 2.0, grain: 0.3, speck: 0.1, macroTile: 40, macro: 0.4, macroTint: [1.1, 1.02, 0.9], roughVar: 0.06, stripe: 0 },
-  asphalt: { tile: 3.0, grain: 0.2, speck: 0.09, macroTile: 60, macro: 0.4, macroTint: [1.12, 1.1, 1.08], roughVar: 0.05, stripe: 0 },
+  lawn: { tile: 2.6, grain: 0.2, speck: 0.03, macroTile: 120, macro: 0.5, macroTint: [1.07, 1.05, 0.84], roughVar: 0.04, stripe: 0, joint: 0 },
+  garden: { tile: 2.2, grain: 0.3, speck: 0.08, macroTile: 60, macro: 0.6, macroTint: [1.25, 0.95, 0.75], roughVar: 0.05, stripe: 0, joint: 0 },
+  wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0, joint: 0 },
+  pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6, joint: 0 },
+  concrete: { tile: 1.6, grain: 0.2, speck: 0.06, macroTile: 40, macro: 0.32, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0, joint: 1.5 },
+  pavers: { tile: 2.4, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0, joint: 0 },
+  gravel: { tile: 2.0, grain: 0.3, speck: 0.1, macroTile: 40, macro: 0.4, macroTint: [1.1, 1.02, 0.9], roughVar: 0.06, stripe: 0, joint: 0 },
+  asphalt: { tile: 1.8, grain: 0.22, speck: 0.08, macroTile: 45, macro: 0.38, macroTint: [1.12, 1.1, 1.08], roughVar: 0.05, stripe: 0, joint: 0 },
 };
 
 let macroTexture: THREE.DataTexture | null = null;
@@ -236,17 +238,22 @@ export function applySurfaceDetail(material: THREE.MeshStandardMaterial, kind: S
     uSdMacroTint: { value: new THREE.Vector3(...p.macroTint) },
     uSdRoughVar: { value: p.roughVar },
     uSdStripe: { value: p.stripe > 0 ? Math.PI / p.stripe : 0 },
+    uSdJoint: { value: p.joint },
   };
   // userData is JSON-cloned by Material.clone(): keep only plain strings there.
   material.userData.surfaceKind = kind;
   detailUniforms.set(material, uniforms);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    const joints = PARAMS[kind].joint > 0;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSdWorld;')
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vSdWorld;${joints ? '\nattribute vec2 aSdDir;\nvarying vec2 vSdDir;' : ''}`,
+      )
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\nvSdWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        `#include <project_vertex>\nvSdWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;${joints ? '\nvSdDir = aSdDir;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -257,6 +264,7 @@ uniform sampler2D uSdDetail;
 uniform sampler2D uSdMacro;
 uniform float uSdTile, uSdMacroTile, uSdGrain, uSdSpeck, uSdMacroAmt, uSdRoughVar, uSdStripe;
 uniform vec3 uSdMacroTint;
+${joints ? 'varying vec2 vSdDir;\nuniform float uSdJoint;' : ''}
 float sdFade;
 vec3 sdDetail;`,
       )
@@ -281,6 +289,19 @@ vec3 sdDetail;`,
   tint *= mix(1.0, 0.88, patchB * uSdMacroAmt);
   diffuseColor.rgb *= tint * (1.0 + grain) ;
   diffuseColor.rgb += speck;
+  ${
+    joints
+      ? `// Sawn control joints across the walk, one slab per uSdJoint metres.
+  float dl = length(vSdDir);
+  if (dl > 0.5) {
+    float along = dot(wp, vSdDir / dl) / uSdJoint;
+    float aa = max(fwidth(along), 1e-4);
+    float j = 1.0 - smoothstep(0.012 / uSdJoint, 0.012 / uSdJoint + aa * 1.5, abs(fract(along + 0.5) - 0.5));
+    float near = 1.0 - smoothstep(25.0, 70.0, dist);
+    diffuseColor.rgb *= 1.0 - 0.28 * j * near;
+  }`
+      : ''
+  }
   if (uSdStripe > 0.0) {
     float s = step(0.0, sin((wp.x * 0.8 + wp.y * 0.6) * uSdStripe));
     diffuseColor.rgb *= mix(0.94, 1.05, s);
@@ -293,6 +314,6 @@ vec3 sdDetail;`,
 roughnessFactor = clamp(roughnessFactor + (sdDetail.b - 0.5) * 2.0 * uSdRoughVar, 0.04, 1.0);`,
       );
   };
-  material.customProgramCacheKey = () => `surface-detail-${kind}`;
+  material.customProgramCacheKey = () => `surface-detail-${kind}-j${PARAMS[kind].joint}`;
   material.needsUpdate = true;
 }

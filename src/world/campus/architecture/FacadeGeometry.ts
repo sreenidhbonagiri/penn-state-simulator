@@ -92,6 +92,11 @@ export interface FacadeWallOptions {
   seed: number;
   /** Linear wall colour (after per-building tone variation). */
   wallColor: THREE.Color;
+  /**
+   * Floor 0 starts at the ground (draws the water table). Default: true when
+   * the wall has a foundation below `baseY`.
+   */
+  onGround?: boolean;
 }
 
 /** Per-building wall colour: the archetype colour with a small stable tone shift. */
@@ -135,6 +140,10 @@ export function buildFacadeWalls(
   if (topY - bottomY < 0.05 || footprint.outer.length < 3) return null;
   const layout = floorLayout(archetype, topY - baseY, options.levels);
   const archIndex = ARCHETYPE_ORDER.indexOf(archetype.id);
+  // Walls with no foundation below floor 0 stand on a roof or deck, not the
+  // ground: flag them (seed + 2) so the shader draws no water table there.
+  const onGround = options.onGround ?? bottomY < baseY - 0.01;
+  const seedOut = onGround ? seed % 1 : (seed % 1) + 2;
 
   const pos: number[] = [];
   const nor: number[] = [];
@@ -177,7 +186,7 @@ export function buildFacadeWalls(
         col.push(wallColor.r, wallColor.g, wallColor.b);
         fcA.push(layout.floorH, archetype.bay, archetype.winW, archetype.winH);
         fcB.push(baseY, topY, c[3], e.runLen);
-        fcC.push(layout.groundH, archetype.sill, seed, archIndex);
+        fcC.push(layout.groundH, archetype.sill, seedOut, archIndex);
       }
     }
   }

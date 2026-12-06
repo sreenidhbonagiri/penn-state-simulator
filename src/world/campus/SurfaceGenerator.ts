@@ -253,6 +253,46 @@ export function pathInsideSolid(
   return inside / outer.length >= 0.5;
 }
 
+/**
+ * Per-vertex unit direction of the path's centreline (nearest segment), so the
+ * pavement shader can saw control joints across the walk at real panel
+ * spacing. Junction discs and paths without a line get (0, 0): no joints.
+ */
+export function addPathDirection(geometry: THREE.BufferGeometry, line: number[][] | undefined): void {
+  const pos = geometry.getAttribute('position');
+  const dir = new Float32Array(pos.count * 2);
+  if (line && line.length >= 2) {
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      let best = Infinity;
+      let dx = 0;
+      let dz = 0;
+      for (let k = 0; k < line.length - 1; k++) {
+        const a = line[k]!;
+        const b = line[k + 1]!;
+        const sx = b[0]! - a[0]!;
+        const sz = b[1]! - a[1]!;
+        const len2 = sx * sx + sz * sz;
+        if (len2 < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((x - a[0]!) * sx + (z - a[1]!) * sz) / len2));
+        const ex = a[0]! + sx * t - x;
+        const ez = a[1]! + sz * t - z;
+        const d2 = ex * ex + ez * ez;
+        if (d2 < best) {
+          best = d2;
+          const len = Math.sqrt(len2);
+          dx = sx / len;
+          dz = sz / len;
+        }
+      }
+      dir[i * 2] = dx;
+      dir[i * 2 + 1] = dz;
+    }
+  }
+  geometry.setAttribute('aSdDir', new THREE.BufferAttribute(dir, 2));
+}
+
 function normalizeForMerge(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   // Conformed geometry is non-indexed position+normal; normalize so
   // mergeGeometries can batch every piece.
@@ -544,6 +584,7 @@ export function generateSurfaces(
     asphalt: 'PathsAsphalt',
     pavers: 'PathsPavers',
   };
+  const lineOf = new Map(data.paths.map((p) => [p.id, p.centerline] as const));
   for (const cls of ['gravel', 'concrete', 'asphalt', 'pavers'] as const) {
     const geometries: THREE.BufferGeometry[] = [];
     for (const piece of pathPieces) {
@@ -558,7 +599,9 @@ export function generateSurfaces(
         skipped.push({ id: piece.id, reason: 'surface_shape_failed' });
         continue;
       }
-      geometries.push(normalizeForMerge(geometry));
+      const merged = normalizeForMerge(geometry);
+      addPathDirection(merged, lineOf.get(piece.id.replace('@join', '')));
+      geometries.push(merged);
     }
     mergeOrSkip(geometries, classMaterial[cls], classMesh[cls], group);
   }

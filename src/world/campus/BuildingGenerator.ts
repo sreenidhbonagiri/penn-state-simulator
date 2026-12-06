@@ -442,6 +442,7 @@ export function generateBuildings(
         const walls = buildFacadeWalls(building.footprint, {
           bottomY: raised ? baseY : groundY - foundation,
           baseY,
+          onGround: minHeight < 0.05,
           topY: wallTopY,
           archetype: arch,
           levels: building.levels,

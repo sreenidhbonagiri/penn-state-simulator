@@ -24,7 +24,10 @@ describe('blade grass', () => {
       expect(Math.abs(p.x)).toBeGreaterThanOrEqual(1);
       shown += 1;
     }
-    expect(shown).toBeGreaterThan(grass.mesh.count * 0.8);
+    // Tufts grow in clumps with lawn showing between them: a good share of
+    // the slots, but not an even carpet.
+    expect(shown).toBeGreaterThan(grass.mesh.count * 0.4);
+    expect(shown).toBeLessThan(grass.mesh.count * 0.8);
     // Moving one cell refills only the cells that scrolled into range.
     expect(grass.update(GRASS_CELL, 0, 0, 10_000)).toBe(14);
     grass.dispose();

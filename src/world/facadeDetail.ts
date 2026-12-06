@@ -443,12 +443,20 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
     // Trim carries a little of the wall's weathering so it is not flat paint.
     vec3 trimCol = trim * mix(1.0, 0.93, smoothstep(0.45, 0.8, fdSample.r) * fdToneFade);
 
-    // Base course and frieze.
-    float baseTop = stoneBase ? 0.75 : 0.4;
-    float base = 1.0 - smoothstep(baseTop - aaY, baseTop + aaY, yb);
-    col = mix(col, stoneBase ? trimCol * 0.86 : wallCol * 0.78, base);
+    // Water table: every building stands on a stone or concrete plinth with
+    // a projecting cap (light top, shadow under it), and the wall darkens
+    // where it meets the ground, so it reads as built into the site.
+    bool onGround = vFcC.z < 1.5;
+    float baseTop = stoneBase ? 0.75 : 0.62;
+    float base = onGround ? 1.0 - smoothstep(baseTop - aaY, baseTop + aaY, yb) : 0.0;
+    vec3 plinthCol = stoneBase ? trimCol * 0.86 : mix(trimCol, vec3(0.6, 0.58, 0.55), 0.45) * 0.8;
+    col = mix(col, plinthCol, base);
+    if (onGround) {
+      col = mix(col, trimCol * 1.04, fcBox(yb, baseTop, baseTop + (stoneBase ? 0.14 : 0.08), aaY));
+      col *= 1.0 - 0.2 * fcBox(yb, baseTop - 0.12, baseTop, aaY);
+      col *= mix(0.76, 1.0, smoothstep(-0.1, 1.1, yb));
+    }
     if (stoneBase) {
-      col = mix(col, trimCol, fcBox(yb, baseTop, baseTop + 0.14, aaY));
       col = mix(col, trimCol, smoothstep(topY - 0.62 - aaY, topY - 0.62 + aaY, y));
     } else {
       col = mix(col, wallCol * 0.9, smoothstep(topY - 0.3 - aaY, topY - 0.3 + aaY, y));
@@ -465,7 +473,7 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       float winH = vFcA.w;
       float groundH = vFcC.x;
       float sill = vFcC.y;
-      float seed = vFcC.z;
+      float seed = fract(vFcC.z);
 
       float fi;
       float rowBase;
@@ -525,8 +533,13 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       if (inWin > 0.0) {
         float fw = greenhouse ? 0.03 : (store ? 0.05 : 0.065);
         float edge = min(min(cx, ww - cx), min(cy, wh - cy));
-        float frameM = 1.0 - smoothstep(fw - aaU, fw + aaU, edge);
         float near = 1.0 - smoothstep(25.0, 70.0, dist);
+        // Reveal: the frame sits back in the opening; up close the jambs,
+        // head and sill show (head and one jamb in shade, sill catching light).
+        float rb = greenhouse ? 0.0 : (store ? 0.06 : 0.11) * (1.0 - smoothstep(40.0, 120.0, dist));
+        float revealM = 1.0 - smoothstep(rb - aaU, rb + aaU, edge);
+        if (rb < 0.005) revealM = 0.0;
+        float frameM = 1.0 - smoothstep(rb + fw - aaU, rb + fw + aaU, edge);
         // Punched windows: meeting rail and a centre mullion when wide.
         if (!store && ww / bay < 0.85) {
           frameM = max(frameM, fcBox(cy, wh * 0.55 - 0.03, wh * 0.55 + 0.03, aaY));
@@ -558,11 +571,16 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
           + (1.0 - smoothstep(0.0, 0.14, cx)) * 0.3;
         interior *= 1.0 - clamp(reveal, 0.0, 0.7);
         vec3 glassCol = mix(interior, frameCol, frameM);
+        float dHead = wh - cy;
+        float dSide = min(cx, ww - cx);
+        float jambShade = dHead <= min(cy, dSide) ? 0.5 : (cy <= dSide ? 1.08 : (cx < ww - cx ? 0.66 : 0.9));
+        glassCol = mix(glassCol, wallCol * jambShade, revealM);
         col = mix(col, glassCol, inWin);
         fcWin = inWin;
-        fcGlass = inWin * (1.0 - frameM) * (greenhouse ? 0.5 : 1.0);
+        float pane = (1.0 - frameM) * (1.0 - revealM);
+        fcGlass = inWin * pane * (greenhouse ? 0.5 : 1.0);
         // A few lit rooms by day; most of a dorm or hall at night.
-        fcLit = inWin * (1.0 - frameM) * step(mix(0.93, 0.45, uNight), h3);
+        fcLit = inWin * pane * step(mix(0.93, 0.45, uNight), h3);
       }
 
       // Far away: the average of wall and glass, so no moiré.

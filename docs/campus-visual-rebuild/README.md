@@ -326,3 +326,54 @@ above the 10 ms goal on this machine. Auto covers the rest on slower GPUs.
   - a tan concourse course at grade;
   - alternating shades on the seating sections.
 - Frame times at 2560×1440 on High: spawn 9.4 ms, Westgate 5.2 ms, stadium 5.8 ms. 150 tests pass.
+
+## Ground and ordinary buildings (`ground/`)
+
+These are shared changes for the whole campus. The views were tuned at Old Main → HUB and on a street near Westgate,
+then checked at the HUB, Westgate, Creamery and Beaver Stadium. The path and road layout is unchanged: real planted
+islands and separate footways stay as mapped.
+
+- **Lawns** (`GrassField.ts`, `materials.ts`, `surfaceDetail.ts`):
+  - **Normal fix:** the blade tufts were double-sided, so three.js flipped the normal on every back face. Half of each
+    tuft lit as if facing the ground, which made the repeating near-black strokes. Both faces now take the lawn's
+    up normal.
+  - **Clumping:** tufts grow from a low-frequency density field, so they form clumps with lawn showing between them.
+    There are 72 per 4 m cell instead of 96.
+  - **Palette:** the lawn green is softer and warmer (0x649445, was a saturated lime), with gentler macro patches.
+- **Pavement** (`SurfaceGenerator.ts`, `surfaceDetail.ts`):
+  - every path vertex carries the direction of its centreline (`aSdDir`);
+  - the concrete shader cuts control joints across the walk every 1.5 m, fading out by 70 m;
+  - concrete and asphalt detail tiles are now 1.6–1.8 m instead of about 3 m, so grain and aggregate read at
+    player height;
+  - pavement still conforms to the terrain, and the foot gap measured 0.000 while walking and riding.
+- **Ordinary buildings** (`facadeDetail.ts`, the shared façade shader):
+  - **Water table:** every building that stands on the ground gets a stone or concrete plinth about 0.6 m high, with
+    a light projecting cap and a shadow under it, and the wall darkens toward the ground.
+  - **Raised parts:** walls that stand on a roof or deck get no plinth. They are flagged through the existing seed
+    attribute, and the HUB's upper layers are flagged too.
+  - **Window reveals:** up close, the frame sits about 0.11 m back in the opening. The head and one jamb are in shade
+    and the sill catches light, so windows read as recessed rather than painted on.
+  - **Brick scale:** courses were already at real size (0.2 × 0.075 m) and are unchanged.
+  - **Cost:** no new draw calls or materials.
+
+| View | Before | After |
+|---|---|---|
+| Old Main → HUB | ![](ground/before-1-oldmain-hub.jpg) | ![](ground/after-1-oldmain-hub.jpg) |
+| HUB | ![](ground/before-2-hub.jpg) | ![](ground/after-2-hub.jpg) |
+| Street near Westgate | ![](ground/before-3-street.jpg) | ![](ground/after-3-street.jpg) |
+| Westgate | ![](ground/before-4-westgate.jpg) | ![](ground/after-4-westgate.jpg) |
+| Creamery | ![](ground/before-5-creamery.jpg) | ![](ground/after-5-creamery.jpg) |
+| Beaver Stadium | ![](ground/before-6-stadium.jpg) | ![](ground/after-6-stadium.jpg) |
+
+**Frame times**, High, 2560×1440, average ms (see `ground/frame-times-*.json`):
+
+| View | Before | After |
+|---|---|---|
+| Old Main → HUB | 10.2 | 9.8 |
+| HUB | 12.4 | 10.6 |
+| Street near Westgate | 5.7 | 4.7 |
+| Westgate | 6.6 | 6.8 |
+| Creamery | 6.9 | 6.2 |
+| Beaver Stadium | 6.4 | 5.5 |
+
+The tufts now draw about 100k fewer triangles.
