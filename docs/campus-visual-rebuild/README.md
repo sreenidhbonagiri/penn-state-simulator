@@ -549,3 +549,71 @@ vertex-coloured material would recover most of them.
 - Entrances come from footway ends only; buildings whose doors no mapped
   walk reaches have none, and roof equipment / parapet detail on ordinary
   buildings is unchanged.
+
+## Play check, brick shimmer, entrance batching, motion (`motion/`)
+
+**Play check in a foreground pane** (1280×720, DPR 2). Real input: clicks
+(Play), and key taps for M (map open/close, which re-enables input after a
+debug teleport), B (mount / dismount). Pointer lock is refused in the pane,
+so mouse look was not exercised, and the tool cannot hold a key, so held
+W / Shift were dispatched as keydown/keyup events to the game's own
+listener while it ran in real time (scripted input).
+
+| Section | Walk | Sprint | Worst frame | Foot vs ground |
+|---|---|---|---|---|
+| Old Main lawn | 4.8 m / 3 s | 7.5 m (stopped at the terrace wall; steps are the way up) | 21.9 ms | 0.3–4.3 cm |
+| HUB lawn (+ ride 17.5 m, dismount, walk) | 4.8 m | 16.9 m | 24.2 ms | −2.4–5.6 cm |
+| Pollock Road | 4.8 m | 20.4 m | 15.3 ms | −5.9 (sprint on slope)–4.1 cm |
+| East-campus street | 4.8 m | 20.5 m | 18.8 ms | −2.2–7.4 cm |
+| Toward the Creamery | 4.8 m | 27.2 m | 17.8 ms | −3.2–3.8 cm |
+| Toward the stadium | 4.8 m | 27.2 m | 12.2 ms | −3.3–3.9 cm |
+
+No frame over 50 ms in any section. Notes: a sprint cuts straight to idle
+(0.18 s cross-fade, no slow-down step); sprinting downhill dips a toe up to
+~6 cm into the slope for a frame or two.
+
+**Brick shimmer.** Reproduced on the HUB north wall and on the brick hall
+beside the Creamery walk, at native resolution: mortar drawn as blocky
+full-contrast 2×2-pixel steps with white specular sparkle, crawling in
+motion. Cause: the façade bump is built from `dFdx`/`dFdy` of the height
+texture, which is constant over each 2×2 pixel quad; it only faded with
+distance (8–40 m), so grazing walls and big façades at mid range kept it
+while their courses were already sub-pixel. Fix (shared `facadeDetail.ts`,
+every façade kind): fade the bump by texels per pixel along the more
+compressed axis (1.5 → 4), and reduce the mip bias that hid it from 0.75 to
+0.25. Up close the courses and relief are unchanged; at mid range the wall
+reads as even brick.
+
+**Entrance batching.** Census of one frame at the HUB: entrance door
+material 32 and frame material 20 of 576 main-pass draws, plus stone and
+canopy pieces in chunks without other trim or metal. Doors, frames,
+surrounds, steps and canopies now share one material with per-vertex
+colour, roughness and metalness (glass stays on the shared glass): one
+draw per chunk, parts look as before.
+
+Foreground frame times (`realism/frame-times-foreground.json`;
+benchmark(60) avg / p95 ms, draw calls; two after-runs show the ±1–2 ms
+run-to-run spread on this machine):
+
+| View | Before (1ff63bd) | After, run 1 | After, run 2 | Calls |
+|---|---|---|---|---|
+| HUB | 12.48 / 14.3 | 13.95 / 18.2 | 11.79 / 13.5 | 727 → 693 |
+| Old Main | 12.54 / 14.6 | 12.53 / 16.4 | 11.46 / 13.4 | 706 → 680 |
+| Westgate | 9.27 / 10.5 | 10.15 / 11.5 | 9.33 / 10.6 | 486 → 478 |
+| East street | 10.88 / 12.0 | 11.64 / 13.4 | 12.92 / 15.1 | 661 → 638 |
+| To Creamery | 10.51 / 11.4 | 11.66 / 13.1 | 11.21 / 12.7 | 610 → 591 |
+
+**Student asset.** No free candidate fits: the free tier of Quaternius
+Universal Base Characters (CC0) is the two "superhero" bodies already in
+use; its Regular and Teen bodies are in the paid Source tier ($19.99),
+outside the $0 rule. No free, clothed, CC0 character on the same rig was
+found. The current student stays.
+
+**Clips** (`motion/`, 1280×720 H.264):
+- `01-oldmain-walk.mp4` — walk up the lawn to Old Main and stop.
+- `02-pollock-street-walk-sprint.mp4` — walk then sprint along Pollock Road.
+- `03-route-to-creamery-bike.mp4` — mount and ride the walk toward the Creamery.
+- `04-student-walk-stop-side.mp4` — near rear view of the student walking
+  and stopping into the relaxed stance (captured frame by frame from the
+  game step at 30 fps while the pane was in the background; the game step
+  returned the camera to its gameplay position).
