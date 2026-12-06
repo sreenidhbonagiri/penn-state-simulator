@@ -3,6 +3,7 @@ import {
   cameraRelativeDirection,
   displacementFromSpeed,
   normalizeDirection,
+  coastVelocity,
 } from './movement';
 import type { InputSnapshot } from './InputManager';
 import {
@@ -95,6 +96,9 @@ export class Player {
   private grounded = true;
   private horizontalSpeed = 0;
   private moving = false;
+  /** Ground velocity carried into a coast when input stops (m/s). */
+  private carryX = 0;
+  private carryZ = 0;
   private animator: CharacterAnimator;
   /** Rigged student; when null the procedural rig (fallback) is shown. */
   private skinned: SkinnedStudent | null = null;
@@ -185,6 +189,8 @@ export class Player {
     }
     this.body.rotation.set(0, 0, 0);
     this.horizontalSpeed = 0;
+    this.carryX = 0;
+    this.carryZ = 0;
     this.syncTransform();
   }
 
@@ -290,6 +296,8 @@ export class Player {
     this.position.copy(this.spawn);
     this.position.y = this.sampleGround(this.spawn.x, this.spawn.z);
     this.velocityY = 0;
+    this.carryX = 0;
+    this.carryZ = 0;
     this.yaw = this.spawnYaw;
     this.grounded = true;
     this.syncTransform();
@@ -297,6 +305,8 @@ export class Player {
 
   teleport(x: number, y: number, z: number, yaw?: number): void {
     this.position.set(x, y, z);
+    this.carryX = 0;
+    this.carryZ = 0;
     this.velocityY = 0;
     this.grounded = true;
     if (yaw !== undefined) {
@@ -345,7 +355,21 @@ export class Player {
       }
     }
 
-    const desired = displacementFromSpeed(direction, speed, dt);
+    let desired = displacementFromSpeed(direction, speed, dt);
+    const hasInput = desired.x !== 0 || desired.z !== 0;
+    let coasting = false;
+    if (hasInput) {
+      if (dt > 0) {
+        this.carryX = desired.x / dt;
+        this.carryZ = desired.z / dt;
+      }
+    } else if (this.grounded && (this.carryX !== 0 || this.carryZ !== 0)) {
+      const v = coastVelocity(this.carryX, this.carryZ, dt, this.config.walkSpeed);
+      this.carryX = v.x;
+      this.carryZ = v.z;
+      desired = { x: v.x * dt, z: v.z * dt };
+      coasting = desired.x !== 0 || desired.z !== 0;
+    }
     this.moving = desired.x !== 0 || desired.z !== 0;
 
     if (this.moving) {
@@ -359,6 +383,11 @@ export class Player {
         : moveCircleWithCollisions(body, desired, footprints);
       this.position.x = resolved.position.x;
       this.position.z = resolved.position.z;
+      if (coasting && dt > 0) {
+        // A wall ends the coast: carry only what actually moved.
+        this.carryX = (this.position.x - prevX) / dt;
+        this.carryZ = (this.position.z - prevZ) / dt;
+      }
 
       const facing = normalizeDirection(desired.x, desired.z);
       if (facing.x !== 0 || facing.z !== 0) {
@@ -425,7 +454,10 @@ export class Player {
     this.skinned?.update(dt, this.animator.getState() as never, this.horizontalSpeed);
 
     this.syncTransform();
+    if (this.skinned && this.grounded) this.skinned.groundOnSlope(this.sampleFoot);
   }
+
+  private readonly sampleFoot = (x: number, z: number): number => this.groundAt(x, z);
 
   /** Bike handling: heading-relative controls, slope pitch, lean, IK rider. */
   private updateRiding(

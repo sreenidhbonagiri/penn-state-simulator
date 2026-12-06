@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { applyRelaxedStance, STANCE_HALF_WIDTH, stanceRigFromBones } from '../src/game/character/relaxedStance';
 import { loosenClothes, slimLimbs } from '../src/game/character/SkinnedStudent';
+import {
+  ANKLE_CLEARANCE,
+  BALL_CLEARANCE,
+  footPenetration,
+  groundFeetOnSlope,
+  groundingLegsFromBones,
+} from '../src/game/character/footGrounding';
 
 /** A small humanoid skeleton, facing -Z, in the player's frame. */
 function skeleton() {
@@ -132,5 +139,31 @@ describe('body shape', () => {
     expect(z(0)).toBeGreaterThan(0.11); // straight-cut jeans
     expect(z(1)).toBeGreaterThan(0.115); // tee stands off the waist
     expect(z(2)).toBeCloseTo(0.1, 6); // head untouched
+  });
+});
+
+describe('foot grounding on slopes', () => {
+  it('measures how far a foot is inside the ground', () => {
+    expect(footPenetration(0.5, 0, 0.6, 0)).toBe(0);
+    expect(footPenetration(0.0, 0.03, 0.2, 0)).toBeCloseTo(0.03 + BALL_CLEARANCE, 9);
+    expect(footPenetration(0.2, 0, 0.05, 0.02)).toBeCloseTo(0.02 + ANKLE_CLEARANCE - 0.05, 9);
+  });
+
+  it('lifts a foot out of rising ground and leaves a clear foot alone', () => {
+    const { root, bones } = skeleton();
+    root.updateMatrixWorld(true);
+    const legs = groundingLegsFromBones(bones);
+    const ankleL = local(root, bones.get('foot_l')!).clone();
+    const ankleR = local(root, bones.get('foot_r')!).clone();
+    const footQ = bones.get('foot_l')!.getWorldQuaternion(new THREE.Quaternion());
+    // Ground rises toward -x: 8 cm under the left foot, nothing under the right.
+    const sample = (x: number) => (x < 0 ? 0.08 + ankleL.y - ANKLE_CLEARANCE - 0.0 : -1);
+    const lift = groundFeetOnSlope(legs, sample, new THREE.Vector3(0, 0, -1));
+    expect(lift).toBeGreaterThan(0.07);
+    const l = local(root, bones.get('foot_l')!);
+    expect(l.y - ankleL.y).toBeCloseTo(lift, 3);
+    // Foot keeps its orientation; the other foot does not move.
+    expect(bones.get('foot_l')!.getWorldQuaternion(new THREE.Quaternion()).angleTo(footQ)).toBeLessThan(1e-4);
+    expect(local(root, bones.get('foot_r')!).distanceTo(ankleR)).toBeLessThan(1e-9);
   });
 });

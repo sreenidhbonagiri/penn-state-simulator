@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { LocomotionState } from './CharacterAnimator';
 import { LOOK_OPTIONS, type Look } from './appearance';
 import { applyRiderPose, riderRigFromBones, type RiderRig, type RiderTargets } from '../bike/riderPose';
+import { groundFeetOnSlope, groundingLegsFromBones, type GroundingLeg, type GroundSampler } from './footGrounding';
 import { applyRelaxedStance, FINGER_RELAX, stanceRigFromBones, type StanceRig } from './relaxedStance';
 
 /**
@@ -29,6 +30,9 @@ export interface SkinnedStudentAssets {
 /** Bind-pose height of the source body (metres). */
 const SOURCE_HEIGHT = 1.81;
 const FADE = 0.18;
+/** Blend from a stride into the standing pose: long enough to settle visibly. */
+export const SETTLE_FADE = 0.32;
+const STRIDES = new Set(['Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop']);
 
 type ClipName =
   | 'Idle_Loop'
@@ -51,6 +55,7 @@ export class SkinnedStudent {
   private bones = new Map<string, THREE.Bone>();
   private riderRig: RiderRig | null | undefined;
   private readonly stance: StanceRig | null;
+  private readonly groundingLegs: GroundingLeg[];
   /** Clothing / skin colours the body shader reads (linear RGB). */
   private readonly look = {
     uTop: { value: new THREE.Color() },
@@ -102,6 +107,7 @@ export class SkinnedStudent {
     softenProportions(bones);
     // Read rest rotations before any clip plays.
     this.stance = stanceRigFromBones(this.root, bones);
+    this.groundingLegs = groundingLegsFromBones(bones);
 
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of assets.anims.animations) {
@@ -202,7 +208,8 @@ export class SkinnedStudent {
   update(dt: number, state: LocomotionState, horizontalSpeed: number): void {
     const target = this.clipFor(state, horizontalSpeed);
     if (state !== this.lastState || target !== this.current) {
-      this.play(target, state === 'land' ? 0.08 : FADE);
+      const settling = target === 'Idle_Loop' && this.current !== null && STRIDES.has(this.current);
+      this.play(target, state === 'land' ? 0.08 : settling ? SETTLE_FADE : FADE);
       this.lastState = state;
     }
     const action = this.current ? this.actions.get(this.current) : null;
@@ -240,6 +247,26 @@ export class SkinnedStudent {
       for (const f of this.stance.fingers) f.bone.quaternion.slerp(f.rest, k);
     }
   }
+
+  private readonly _fwd = new THREE.Vector3();
+  /**
+   * After the player's transform is current: lift any foot that the clip left
+   * inside sloped ground. Returns the largest lift (m), for checks.
+   */
+  groundOnSlope(sample: GroundSampler): number {
+    if (this.groundingLegs.length === 0) return 0;
+    this.root.updateMatrixWorld(true);
+    // Player forward is -Z of the root.
+    this._fwd.set(0, 0, -1).transformDirection(this.root.matrixWorld);
+    this._fwd.y = 0;
+    this._fwd.normalize();
+    const lift = groundFeetOnSlope(this.groundingLegs, sample, this._fwd);
+    this.lastLift = lift;
+    return lift;
+  }
+
+  /** Largest foot lift applied on the last grounded frame (m). */
+  lastLift = 0;
 
   /** Seated on the bike: idle clip underneath, IK pose on top. */
   updateRiding(dt: number, targets: RiderTargets): void {

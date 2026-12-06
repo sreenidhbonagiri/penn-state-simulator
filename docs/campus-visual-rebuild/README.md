@@ -617,3 +617,69 @@ found. The current student stays.
   and stopping into the relaxed stance (captured frame by frame from the
   game step at 30 fps while the pane was in the background; the game step
   returned the camera to its gameplay position).
+
+## Controls and character movement (after 80eff54)
+
+**Mouse look and pointer lock: not verified through real input.** Both
+browsers available here refuse pointer lock: the built-in pane raises
+`pointerlockerror`, and Claude in Chrome was not connected. Click-to-capture,
+looking around, Escape to release, click to recapture, and release on the
+map and pause menu were checked by reading `Game.ts` only:
+- clicking the canvas requests the lock unless the map or top-down view is
+  open;
+- pausing disables input, which releases the lock, and resuming requests it
+  again;
+- opening the map releases the lock, and closing it requests it again;
+- while the mouse is locked the browser takes Escape itself.
+
+Real input that was used: clicking Play, M taps to open and close the map,
+and B taps for the bike. One Escape press had no effect because the page was
+in the background at the time, so the game loop was paused. Re-check mouse
+look in a normal foreground Chrome or Firefox.
+
+**Sprint stop.** Releasing the keys used to stop the student dead in the
+same frame, with a 0.18 s fade to idle. Now:
+- Speed coasts down exponentially (`coastVelocity`, `movement.ts`), with a
+  time constant of 0.18 s from sprint and 0.08 s from walk.
+- A sprint stops in 0.93 m and steps Sprint > Jog > Walk > Idle. A walk
+  stops in about 0.11 m.
+- The fade from a stride clip into idle is 0.32 s (`SETTLE_FADE`).
+- Any new input takes over on the next frame. Coasting never pushes through
+  walls: after a collision it carries only the motion that actually happened.
+
+**Feet on slopes** (`character/footGrounding.ts`). The clips plant the feet
+on a flat plane. On Pollock Road, sprinting downhill pushed the trailing toe
+5.9 cm into the ground. After the clip pose, each ball and ankle is now
+checked against the real ground under it. A foot that is too low is lifted
+with two-bone IK, keeping the foot's orientation. Feet are only ever lifted,
+by at most 15 cm.
+
+In-game probe, lowest foot clearance per phase (walk, stop, sprint, stop,
+turning walk):
+
+| Route | Before | After | Largest lift |
+|---|---|---|---|
+| Pollock Road, uphill and downhill | −5.9 cm | 1.2–1.4 cm | 5.1 cm |
+| Flat stadium route | — | ≥ 1.2 cm | — |
+
+**Clip:** `motion/05-sprint-stop-side.mp4`. A fixed side camera on the
+Pollock slope shows a sprint, the coast through a walking stride, and the
+settle into the relaxed stance (30 fps, captured frame by frame from the
+game step).
+
+**Student model ($0).** Candidates found:
+- **Quaternius Ultimate Modular Men/Women** (CC0): stylized low-poly with
+  large heads. It would be a step back from the current body, so it was not
+  tried.
+- **KayKit and Kenney characters** (CC0): blocky and stylized, so they were
+  not tried.
+- **MakeHuman exports** (CC0 for exports made from the bundled assets since
+  2020): realistic everyday proportions and modelled clothes, with a game
+  rig. This is the one promising candidate. Testing it means downloading and
+  installing the MakeHuman app, which needs the user's approval, so it has
+  not been tried.
+
+The current student stays.
+
+Checks, with the browser idle: typecheck passes; vitest 167/167; geography
+tests 22/22; production build passes.

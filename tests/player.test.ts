@@ -130,3 +130,40 @@ describe('character facing follows travel (−Z model convention)', () => {
     player.disposeVisual();
   });
 });
+
+describe('stopping', () => {
+  const run = (player: Player, input: Parameters<Player['update']>[1], seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) player.update(1 / 60, input, 0, []);
+  };
+
+  it('runs out of a sprint over about a stride instead of stopping dead', () => {
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    run(player, { ...moveInput(1, 0), sprint: true }, 1);
+    const z0 = player.getPosition().z;
+    player.update(1 / 60, idleInput, 0, []);
+    // Still travelling on the first frame without input...
+    expect(z0 - player.getPosition().z).toBeGreaterThan(0.05);
+    run(player, idleInput, 1);
+    const coast = z0 - player.getPosition().z;
+    // ...and comes to rest within one sprint stride (1.73 m).
+    expect(coast).toBeGreaterThan(0.6);
+    expect(coast).toBeLessThan(1.73);
+    const zStill = player.getPosition().z;
+    run(player, idleInput, 0.5);
+    expect(player.getPosition().z).toBe(zStill);
+  });
+
+  it('stops a walk within a step and lets new input take over at once', () => {
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    run(player, moveInput(1, 0), 1);
+    const z0 = player.getPosition().z;
+    run(player, idleInput, 1);
+    expect(z0 - player.getPosition().z).toBeLessThan(0.25);
+    // Mid-coast from a sprint, pressing back reverses on the next frame.
+    run(player, { ...moveInput(1, 0), sprint: true }, 1);
+    player.update(1 / 60, idleInput, 0, []);
+    const zb = player.getPosition().z;
+    player.update(1 / 60, moveInput(-1, 0), 0, []);
+    expect(player.getPosition().z).toBeGreaterThan(zb);
+  });
+});
