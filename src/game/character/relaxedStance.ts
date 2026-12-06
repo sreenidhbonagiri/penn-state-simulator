@@ -20,8 +20,25 @@ export interface StanceRig {
   root: THREE.Object3D;
   pelvis: THREE.Bone;
   spine: THREE.Bone;
-  legs: Array<{ side: number; upper: THREE.Bone; lower: THREE.Bone; foot: THREE.Bone; ball: THREE.Bone }>;
-  arms: Array<{ side: number; upper: THREE.Bone; lower: THREE.Bone; hand: THREE.Bone; handRest: THREE.Quaternion }>;
+  legs: Array<{
+    side: number;
+    upper: THREE.Bone;
+    lower: THREE.Bone;
+    foot: THREE.Bone;
+    ball: THREE.Bone;
+    /** Clip pose of the ankle, read before the hips move (scratch). */
+    ankle: THREE.Vector3;
+    ankleQ: THREE.Quaternion;
+  }>;
+  arms: Array<{
+    side: number;
+    upper: THREE.Bone;
+    lower: THREE.Bone;
+    hand: THREE.Bone;
+    handRest: THREE.Quaternion;
+  }>;
+  /** Rest height of the pelvis above the ankles, in the root's frame (0 if unknown). */
+  hipAboveAnkle: number;
   fingers: Array<{ bone: THREE.Bone; rest: THREE.Quaternion }>;
   /** Head orientation relative to the root in the rest pose (looking ahead). */
   head: { bone: THREE.Bone; rest: THREE.Quaternion } | null;
@@ -35,6 +52,10 @@ const TOE_OUT = 0.12;
 export const FINGER_RELAX = 0.65;
 /** How far the head turns from the clip toward looking straight ahead. */
 const HEAD_LEVEL = 0.7;
+/** Hips this far below full leg extension when standing (root units). */
+export const KNEE_SOFT = 0.012;
+/** Hand this fraction of the arm's length below the shoulder: a soft elbow. */
+export const ARM_HANG = 0.955;
 
 /**
  * Collect the bones. Call while the skeleton is still in its rest pose (before
@@ -52,7 +73,9 @@ export function stanceRigFromBones(root: THREE.Object3D, bones: Map<string, THRE
     const lower = get(`calf_${s}`);
     const foot = get(`foot_${s}`);
     const ball = get(`ball_${s}`);
-    if (upper && lower && foot && ball) legs.push({ side, upper, lower, foot, ball });
+    if (upper && lower && foot && ball) {
+      legs.push({ side, upper, lower, foot, ball, ankle: new THREE.Vector3(), ankleQ: new THREE.Quaternion() });
+    }
     const ua = get(`upperarm_${s}`);
     const la = get(`lowerarm_${s}`);
     const hand = get(`hand_${s}`);
@@ -69,7 +92,13 @@ export function stanceRigFromBones(root: THREE.Object3D, bones: Map<string, THRE
     const rest = root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(headBone.getWorldQuaternion(new THREE.Quaternion()));
     head = { bone: headBone, rest };
   }
-  return { root, pelvis, spine, legs, arms, fingers, head };
+  let hipAboveAnkle = 0;
+  if (legs.length > 0) {
+    root.updateMatrixWorld(true);
+    const y = (b: THREE.Object3D) => root.worldToLocal(b.getWorldPosition(new THREE.Vector3())).y;
+    hipAboveAnkle = y(pelvis) - legs.reduce((s, l) => s + y(l.foot), 0) / legs.length;
+  }
+  return { root, pelvis, spine, legs, arms, fingers, head, hipAboveAnkle };
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -112,11 +141,24 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
   if (armL && armR) rotateAboutUp(rig.spine, lineYaw(root, armL.upper, armR.upper) * w);
 
   // Centre the pelvis over the feet (the guard stance carries it back).
+  // The clips' feet, before the hips move.
+  let ankleY = 0;
+  for (const leg of rig.legs) {
+    leg.foot.getWorldQuaternion(leg.ankleQ);
+    root.worldToLocal(leg.foot.getWorldPosition(leg.ankle));
+    ankleY += leg.ankle.y / rig.legs.length;
+  }
+
   if (rig.pelvis.parent) {
     rig.pelvis.getWorldPosition(_a);
     root.worldToLocal(_a);
     _a.x *= 1 - w;
     _a.z = THREE.MathUtils.lerp(_a.z, 0.02, w);
+    // The guard idle crouches ~4 cm; stand up to just short of locked knees.
+    if (rig.hipAboveAnkle > 0 && rig.legs.length > 0) {
+      const stand = ankleY + rig.hipAboveAnkle - KNEE_SOFT;
+      if (stand > _a.y) _a.y = THREE.MathUtils.lerp(_a.y, stand, w);
+    }
     root.localToWorld(_a);
     rig.pelvis.parent.worldToLocal(_a);
     rig.pelvis.position.copy(_a);
@@ -125,9 +167,8 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
 
   for (const leg of rig.legs) {
     // Keep the clip's foot orientation (flat on the ground) and height.
-    leg.foot.getWorldQuaternion(_footQ);
-    leg.foot.getWorldPosition(_t);
-    root.worldToLocal(_t);
+    _footQ.copy(leg.ankleQ);
+    _t.copy(leg.ankle);
     _t.x = THREE.MathUtils.lerp(_t.x, leg.side * STANCE_HALF_WIDTH, w);
     // A slight, natural stagger: the left foot a few centimetres ahead.
     _t.z = THREE.MathUtils.lerp(_t.z, leg.side < 0 ? 0.05 : 0.09, w);
@@ -158,11 +199,15 @@ export function applyRelaxedStance(rig: StanceRig, weight: number): void {
   }
 
   for (const arm of rig.arms) {
-    // Hands hang beside the thighs, the elbows soft and slightly back.
+    // Hands hang beside the thighs, the elbows soft and slightly back. Arm
+    // length is read in the current pose (bone scales above it shear the rest).
+    root.worldToLocal(arm.lower.getWorldPosition(_a));
+    root.worldToLocal(arm.hand.getWorldPosition(_b));
     arm.upper.getWorldPosition(_t);
     root.worldToLocal(_t);
+    const reach = _t.distanceTo(_a) + _a.distanceTo(_b);
     _t.x += arm.side * 0.05;
-    _t.y -= 0.44;
+    _t.y -= reach * ARM_HANG;
     _t.z -= 0.01;
     root.localToWorld(_t);
     arm.hand.getWorldPosition(_a);

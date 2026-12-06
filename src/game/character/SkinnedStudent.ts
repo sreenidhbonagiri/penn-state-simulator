@@ -9,11 +9,16 @@ import { applyRelaxedStance, FINGER_RELAX, stanceRigFromBones, type StanceRig } 
 /**
  * Rigged, skinned student avatar.
  *
- * Body, eyes, brows and hair are Quaternius "Universal Base Characters" and
- * the clips are the "Universal Animation Library" (both CC0 1.0, same 65-bone
- * humanoid rig, so clips bind by bone name). The free body ships in
- * underwear; everyday clothes (crew-neck tee, jeans, sneakers) are painted on
- * the same skinned surface in the shader, so they bend exactly with the body.
+ * Default body: a MakeHuman build (CC0; `tools/avatar/build_makehuman.py`)
+ * with modelled tee, jeans, sneakers and hair, on a rig whose rest frames are
+ * aligned to the clip rig so the clips drive it unchanged. Its tee, jeans,
+ * hair and brows are greyscale and tinted from the Customize swatches.
+ *
+ * `?avatar=classic`: Quaternius "Universal Base Characters", whose free body
+ * ships in underwear; clothes are painted on the skin in the shader.
+ *
+ * Clips: Quaternius "Universal Animation Library" (CC0 1.0), bound by bone
+ * name.
  *
  * The locomotion state still comes from CharacterAnimator (shared with the
  * procedural fallback); this class only picks and blends clips, matching
@@ -64,10 +69,22 @@ export class SkinnedStudent {
     uSkin: { value: new THREE.Color(1, 1, 1) },
   };
   private hairMats: THREE.MeshStandardMaterial[] = [];
+  /** MakeHuman body: materials tinted from the Customize swatches. */
+  private readonly tinted = new Map<string, THREE.MeshStandardMaterial[]>();
+  private readonly tintGain: Record<string, number | string> = {};
+
+  /** True for the MakeHuman body (modelled clothes, own hair; nothing painted). */
+  readonly modelled: boolean;
 
   constructor(assets: SkinnedStudentAssets, height: number) {
     this.root.name = 'SkinnedStudent';
-    this.scale = height / SOURCE_HEIGHT;
+    const extras = assets.body.asset?.extras as
+      | { height?: number; tint?: Record<string, number | string> }
+      | undefined;
+    const bodyHeight = extras?.height;
+    Object.assign(this.tintGain, extras?.tint ?? {});
+    this.modelled = typeof bodyHeight === 'number';
+    this.scale = height / (this.modelled ? bodyHeight! : SOURCE_HEIGHT);
     this.nativeSpeed = assets.nativeSpeed;
 
     const model = assets.body.scene;
@@ -86,6 +103,8 @@ export class SkinnedStudent {
         // Skinned bounds follow the bind pose; never cull the player.
         mesh.frustumCulled = false;
         const mat = mesh.material as THREE.MeshStandardMaterial;
+        const part = /^mh_([a-z]+)_/.exec(mat?.name ?? '')?.[1];
+        if (part && mat) this.tinted.set(part, [...(this.tinted.get(part) ?? []), mat]);
         if (mat && /Superhero/i.test(mat.name)) {
           applyClothing(mat, this.look);
           if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) slimLimbs(mesh as THREE.SkinnedMesh);
@@ -97,14 +116,17 @@ export class SkinnedStudent {
     });
 
     this.bones = bones;
-    if (assets.hair) this.hairMats = attachHair(assets.hair.scene, model, bones, this.disposables);
+    if (assets.hair && !this.modelled) this.hairMats = attachHair(assets.hair.scene, model, bones, this.disposables);
     // The brows share the hair texture; colour them with the hair, not white.
     model.traverse((obj) => {
       const mat = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (/eyebrow/i.test(obj.name) && mat?.isMeshStandardMaterial) this.hairMats.push(mat);
     });
     this.setLook({ skin: 1, hair: 1, hoodie: 2, pants: 1, shoes: 0 });
-    softenProportions(bones);
+    if (!this.modelled) softenProportions(bones);
+    // The clip rig's hips are at the Quaternius body's height; scale its pelvis
+    // bob and crouch to a body of other proportions.
+    const pelvisMap = this.modelled ? clipPelvisMap(model, assets.anims.scene) : null;
     // Read rest rotations before any clip plays.
     this.stance = stanceRigFromBones(this.root, bones);
     this.groundingLegs = groundingLegsFromBones(bones);
@@ -116,8 +138,14 @@ export class SkinnedStudent {
       // jump crouch); per-bone translations/scales from the source rig are
       // identical to bind pose and only cost time.
       clip.tracks = clip.tracks.filter(
-        (t) => t.name.endsWith('.quaternion') || t.name === 'pelvis.position',
+        (t) =>
+          (t.name.endsWith('.quaternion') || t.name === 'pelvis.position') &&
+          // The MakeHuman rig has no twist or leaf bones.
+          (!this.modelled || bones.has(t.name.slice(0, t.name.lastIndexOf('.')))),
       );
+      if (pelvisMap) {
+        for (const t of clip.tracks) if (t.name === 'pelvis.position') remapPelvisTrack(t, pelvisMap);
+      }
       const action = this.mixer.clipAction(clip);
       if (name === 'Jump_Start' || name === 'Jump_Land') {
         action.setLoop(THREE.LoopOnce, 1);
@@ -293,6 +321,32 @@ export class SkinnedStudent {
     const want = new THREE.Color(pick('skin'));
     this.look.uSkin.value.setRGB(want.r / ref.r, want.g / ref.g, want.b / ref.b);
     for (const m of this.hairMats) m.color.setHex(pick('hair')).multiplyScalar(HAIR_TEXTURE_GAIN);
+    if (this.modelled) this.tintModelled(pick);
+  }
+
+  /**
+   * The MakeHuman tee, jeans, hair and brows are greyscale textures; the
+   * builder stored the gain that maps their average to the swatch colour.
+   */
+  private tintModelled(pick: (part: keyof Look) => number): void {
+    const gain = (k: string) => {
+      const g = this.tintGain[k];
+      return typeof g === 'number' && g > 0 ? g : 1;
+    };
+    const set = (part: string, hex: number, k: number) => {
+      for (const m of this.tinted.get(part) ?? []) m.color.setHex(hex).multiplyScalar(k);
+    };
+    set('tee', pick('hoodie'), gain('tee'));
+    set('jeans', pick('pants'), gain('jeans'));
+    // The sneakers' texture is white; the swatch tints it directly.
+    set('shoe', pick('shoes'), 1);
+    set('hair', pick('hair'), gain('hair'));
+    // Brows are near-black in the texture: never brighten them past the hair.
+    set('brow', pick('hair'), Math.min(gain('brow'), gain('hair')));
+    const refHex = this.tintGain.skinRef;
+    const ref = new THREE.Color(typeof refHex === 'string' ? refHex : SKIN_TEXTURE_REF);
+    const want = new THREE.Color(pick('skin'));
+    for (const m of this.tinted.get('skin') ?? []) m.color.setRGB(want.r / ref.r, want.g / ref.g, want.b / ref.b);
   }
 
   dispose(): void {
@@ -587,13 +641,65 @@ normal = normalize(mix(normal, nonPerturbedNormal, clothMask * 0.85));`,
   material.needsUpdate = true;
 }
 
+export interface PelvisMap {
+  /** Rest pelvis position of the body and of the clip rig (parent frame). */
+  body: THREE.Vector3;
+  clip: THREE.Vector3;
+  /** Body leg length over clip-rig leg length. */
+  k: number;
+}
+
+function legLength(root: THREE.Object3D): number {
+  root.updateMatrixWorld(true);
+  const p = (n: string) => root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3());
+  const [a, b, c] = [p('thigh_l'), p('calf_l'), p('foot_l')];
+  return a && b && c ? a.distanceTo(b) + b.distanceTo(c) : 0;
+}
+
+/**
+ * How to carry the clip rig's pelvis motion onto a body of other proportions:
+ * the offset from the clip's rest pelvis, scaled by leg length, about the
+ * body's own rest pelvis. (Scaling the raw position instead bends the knees
+ * whenever the pelvis bone sits at a different height above the hips.)
+ */
+export function clipPelvisMap(body: THREE.Object3D, clipScene: THREE.Object3D): PelvisMap | null {
+  const bp = body.getObjectByName('pelvis');
+  const cp = clipScene.getObjectByName('pelvis');
+  const lb = legLength(body);
+  const lc = legLength(clipScene);
+  if (!bp || !cp || !(lb > 0) || !(lc > 0)) return null;
+  // World lengths: the body may be scaled; positions are in the unscaled parent frame.
+  const sb = bp.parent ? bp.parent.getWorldScale(new THREE.Vector3()).x : 1;
+  const sc = cp.parent ? cp.parent.getWorldScale(new THREE.Vector3()).x : 1;
+  return { body: bp.position.clone(), clip: cp.position.clone(), k: lb / sb / (lc / sc) };
+}
+
+const remapped = new WeakSet<THREE.KeyframeTrack>();
+export function remapPelvisTrack(track: THREE.KeyframeTrack, map: PelvisMap): void {
+  if (remapped.has(track)) return;
+  const v = track.values;
+  const b = [map.body.x, map.body.y, map.body.z];
+  const c = [map.clip.x, map.clip.y, map.clip.z];
+  for (let i = 0; i < v.length; i++) v[i] = b[i % 3]! + map.k * (v[i]! - c[i % 3]!);
+  remapped.add(track);
+}
+
+/**
+ * The MakeHuman student (modelled clothes) unless `?avatar=classic` asks for
+ * the earlier Quaternius body with painted clothes.
+ */
+export function useClassicBody(search = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).get('avatar') === 'classic';
+}
+
 /** Load all avatar assets (dynamic import keeps GLTFLoader out of the main chunk). */
 export async function loadSkinnedStudentAssets(base = '/models'): Promise<SkinnedStudentAssets> {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const loader = new GLTFLoader();
+  const classic = useClassicBody();
   const [body, hair, anims, meta] = await Promise.all([
-    loader.loadAsync(`${base}/student.glb`),
-    loader.loadAsync(`${base}/student-hair.glb`).catch(() => null),
+    loader.loadAsync(`${base}/${classic ? 'student.glb' : 'student-mh.glb'}`),
+    classic ? loader.loadAsync(`${base}/student-hair.glb`).catch(() => null) : null,
     loader.loadAsync(`${base}/student-anims.glb`),
     fetch(`${base}/student-anims.json`).then((r) => r.json() as Promise<{ nativeSpeed: Record<string, number> }>),
   ]);

@@ -667,19 +667,60 @@ Pollock slope shows a sprint, the coast through a walking stride, and the
 settle into the relaxed stance (30 fps, captured frame by frame from the
 game step).
 
-**Student model ($0).** Candidates found:
-- **Quaternius Ultimate Modular Men/Women** (CC0): stylized low-poly with
-  large heads. It would be a step back from the current body, so it was not
-  tried.
-- **KayKit and Kenney characters** (CC0): blocky and stylized, so they were
-  not tried.
-- **MakeHuman exports** (CC0 for exports made from the bundled assets since
-  2020): realistic everyday proportions and modelled clothes, with a game
-  rig. This is the one promising candidate. Testing it means downloading and
-  installing the MakeHuman app, which needs the user's approval, so it has
-  not been tried.
+**Student model ($0): replaced with a MakeHuman build.**
+Candidates considered:
+- **Quaternius Ultimate Modular Men/Women, KayKit and Kenney** (CC0): stylized
+  or blocky, so not tried.
+- **MakeHuman** (CC0): realistic everyday proportions and modelled clothes,
+  with a game rig. Tested and adopted.
 
-The current student stays.
+The macOS MakeHuman app is an unsigned volunteer build that only exports
+through its window, so it was not downloaded or run. Two CC0 data packs were
+downloaded instead, with the user's approval:
+- the MPFB 2.0.18 extension, checked against its published SHA-256, for the
+  base mesh, body-shape targets and `game_engine` rig;
+- the MakeHuman system assets pack, for skin, outfit, shoes, hair, brows,
+  lashes and eyes.
 
-Checks, with the browser idle: typecheck passes; vitest 167/167; geography
+`tools/avatar/build_makehuman.py` reads only those data files. It:
+- applies the young-adult male body shape;
+- fits the tee and jeans (`male_casualsuit04`), white sneakers (`shoes05`),
+  short hair, brows, lashes and eyes to the body;
+- hides the skin under the clothes;
+- binds the 53-bone rig;
+- writes `public/models/student-mh.glb` (1.76 m, about 27k triangles, 2.0 MB).
+
+The rig's bone names match the clip library. Each bone's rest frame is the
+clip rig's rest frame turned onto the MakeHuman bone. A clip rotation
+therefore poses the new body exactly as it poses the clip rig, and the
+existing clips, speed matching, relaxed stance, slope grounding and bike pose
+all work unchanged. The clip's pelvis motion is carried over relative to each
+rig's rest pelvis and scaled by leg length.
+
+The tee's MakeHuman logo is covered with plain fabric from the back panel.
+The tee, jeans, hair and brows are greyscale, with stored gains, so Customize
+still sets the top, jeans, shoes, skin and hair colours.
+
+Tested on its own first (`?avatar=mh`), then made the default.
+`?avatar=classic` still loads the earlier Quaternius student.
+
+In-game checks on the new body:
+- Foot probe on Pollock Road (both directions) and the stadium route, through
+  walk, stop, sprint, stop and turning walk: lowest foot clearance 1.2 cm,
+  largest slope lift 2.5 cm.
+- Stops are unchanged: 0.93 m from a sprint, 0.11 m from a walk.
+- Jump and bike riding pose checked in stills.
+
+Shared stance fix, which also improves the classic student: the library's
+guard idle crouches the hips about 4 cm.
+- The stance layer now lifts the hips to just short of straight legs, with
+  the feet kept where the clip put them. Idle knee angle went from 145° to
+  160°.
+- The hands now hang by the arm's actual length, for an elbow of about
+  142–148°.
+
+Clip `motion/06-sprint-stop-side-makehuman.mp4`: the same fixed side view as
+clip 05, with the new student.
+
+Checks, with the browser idle: typecheck passes; vitest 170/170; geography
 tests 22/22; production build passes.

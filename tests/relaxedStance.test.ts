@@ -1,7 +1,18 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { applyRelaxedStance, STANCE_HALF_WIDTH, stanceRigFromBones } from '../src/game/character/relaxedStance';
-import { loosenClothes, slimLimbs } from '../src/game/character/SkinnedStudent';
+import {
+  applyRelaxedStance,
+  KNEE_SOFT,
+  STANCE_HALF_WIDTH,
+  stanceRigFromBones,
+} from '../src/game/character/relaxedStance';
+import {
+  clipPelvisMap,
+  loosenClothes,
+  remapPelvisTrack,
+  slimLimbs,
+  useClassicBody,
+} from '../src/game/character/SkinnedStudent';
 import {
   ANKLE_CLEARANCE,
   BALL_CLEARANCE,
@@ -77,6 +88,29 @@ describe('relaxed stance', () => {
     }
     // Fingers open toward their straight rest pose.
     expect(bones.get('index_01_l')!.rotation.x).toBeLessThan(0.5);
+  });
+
+  it('stands up out of the guard crouch and keeps the feet where the clip put them', () => {
+    const { root, bones } = skeleton();
+    const rig = stanceRigFromBones(root, bones)!;
+    // Crouch: hips 5 cm down, knees bent to keep the ankles on the ground.
+    bones.get('pelvis')!.position.y -= 0.05;
+    for (const s of ['l', 'r']) {
+      bones.get(`thigh_${s}`)!.rotation.x = -0.45;
+      bones.get(`calf_${s}`)!.rotation.x = 0.9;
+    }
+    root.updateMatrixWorld(true);
+    const ankleBefore = local(root, bones.get('foot_l')!).y;
+    applyRelaxedStance(rig, 1);
+    const pelvis = local(root, bones.get('pelvis')!).y;
+    const ankle = local(root, bones.get('foot_l')!).y;
+    expect(ankle).toBeCloseTo(ankleBefore, 3);
+    expect(pelvis - ankle).toBeCloseTo(rig.hipAboveAnkle - KNEE_SOFT, 3);
+    // Elbows soft, not bent up like the guard stance.
+    const p = (n: string) => local(root, bones.get(n)!);
+    const elbow = p('upperarm_l').sub(p('lowerarm_l')).angleTo(p('hand_l').sub(p('lowerarm_l')));
+    expect(elbow).toBeGreaterThan(THREE.MathUtils.degToRad(135));
+    expect(elbow).toBeLessThan(THREE.MathUtils.degToRad(165));
   });
 
   it('leaves the clip pose untouched at zero weight', () => {
@@ -165,5 +199,43 @@ describe('foot grounding on slopes', () => {
     // Foot keeps its orientation; the other foot does not move.
     expect(bones.get('foot_l')!.getWorldQuaternion(new THREE.Quaternion()).angleTo(footQ)).toBeLessThan(1e-4);
     expect(local(root, bones.get('foot_r')!).distanceTo(ankleR)).toBeLessThan(1e-9);
+  });
+});
+
+describe('clip pelvis on another body', () => {
+  /** Root > pelvis > thigh > calf > foot, legs `leg` long, pelvis at `hip`. */
+  function rig(hip: number, leg: number) {
+    const root = new THREE.Group();
+    const names = ['pelvis', 'thigh_l', 'calf_l', 'foot_l'];
+    const ys = [hip, -0.05, -leg / 2, -leg / 2];
+    let parent: THREE.Object3D = root;
+    for (let i = 0; i < names.length; i++) {
+      const b = Object.assign(new THREE.Bone(), { name: names[i] });
+      b.position.set(0, ys[i]!, 0);
+      parent.add(b);
+      parent = b;
+    }
+    return root;
+  }
+
+  it('maps the clip rest pelvis to the body rest pelvis and scales the motion by leg length', () => {
+    const clip = rig(0.92, 0.84);
+    const body = rig(0.88, 0.8);
+    const map = clipPelvisMap(body, clip)!;
+    expect(map.k).toBeCloseTo(0.8 / 0.84, 6);
+    const track = new THREE.VectorKeyframeTrack('pelvis.position', [0, 1], [0, 0.92, 0, 0.01, 0.88, 0]);
+    remapPelvisTrack(track, map);
+    expect(Array.from(track.values.slice(0, 3))).toEqual([0, 0.88, 0].map((v) => expect.closeTo(v, 6)));
+    expect(track.values[4]).toBeCloseTo(0.88 - 0.04 * map.k, 6);
+    expect(track.values[3]).toBeCloseTo(0.01 * map.k, 6);
+    // Applying twice is a no-op (clips are shared between constructions).
+    remapPelvisTrack(track, map);
+    expect(track.values[4]).toBeCloseTo(0.88 - 0.04 * map.k, 6);
+  });
+
+  it('uses the MakeHuman body unless the classic one is asked for', () => {
+    expect(useClassicBody('')).toBe(false);
+    expect(useClassicBody('?debug=1')).toBe(false);
+    expect(useClassicBody('?avatar=classic')).toBe(true);
   });
 });
