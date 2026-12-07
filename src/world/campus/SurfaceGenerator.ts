@@ -15,7 +15,17 @@ import {
   expandPolygon,
   footprintAreaApprox,
   polygonCentroid,
+  createConformedPolygonGeometry,
 } from './ringGeometry';
+import {
+  GIS_CLASS_STYLE,
+  CURB_RISE,
+  buildCurbSides,
+  buildGisLineGeometry,
+  createGisMaterials,
+  gisLift,
+  gisRing,
+} from './GisSurfaces';
 
 /** Path Y lift above terrain — keep small so feet (terrain-grounded) do not sink. */
 export const PATH_SURFACE_LIFT = 0.05;
@@ -195,6 +205,8 @@ export interface SurfaceGenerationResult {
     /** surface=grass ways left to the lawn. */
     unpavedPaths: number;
     crosswalkBars: number;
+    gisPolygons: number;
+    gisLines: number;
   };
   skipped: Array<{ id: string; reason: string }>;
   /**
@@ -352,7 +364,8 @@ function mergeOrSkip(
       PathsPavers: [-2, -6],
       Crosswalks: [-3, -12],
     };
-    const [factor, units] = bias[name] ?? [1, 2];
+    const gisUnits = GIS_MESH_RANK.get(name);
+    const [factor, units] = bias[name] ?? (gisUnits !== undefined ? [-2, -4 - gisUnits] : [1, 2]);
     material.polygonOffsetFactor = factor;
     material.polygonOffsetUnits = units;
     material.depthWrite = true;
@@ -364,11 +377,16 @@ function mergeOrSkip(
     mesh.renderOrder = 1;
   } else if (name.startsWith('Paths')) {
     mesh.renderOrder = 2;
-  } else if (name === 'Crosswalks') {
+  } else if (name === 'Crosswalks' || name.startsWith('GisPaint') || name.startsWith('GisLines')) {
     mesh.renderOrder = 3;
+  } else if (name.startsWith('Gis')) {
+    mesh.renderOrder = 1;
   }
   group.add(mesh);
 }
+
+/** Polygon-offset rank per GIS mesh (higher draws over lower). */
+const GIS_MESH_RANK = new Map<string, number>();
 
 export function generateSurfaces(
   data: WorldData,
@@ -390,6 +408,8 @@ export function generateSurfaces(
     paths: 0,
     unpavedPaths: 0,
     crosswalkBars: 0,
+    gisPolygons: 0,
+    gisLines: 0,
   };
 
   // Terrain mesh replaces the old flat ground plane.
@@ -404,6 +424,9 @@ export function generateSurfaces(
 
   // Plan every pavement piece once; the meshes and the grounding lookup
   // (pavementOffsetAt) are both built from this list so they always agree.
+  const gis = data.gisSurfaces;
+  const goneRoads = new Set(gis?.suppress.roads ?? []);
+  const gonePaths = new Set(gis?.suppress.paths ?? []);
   const shared = sharedNodes([...data.roads, ...data.paths]);
   const roadPieces: Array<{ id: string; polygon: RingPolygon }> = [];
   const roadDiscDone = new Set<string>();
@@ -411,6 +434,10 @@ export function generateSurfaces(
   // not grow an asphalt disc onto the sidewalk).
   const roadShared = sharedNodes(data.roads);
   for (const road of data.roads) {
+    if (goneRoads.has(road.id)) {
+      skipped.push({ id: road.id, reason: 'gis_replaced' });
+      continue;
+    }
     roadPieces.push({ id: road.id, polygon: road.polygon });
     for (const disc of junctionDiscs(road, roadShared, roadDiscDone, buildingSolids, 0)) {
       roadPieces.push({ id: `${road.id}@join`, polygon: disc });
@@ -422,6 +449,10 @@ export function generateSurfaces(
   let pathCount = 0;
   let unpaved = 0;
   for (const path of data.paths) {
+    if (gonePaths.has(path.id)) {
+      skipped.push({ id: path.id, reason: 'gis_replaced' });
+      continue;
+    }
     const indoorReason = isIndoorOrSubsurfacePath(path);
     if (indoorReason) {
       skipped.push({ id: path.id, reason: indoorReason });
@@ -466,6 +497,7 @@ export function generateSurfaces(
     const pathById = new Map(data.paths.map((p) => [p.id, p] as const));
     const roadIds = new Set(data.roads.map((r) => r.id));
     for (const fill of data.pavementFills) {
+      if (goneRoads.has(fill.neighbour) || gonePaths.has(fill.neighbour)) continue;
       const polygon: RingPolygon = { outer: fill.outer, holes: [] };
       const path = pathById.get(fill.neighbour);
       if (path) {
@@ -477,11 +509,27 @@ export function generateSurfaces(
     }
   }
 
+  // Official Penn State ground polygons, drawn per class at banded lifts.
+  const gisPieces: Array<{ id: string; polygon: RingPolygon; cls: string; lift: number }> = [];
+  if (gis) {
+    gis.polygons.forEach((p, i) => {
+      if (!GIS_CLASS_STYLE[p.c]) return;
+      gisPieces.push({ id: `gis:${i}`, polygon: gisRing(p), cls: p.c, lift: gisLift(p.c, gis.classOrder) });
+    });
+  }
+  const liftById = new Map<string, number>();
   const pavementFootprints: PolygonFootprint[] = [];
   for (const piece of [...roadPieces, ...pathPieces]) {
     if (footprintAreaApprox(piece.polygon) >= 0.5) {
       pavementFootprints.push(polygonToFootprint(piece.id, piece.polygon));
     }
+  }
+  for (const piece of gisPieces) {
+    const style = GIS_CLASS_STYLE[piece.cls]!;
+    if (!style.blocksGrass && !piece.cls.startsWith('paint')) continue;
+    if (footprintAreaApprox(piece.polygon) < 0.05) continue;
+    pavementFootprints.push(polygonToFootprint(piece.id, piece.polygon));
+    liftById.set(piece.id, piece.lift);
   }
   const roadIds = new Set(roadPieces.map((r) => r.id));
   const pavementIndex = new CollisionSpatialIndex(pavementFootprints, {
@@ -652,15 +700,74 @@ export function generateSurfaces(
     mergeOrSkip(geometries, materials.crosswalk, 'Crosswalks', group);
   }
 
+  const gisMats = gis ? createGisMaterials(materials) : null;
+  if (gis && gisMats) {
+    const byMesh = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; rank: number }>();
+    for (const piece of gisPieces) {
+      const style = GIS_CLASS_STYLE[piece.cls]!;
+      const geometry = createConformedPolygonGeometry(piece.polygon, terrain, piece.lift);
+      if (!geometry) {
+        skipped.push({ id: piece.id, reason: 'surface_shape_failed' });
+        continue;
+      }
+      let entry = byMesh.get(style.mesh);
+      if (!entry) {
+        entry = { mat: gisMats.get(style.mat), geos: [], rank: Math.round(piece.lift * 1000) };
+        byMesh.set(style.mesh, entry);
+      }
+      const forMerge = normalizeForMerge(geometry);
+      // Shared pavement materials saw joints along aSdDir; polygon pavement has
+      // no centreline, so give it an explicit zero (no joints) attribute.
+      addPathDirection(forMerge, undefined);
+      entry.geos.push(forMerge);
+    }
+    // Curb faces share the curb tops' mesh (same material, one draw).
+    const curbRings = gis.polygons.filter((p) => p.c === 'curb').map((p) => p.o);
+    const sides = buildCurbSides(curbRings, terrain, ROAD_SURFACE_LIFT, ROAD_SURFACE_LIFT + CURB_RISE);
+    const curbEntry = byMesh.get(GIS_CLASS_STYLE.curb!.mesh);
+    if (sides && curbEntry) {
+      addPathDirection(sides, undefined);
+      curbEntry.geos.push(sides);
+    }
+    for (const [name, entry] of byMesh) {
+      GIS_MESH_RANK.set(name, entry.rank);
+      mergeOrSkip(entry.geos, entry.mat, name, group);
+    }
+    counts.gisPolygons = gisPieces.length;
+  }
+
   const pavementOffsetAt = (x: number, z: number): number => {
     let best = 0;
     for (const fp of pavementIndex.query({ x, z }, 0)) {
       if (!pointInSolid({ x, z }, fp)) continue;
-      const lift = roadIds.has(fp.id) ? ROAD_SURFACE_LIFT : PATH_SURFACE_LIFT;
+      const lift = liftById.get(fp.id) ?? (roadIds.has(fp.id) ? ROAD_SURFACE_LIFT : PATH_SURFACE_LIFT);
       if (lift > best) best = lift;
     }
     return best;
   };
+
+  if (gis && gisMats) {
+    const surfaceY = (x: number, z: number) => terrain.sample(x, z) + pavementOffsetAt(x, z) + 0.008;
+    const lineSets: Array<[string, THREE.Material, string]> = [
+      ['stripe_white', gisMats.get('paintWhite'), 'GisLinesWhite'],
+      ['field_line', gisMats.get('paintWhite'), 'GisLinesField'],
+      ['stripe_blue', gisMats.get('stripeBlue'), 'GisLinesBlue'],
+    ];
+    for (const [cls, mat, name] of lineSets) {
+      const geo = buildGisLineGeometry(gis.lines, cls, surfaceY);
+      if (geo) {
+        GIS_MESH_RANK.set(name, 90);
+        mergeOrSkip([geo], mat, name, group);
+        counts.gisLines += 1;
+      }
+    }
+    const disposeGis = gisMats.dispose;
+    const prev = group.userData.dispose as (() => void) | undefined;
+    group.userData.dispose = () => {
+      prev?.();
+      disposeGis();
+    };
+  }
 
   // Planting in bed-sized gardens: low rounded shrubs and perennials on a
   // jittered grid kept 0.45 m inside the bed edge and off any paving, so beds

@@ -1,4 +1,5 @@
 import { removeDemolished } from './campusCorrections';
+import type { GisSurfaces } from './WorldData';
 import { applyRealisticHeights } from './buildingHeights';
 import { restoreCoveredRoads } from './coveredRoads';
 import {
@@ -105,6 +106,17 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   }
   const json: unknown = await response.json();
   const data = validateWorldData(json);
+  // Penn State OPP layer (optional, separate file): ground surfaces and the
+  // official buildings OSM lacks. Fetched first so those buildings get the
+  // same height and demolition passes as the rest.
+  let gisJson: unknown = null;
+  try {
+    const gis = await fetch(url.replace(/world\.json$/, 'gis-surfaces.json'));
+    if (gis.ok) gisJson = await gis.json();
+  } catch {
+    // Without it the OSM ribbons draw the ground as before.
+  }
+  if (gisJson) attachGisSurfaces(data, gisJson);
   removeDemolished(data);
   applyRealisticHeights(data);
   restoreCoveredRoads(data);
@@ -132,4 +144,32 @@ export function attachPavementFills(data: WorldData, json: unknown): number {
       f.outer.length >= 3,
   );
   return data.pavementFills.length;
+}
+
+/** Attach Penn State GIS ground surfaces, dropping malformed entries. */
+export function attachGisSurfaces(data: WorldData, json: unknown): number {
+  const g = json as Partial<GisSurfaces> | null;
+  if (!g || !Array.isArray(g.polygons) || !Array.isArray(g.classOrder)) return 0;
+  data.gisSurfaces = {
+    classOrder: g.classOrder,
+    polygons: g.polygons.filter((p) => p && typeof p.c === 'string' && Array.isArray(p.o) && p.o.length >= 3),
+    lines: Array.isArray(g.lines) ? g.lines.filter((l) => l && Array.isArray(l.p) && l.p.length >= 2) : [],
+    walls: Array.isArray(g.walls) ? g.walls.filter((w) => w && Array.isArray(w.o) && w.o.length >= 3) : [],
+    suppress: {
+      roads: Array.isArray(g.suppress?.roads) ? g.suppress!.roads : [],
+      paths: Array.isArray(g.suppress?.paths) ? g.suppress!.paths : [],
+    },
+  };
+  // Official buildings with no OSM counterpart (same shape as world buildings).
+  if (Array.isArray(g.buildings)) {
+    const have = new Set(data.buildings.map((b) => b.id));
+    for (const b of g.buildings) {
+      if (!b || typeof b.id !== 'string' || have.has(b.id)) continue;
+      if (!Array.isArray(b.footprint?.outer) || b.footprint.outer.length < 3) continue;
+      if (typeof b.height !== 'number' || !(b.height > 0)) continue;
+      data.buildings.push(b);
+      have.add(b.id);
+    }
+  }
+  return data.gisSurfaces.polygons.length;
 }

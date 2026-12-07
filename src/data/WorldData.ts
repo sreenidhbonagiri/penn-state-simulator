@@ -160,6 +160,29 @@ export interface WorldData {
    * walk or road it borders.
    */
   pavementFills?: PavementFill[];
+  /**
+   * Penn State OPP planimetric ground (gis-surfaces.json, tools/geo
+   * merge_psu_gis.py): classified polygons, painted lines and site walls,
+   * plus the OSM road/path ids whose ribbons the official pavement replaces.
+   */
+  gisSurfaces?: GisSurfaces;
+}
+
+export interface GisSurfacePolygon {
+  /** Surface class (see CLASS_ORDER in merge_psu_gis.py). */
+  c: string;
+  o: number[][];
+  h: number[][][];
+}
+
+export interface GisSurfaces {
+  classOrder: string[];
+  polygons: GisSurfacePolygon[];
+  lines: Array<{ c: string; w: number; p: number[][] }>;
+  walls: Array<{ o: number[][] }>;
+  suppress: { roads: string[]; paths: string[] };
+  /** Official buildings with no OSM counterpart, appended by the loader. */
+  buildings?: WorldBuilding[];
 }
 
 export interface PavementFill {

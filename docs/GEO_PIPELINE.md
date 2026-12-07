@@ -97,9 +97,40 @@ Courtyard holes on multipolygons and polygons with inner rings are preserved as 
 
 Explicit `width` / `est_width` tags override defaults. Centerlines are buffered and differenced against building footprints.
 
-## PASDA
+## Penn State OPP GIS (PASDA)
 
-Not used. Redistribution for OPP campus layers is not cleared; see RESEARCH.md.
+Ground surfaces come from Penn State Office of Physical Plant planimetric
+layers on PASDA's `PSU_Campus` MapServer. They are fetched once into the
+gitignored cache and baked offline. The browser never calls the service.
+
+```bash
+.venv/bin/python -m tools.geo gis-fetch --region main-campus   # network: ~37 MB GeoJSON into data/cache/psu_gis/
+.venv/bin/python -m tools.geo gis-merge --region main-campus   # offline: writes public/data/gis-surfaces.json
+```
+
+- **Service:** `https://imagery.pasda.psu.edu/ArcGIS/rest/services/pasda/PSU_Campus/MapServer`. It is MapServer 11.4, NAD83 (wkid 4269), with a maximum of 2,000 records per page. Layer names carry their edit date (202605, or 202507 for stripes and recreation).
+- **Fetching:**
+  - Pages use `resultOffset` with `orderByFields=OBJECTID` and are deduplicated by OBJECTID.
+  - Geometry comes back with `outSR=4326`, then is projected to local metres with the same UTM 18N transform as OSM.
+  - Multipart polygons and holes are kept.
+- **Layers used:** boundary, buildings, parking, parking stripes, planting beds, roads, sidewalks, crosswalk lines and polygons, misc paved, recreation polygons and lines, walls, wooded and turf. Roof detail lines and the LiDAR tile indexes are cached but not used yet.
+- **Classes** (`CLASS_ORDER` in `merge_psu_gis.py`, from low to high precedence):
+  - land cover (wood, bed, sports grass, dirt, sand)
+  - gravel and sports surfaces (turf, tracks, courts)
+  - parking and roads
+  - walks by material (concrete, asphalt, pavers, brick, steps)
+  - water, curbs, paint
+- **Rendering** (`GisSurfaces.ts`): each class sits on its own lift band plus a per-class rank, so overlaps never z-fight.
+  - Polygons are conformed to the terrain cell by cell (`createConformedPolygonGeometry`), so the ground never pokes through.
+  - Curbs are raised 0.14 m and have side faces.
+  - Paint lines are 0.10–0.15 m quads draped on the surface below.
+- **Replacing OSM ribbons:** an OSM road or path is not drawn when at least 50% of its ribbon lies on PSU pavement (`suppress`).
+- **Building footprints:** OSM footprints stay primary (IoU 0.88 against the official footprints). Official buildings with no OSM overlap (less than 20%) are added as `psu:` buildings in `gis-surfaces.json`. They get type-based heights because OPP has no height field.
+- **Licensing:**
+  - The OPP metadata provides the data as is. It allows the user to translate and add value to the files for use on its own hardware, and requires annual notice to the University of customizing work.
+  - Public redistribution is **not** clearly granted (see RESEARCH.md §2.2).
+  - For that reason every PSU-derived feature lives only in `public/data/gis-surfaces.json`, and `world.json` stays a pure ODbL OSM bake. Deleting that one file restores the OSM-only ground. Confirm with OPP before publishing a build that includes it.
+- **Campus LiDAR** (PASDA dataset 5045, 2022): not downloaded. It is in PA State Plane, US feet, and is marked "planning purposes only". Its use constraints also ask for annual notification. It is the candidate source for building and canopy heights.
 
 ## TypeScript
 

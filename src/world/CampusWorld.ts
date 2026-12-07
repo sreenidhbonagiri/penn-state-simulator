@@ -89,6 +89,23 @@ const SURFACE_RANGE: Record<string, number> = {
   PathsGravel: 750,
   Crosswalks: 550,
   GardenAreas: 900,
+  // PSU OPP planimetric ground: fine detail (paint, curbs, beds) drops first;
+  // carriageways, lots, fields and woods carry the far view.
+  GisLinesWhite: 220,
+  GisLinesBlue: 160,
+  GisLinesField: 450,
+  GisPaintWhite: 300,
+  GisPaintYellow: 300,
+  GisCurbs: 260,
+  GisPlantingBeds: 450,
+  GisGravel: 450,
+  GisDirt: 600,
+  GisSand: 600,
+  GisWalksConcrete: 650,
+  GisWalksAsphalt: 650,
+  GisWalksPavers: 550,
+  GisWalksBrick: 650,
+  GisRoads: 1500,
 };
 
 export function findSafeSpawn(

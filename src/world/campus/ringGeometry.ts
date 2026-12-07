@@ -401,3 +401,190 @@ export function ringCentroid(vertices: readonly Vec2[]): Vec2 {
 export function polygonCentroid(polygon: RingPolygon): Vec2 {
   return ringCentroid(polygon.outer.map(([x, z]) => ({ x: x!, z: z! })));
 }
+
+
+/**
+ * Drape a polygon on the terrain cell by cell, so every face lies on one
+ * terrain triangle's plane + `yOffset` (the cells and diagonal
+ * `conformToTerrainGrid` uses). Instead of clipping an earcut triangulation,
+ * whose long slivers cross many cells and fragment, each cell is filled by
+ * an exact even-odd scanline decomposition of the polygon (holes included):
+ * cells fully inside cost two triangles and only edge cells are cut into
+ * slabs. Returns non-indexed positions with smooth terrain normals, or null.
+ */
+export function createConformedPolygonGeometry(
+  polygon: RingPolygon,
+  sampler: TerrainSampler,
+  yOffset: number,
+): THREE.BufferGeometry | null {
+  const { spacingMeters: s, originLocal: o } = sampler.grid.meta;
+  // Edges in grid units: x0, z0, x1, z1 with z0 < z1 (horizontal edges never
+  // cross a scanline, so they are dropped).
+  const ex0: number[] = [];
+  const ez0: number[] = [];
+  const ex1: number[] = [];
+  const ez1: number[] = [];
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const ring of [polygon.outer, ...(polygon.holes ?? [])]) {
+    if (!ring || ring.length < 3) continue;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      const ax = (a[0]! - o.x) / s;
+      const az = (a[1]! - o.z) / s;
+      const bx = (b[0]! - o.x) / s;
+      const bz = (b[1]! - o.z) / s;
+      minX = Math.min(minX, ax);
+      maxX = Math.max(maxX, ax);
+      minZ = Math.min(minZ, az);
+      maxZ = Math.max(maxZ, az);
+      if (az === bz) continue;
+      if (az < bz) {
+        ex0.push(ax), ez0.push(az), ex1.push(bx), ez1.push(bz);
+      } else {
+        ex0.push(bx), ez0.push(bz), ex1.push(ax), ez1.push(az);
+      }
+    }
+  }
+  if (ex0.length < 2) return null;
+  const xAt = (e: number, z: number): number => {
+    const t = (z - ez0[e]!) / (ez1[e]! - ez0[e]!);
+    return ex0[e]! + (ex1[e]! - ex0[e]!) * t;
+  };
+  const ix0 = Math.floor(minX);
+  const iz0 = Math.floor(minZ);
+  const nx = Math.floor(maxX) - ix0 + 1;
+  const nz = Math.floor(maxZ) - iz0 + 1;
+  // Edges per row and per cell (by bounding box).
+  const rows: number[][] = Array.from({ length: nz }, () => []);
+  const cells = new Map<number, number[]>();
+  for (let e = 0; e < ex0.length; e++) {
+    const r0 = Math.floor(ez0[e]!) - iz0;
+    const r1 = Math.min(nz - 1, Math.ceil(ez1[e]!) - 1 - iz0);
+    const c0 = Math.floor(Math.min(ex0[e]!, ex1[e]!)) - ix0;
+    const c1 = Math.floor(Math.max(ex0[e]!, ex1[e]!)) - ix0;
+    for (let r = Math.max(0, r0); r <= r1; r++) {
+      rows[r]!.push(e);
+      // Cells this edge's span inside row r actually touches.
+      const za = Math.max(ez0[e]!, r + iz0);
+      const zb = Math.min(ez1[e]!, r + iz0 + 1);
+      const xa = xAt(e, za);
+      const xb = xAt(e, zb);
+      const ca = Math.max(c0, Math.floor(Math.min(xa, xb)) - ix0);
+      const cb = Math.min(c1, Math.floor(Math.max(xa, xb)) - ix0);
+      for (let c = ca; c <= cb; c++) {
+        const key = r * nx + c;
+        let list = cells.get(key);
+        if (!list) cells.set(key, (list = []));
+        list.push(e);
+      }
+    }
+  }
+
+  const out: number[] = [];
+  const normals: number[] = [];
+  const emit = (poly: GridPoint[]): void => {
+    if (poly.length < 3) return;
+    const a2 = polyArea2(poly);
+    if (Math.abs(a2) < 1e-9) return;
+    const p = a2 < 0 ? [...poly].reverse() : poly;
+    const world = p.map((q) => {
+      const x = o.x + q[0] * s;
+      const z = o.z + q[1] * s;
+      return [x, sampler.sample(x, z) + yOffset, z] as const;
+    });
+    // CCW in grid space; fan reversed like conformToTerrainGrid (faces +Y).
+    for (let i = 1; i + 1 < world.length; i++) {
+      for (const v of [world[0]!, world[i + 1]!, world[i]!]) {
+        out.push(v[0], v[1], v[2]);
+        normals.push(...sampler.sampleMeshNormal(v[0], v[2]));
+      }
+    }
+  };
+  /** Emit a convex grid-space quad split along the cell diagonal. */
+  const emitSplit = (poly: GridPoint[], d: number): void => {
+    const [lo, hi] = splitConvex(poly, 1, 1, d);
+    emit(lo);
+    emit(hi);
+  };
+
+  for (let r = 0; r < nz; r++) {
+    const iz = r + iz0;
+    const rowEdges = rows[r]!;
+    if (rowEdges.length === 0) continue;
+    // Parity of the row centre line, for cells no edge touches.
+    const zc = iz + 0.5;
+    const centreXs: number[] = [];
+    for (const e of rowEdges) if (ez0[e]! <= zc && zc < ez1[e]!) centreXs.push(xAt(e, zc));
+    centreXs.sort((a, b) => a - b);
+    let k = 0;
+    for (let c = 0; c < nx; c++) {
+      const ix = c + ix0;
+      const d = ix + iz + 1;
+      const list = cells.get(r * nx + c);
+      if (!list) {
+        while (k < centreXs.length && centreXs[k]! < ix + 0.5) k++;
+        if (k % 2 === 1) {
+          emitSplit([[ix, iz], [ix + 1, iz], [ix + 1, iz + 1], [ix, iz + 1]], d);
+        }
+        continue;
+      }
+      // Slabs between the cell's top/bottom and edge endpoints inside it.
+      // Within a slab no edge starts or ends, and edges never cross, so the
+      // region is a run of trapezoids between consecutive edges; each is
+      // clipped to the cell walls and split on the cell diagonal.
+      const ev = new Set<number>([iz, iz + 1]);
+      const inCell = new Set(list);
+      for (const e of list) {
+        if (ez0[e]! > iz && ez0[e]! < iz + 1) ev.add(ez0[e]!);
+        if (ez1[e]! > iz && ez1[e]! < iz + 1) ev.add(ez1[e]!);
+      }
+      const zs = [...ev].sort((a, b) => a - b);
+      for (let j = 0; j + 1 < zs.length; j++) {
+        const za = zs[j]!;
+        const zb = zs[j + 1]!;
+        if (zb - za < 1e-9) continue;
+        const zm = (za + zb) / 2;
+        let inside = false;
+        const xs: Array<[number, number, number]> = [];
+        for (const e of rowEdges) {
+          if (!(ez0[e]! <= zm && zm < ez1[e]!)) continue;
+          if (!inCell.has(e)) {
+            // Never reaches this cell in this row: only its side matters.
+            if (xAt(e, zm) < ix) inside = !inside;
+            continue;
+          }
+          const xa = xAt(e, za);
+          const xb = xAt(e, zb);
+          if (Math.max(xa, xb) <= ix) inside = !inside;
+          else if (Math.min(xa, xb) < ix + 1) xs.push([xAt(e, zm), xa, xb]);
+        }
+        xs.sort((a, b) => a[0] - b[0]);
+        // Virtual far-left / far-right boundaries; the wall clip trims them.
+        let la = ix - 1e4;
+        let lb = ix - 1e4;
+        const fill = (xa: number, xb: number): void => {
+          let q: GridPoint[] = [[la, za], [xa, za], [xb, zb], [lb, zb]];
+          q = splitConvex(q, 1, 0, ix)[1];
+          if (q.length >= 3) q = splitConvex(q, 1, 0, ix + 1)[0];
+          if (q.length >= 3) emitSplit(q, d);
+        };
+        for (const [, xa, xb] of xs) {
+          if (inside) fill(xa, xb);
+          inside = !inside;
+          la = xa;
+          lb = xb;
+        }
+        if (inside) fill(ix + 1 + 1e4, ix + 1 + 1e4);
+      }
+    }
+  }
+  if (out.length === 0) return null;
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
+  result.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normals), 3));
+  return result;
+}

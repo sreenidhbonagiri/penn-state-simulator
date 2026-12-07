@@ -8,6 +8,7 @@ Browser-based recreation of Penn State University Park.
 - **Phase 4:** USGS 3DEP terrain elevation + vegetation refinement (`public/data/terrain.{json,bin}`)
 - **Phase 5A:** procedural architectural styling + Old Main / secondary landmarks ([docs/VISUAL_STYLE.md](./docs/VISUAL_STYLE.md), [docs/phase5/](./docs/phase5/))
 - **Campus milestone:** Millennium Science Complex, Westgate interior, ECoRE and a campus façade pass, with before/after captures ([docs/campus-milestone/](./docs/campus-milestone/README.md))
+- **Campus spatial realism (checkpoints A–B):** Penn State OPP planimetric ground (roads, lots, walks by material, curbs, courts, tracks, markings, beds), with a scale audit and performance numbers ([docs/campus-milestone/SPATIAL.md](./docs/campus-milestone/SPATIAL.md))
 
 See [RESEARCH.md](./RESEARCH.md), [docs/LOCAL_DEV.md](./docs/LOCAL_DEV.md), and [docs/GEO_PIPELINE.md](./docs/GEO_PIPELINE.md).
 

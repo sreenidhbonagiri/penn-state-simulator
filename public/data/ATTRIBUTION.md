@@ -7,3 +7,12 @@
 - Building heights may be estimated from OSM tags (`height`, `building:levels`, or building type defaults) and are **not** surveyed measurements.
 
 If you redistribute this derived database, do so under ODbL and keep this attribution.
+
+## Penn State OPP planimetric data
+
+`gis-surfaces.json` is derived from Penn State Office of Physical Plant GIS layers. They were obtained through PASDA (Pennsylvania Spatial Data Access) from the `PSU_Campus` MapServer, using layers dated 2025-07 and 2026-05.
+
+- It covers roads, parking, walks, curbs, courts, tracks, markings, planting beds, woods and some building outlines.
+- The data is provided as is. Penn State OPP's use constraints allow translating and adding value for use on the user's own hardware, and ask for annual notice of customizing work.
+- Public redistribution is not clearly granted, so confirm it with OPP before publishing a build that includes this file.
+- `world.json` contains no OPP-derived features.
