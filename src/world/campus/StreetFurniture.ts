@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldData, WorldPathLike } from '../../data/WorldData';
 import { DEFAULT_CHUNK_SIZE_METERS, chunkKey, worldToChunk } from '../chunk/ChunkGrid';
+import type { PolygonFootprint } from '../Collision';
+import { boxCollider, circleCollider } from './propColliders';
 
 /**
  * Lamp posts, benches and bins along the footpath network: dark iron lamps
  * with warm lanterns on the lawn edge every ~28 m, benches facing the walk
- * with a bin beside some. Instanced per chunk so distance culling and frustum
- * culling work like the trees. Purely visual (no collision).
+ * with a bin beside some (procedural: no campus inventory of these exists).
+ * Located props come from data: blue-light emergency phones (Penn State OPP),
+ * bollards and bike racks (OSM). Instanced per chunk so distance culling and
+ * frustum culling work like the trees; every prop also gets a simple
+ * collider (see propColliders.ts).
  */
 
 export const LAMP_SPACING = 28;
@@ -21,10 +26,12 @@ export interface StreetFurnitureOptions {
   blocked: (x: number, z: number) => boolean;
   /** Optional: true on pavement (furniture stays on the lawn edge). */
   onPavement?: (x: number, z: number) => boolean;
+  /** Props at surveyed positions (phones, bollards, racks). */
+  located?: readonly Placement[];
 }
 
 export interface Placement {
-  kind: 'lamp' | 'bench' | 'bin';
+  kind: 'lamp' | 'bench' | 'bin' | 'phone' | 'bollard' | 'rack';
   x: number;
   z: number;
   /** Yaw so local +Z faces the path. */
@@ -201,9 +208,81 @@ function binGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Blue-light emergency phone: a dark pillar with a call box and a blue lamp. */
+function phoneGeometry(): { body: THREE.BufferGeometry; light: THREE.BufferGeometry } {
+  const parts: THREE.BufferGeometry[] = [];
+  const pillar = new THREE.BoxGeometry(0.3, 2.45, 0.26);
+  pillar.translate(0, 1.225, 0);
+  parts.push(pillar);
+  const box = new THREE.BoxGeometry(0.36, 0.5, 0.12);
+  box.translate(0, 1.35, 0.17);
+  parts.push(box);
+  const cap = new THREE.BoxGeometry(0.36, 0.06, 0.32);
+  cap.translate(0, 2.48, 0);
+  parts.push(cap);
+  const body = mergeGeometries(parts, false)!;
+  for (const g of parts) g.dispose();
+  const light = new THREE.CylinderGeometry(0.11, 0.13, 0.26, 12);
+  light.translate(0, 2.64, 0);
+  return { body, light };
+}
+
+function bollardGeometry(): THREE.BufferGeometry {
+  const post = new THREE.CylinderGeometry(0.1, 0.11, 0.92, 10);
+  post.translate(0, 0.46, 0);
+  const cap = new THREE.SphereGeometry(0.1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  cap.translate(0, 0.92, 0);
+  const g = mergeGeometries([post.toNonIndexed(), cap.toNonIndexed()], false)!;
+  post.dispose();
+  cap.dispose();
+  return g;
+}
+
+/** Row of four inverted-U staples (bikes lock across them). */
+function rackGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const x = -1.35 + i * 0.9;
+    for (const zz of [-0.36, 0.36]) {
+      const leg = new THREE.CylinderGeometry(0.03, 0.03, 0.82, 6);
+      leg.translate(x, 0.41, zz);
+      parts.push(leg.toNonIndexed());
+      leg.dispose();
+    }
+    const top = new THREE.CylinderGeometry(0.03, 0.03, 0.72, 6);
+    top.rotateX(Math.PI / 2);
+    top.translate(x, 0.82, 0);
+    parts.push(top.toNonIndexed());
+    top.dispose();
+  }
+  const g = mergeGeometries(parts, false)!;
+  for (const p of parts) p.dispose();
+  return g;
+}
+
+/** Collider and top height (above its ground) for one placed prop. */
+export function propCollider(p: Placement, groundY: number, index: number): PolygonFootprint {
+  const id = `prop:${p.kind}:${index}`;
+  switch (p.kind) {
+    case 'lamp':
+      return circleCollider(id, p.x, p.z, 0.2, groundY + 4.3);
+    case 'bench':
+      return boxCollider(id, p.x, p.z, 1.76, 0.56, p.yaw, groundY + 0.9, -0.03);
+    case 'bin':
+      return circleCollider(id, p.x, p.z, 0.3, groundY + 0.95);
+    case 'phone':
+      return boxCollider(id, p.x, p.z, 0.36, 0.34, p.yaw, groundY + 2.7, 0.04);
+    case 'bollard':
+      return circleCollider(id, p.x, p.z, 0.12, groundY + 1.0);
+    case 'rack':
+      return boxCollider(id, p.x, p.z, 2.8, 0.8, p.yaw, groundY + 0.9);
+  }
+}
+
 export interface StreetFurnitureResult {
   group: THREE.Group;
-  counts: { lamps: number; benches: number; bins: number };
+  counts: { lamps: number; benches: number; bins: number; phones: number; bollards: number; racks: number };
+  colliders: PolygonFootprint[];
   dispose: () => void;
 }
 
@@ -213,7 +292,7 @@ export function generateStreetFurniture(
 ): StreetFurnitureResult {
   const group = new THREE.Group();
   group.name = 'StreetFurniture';
-  const placements = planStreetFurniture(data, options);
+  const placements = [...planStreetFurniture(data, options), ...(options.located ?? [])];
 
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.55, metalness: 0.35 });
   const glassMat = new THREE.MeshStandardMaterial({
@@ -226,16 +305,32 @@ export function generateStreetFurniture(
   glassMat.userData.nightGlow = { day: 0.25, night: 3.2 };
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5236, roughness: 0.85 });
   const binMat = new THREE.MeshStandardMaterial({ color: 0x24402f, roughness: 0.7, metalness: 0.2 });
+  const phoneMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.5, metalness: 0.3 });
+  const blueMat = new THREE.MeshStandardMaterial({
+    color: 0x4f7dff,
+    emissive: 0x2a5cff,
+    emissiveIntensity: 0.8,
+    roughness: 0.3,
+  });
+  blueMat.userData.nightGlow = { day: 0.5, night: 3.0 };
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.4, metalness: 0.6 });
 
   const lamp = lampGeometry();
   const bench = benchGeometry();
   const bin = binGeometry();
+  const phone = phoneGeometry();
+  const bollard = bollardGeometry();
+  const rack = rackGeometry();
   const kinds: Array<[Placement['kind'], THREE.BufferGeometry, THREE.Material, boolean]> = [
     ['lamp', lamp.iron, ironMat, true],
     ['lamp', lamp.glass, glassMat, false],
     ['bench', bench.wood, woodMat, true],
     ['bench', bench.iron, ironMat, true],
     ['bin', bin, binMat, true],
+    ['phone', phone.body, phoneMat, true],
+    ['phone', phone.light, blueMat, false],
+    ['bollard', bollard, ironMat, true],
+    ['rack', rack, steelMat, true],
   ];
 
   const byChunk = new Map<string, Placement[]>();
@@ -277,13 +372,18 @@ export function generateStreetFurniture(
     lamps: placements.filter((p) => p.kind === 'lamp').length,
     benches: placements.filter((p) => p.kind === 'bench').length,
     bins: placements.filter((p) => p.kind === 'bin').length,
+    phones: placements.filter((p) => p.kind === 'phone').length,
+    bollards: placements.filter((p) => p.kind === 'bollard').length,
+    racks: placements.filter((p) => p.kind === 'rack').length,
   };
+  const colliders = placements.map((p, i) => propCollider(p, options.groundAt(p.x, p.z), i));
   return {
     group,
     counts,
+    colliders,
     dispose: () => {
-      for (const g of [lamp.iron, lamp.glass, bench.wood, bench.iron, bin]) g.dispose();
-      for (const mt of [ironMat, glassMat, woodMat, binMat]) mt.dispose();
+      for (const g of [lamp.iron, lamp.glass, bench.wood, bench.iron, bin, phone.body, phone.light, bollard, rack]) g.dispose();
+      for (const mt of [ironMat, glassMat, woodMat, binMat, phoneMat, blueMat, steelMat]) mt.dispose();
     },
   };
 }

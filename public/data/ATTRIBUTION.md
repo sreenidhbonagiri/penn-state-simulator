@@ -6,6 +6,8 @@
 - License: [Open Database License (ODbL)](https://www.openstreetmap.org/copyright)
 - Building heights may be estimated from OSM tags (`height`, `building:levels`, or building type defaults) and are **not** surveyed measurements.
 
+`osm-props.json` (bollards and bike parking) is derived from the same OSM data under the same terms.
+
 If you redistribute this derived database, do so under ODbL and keep this attribution.
 
 ## Penn State OPP planimetric data

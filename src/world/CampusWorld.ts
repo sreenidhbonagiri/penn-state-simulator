@@ -19,6 +19,7 @@ import {
 import { TerrainSampler } from './terrain/TerrainSampler';
 import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
 import { CollisionSpatialIndex } from './CollisionSpatialIndex';
+import { buildSiteWalls } from './campus/SiteWalls';
 
 export interface CampusBuildStats {
   buildingsRendered: number;
@@ -38,6 +39,8 @@ export interface CampusBuildStats {
   treesGeneratedExtra: number;
   treesSkipped: Array<{ id: string; reason: string }>;
   collisionFootprints: number;
+  /** Small colliders: furniture, located props, trunks, site walls. */
+  propColliders: number;
   triangleEstimate: number;
   terrainTriangles: number;
   terrainChunks: number;
@@ -262,13 +265,14 @@ export function createCampusWorld(
   root.add(buildings.group);
   root.add(vegetation.group);
 
-  const collisionIndex = new CollisionSpatialIndex(buildings.collisionFootprints, {
+  // Building solids only: ground masks and prop placement read this one.
+  const buildingIndex = new CollisionSpatialIndex(buildings.collisionFootprints, {
     cellSize: 32,
   });
 
   const pavedIndex = new CollisionSpatialIndex(buildings.pavedFootprints, { cellSize: 32 });
   const insideBuilding = (x: number, z: number) =>
-    collisionIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp)) ||
+    buildingIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp)) ||
     pavedIndex.query({ x, z }, 0.15).some((fp) => pointInSolid({ x, z }, fp));
   const grass = new GrassField({
     groundAt: (x, z) => terrainSampler.sample(x, z),
@@ -277,12 +281,41 @@ export function createCampusWorld(
   });
   root.add(grass.mesh);
 
+  const located = [...(data.gisSurfaces?.points ?? []), ...(data.props ?? [])]
+    .filter((p) => !insideBuilding(p.x, p.z))
+    .map((p) => ({ kind: p.k, x: p.x, z: p.z, yaw: yawTowardNearestPath(data, p.x, p.z) }));
   const furniture = generateStreetFurniture(data, {
     groundAt: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
     blocked: insideBuilding,
     onPavement: (x, z) => surfaces.pavementOffsetAt(x, z) > 0,
+    located,
   });
   root.add(furniture.group);
+
+  // Penn State OPP site and retaining walls (outlines; heights from the ground).
+  const siteWalls = buildSiteWalls(data.gisSurfaces?.walls ?? [], terrainSampler, insideBuilding);
+  if (siteWalls.geometry) {
+    const wallGroup = new THREE.Group();
+    wallGroup.name = 'SiteWallsGroup';
+    const wallMesh = new THREE.Mesh(siteWalls.geometry, materials.siteWall);
+    wallMesh.name = 'SiteWalls';
+    wallMesh.castShadow = true;
+    wallMesh.receiveShadow = true;
+    wallGroup.add(wallMesh);
+    splitGroupByGrid(wallGroup, DEFAULT_CHUNK_SIZE_METERS);
+    for (const piece of wallGroup.children) {
+      piece.userData.detailRole = 'surface';
+      piece.userData.surfaceRange = 600;
+    }
+    root.add(wallGroup);
+  }
+
+  // The player's broad phase: buildings plus props, trunks and site walls.
+  // (The follow camera keeps testing building solids only.)
+  const propColliders = [...furniture.colliders, ...vegetation.trunkColliders, ...siteWalls.colliders];
+  const collisionIndex = new CollisionSpatialIndex([...buildings.collisionFootprints, ...propColliders], {
+    cellSize: 32,
+  });
 
   const tb = terrainGrid.meta;
   const horizon = createHorizon({
@@ -316,6 +349,7 @@ export function createCampusWorld(
     treesGeneratedExtra: vegetation.generatedExtra,
     treesSkipped: vegetation.skipped,
     collisionFootprints: buildings.collisionFootprints.length,
+    propColliders: propColliders.length,
     triangleEstimate: buildings.triangleEstimate + terrainMesh.triangleCount,
     terrainTriangles: terrainMesh.triangleCount,
     terrainChunks: terrainMesh.chunkCount,
@@ -404,4 +438,40 @@ export function createCampusWorld(
       materials.dispose();
     },
   };
+}
+
+/**
+ * Yaw (three.js, about +Y) that turns a prop's local +Z toward the nearest
+ * footpath or road centreline within 25 m; 0 when none is near.
+ */
+export function yawTowardNearestPath(data: Pick<WorldData, 'paths' | 'roads'>, x: number, z: number): number {
+  let best = 25 * 25;
+  let tx = 0;
+  let tz = 0;
+  let found = false;
+  for (const list of [data.paths, data.roads]) {
+    for (const path of list) {
+      const pts = path.centerline;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i]!;
+        const b = pts[i + 1]!;
+        const dx = b[0]! - a[0]!;
+        const dz = b[1]! - a[1]!;
+        const l2 = dx * dx + dz * dz;
+        if (l2 < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((x - a[0]!) * dx + (z - a[1]!) * dz) / l2));
+        const px = a[0]! + dx * t;
+        const pz = a[1]! + dz * t;
+        const d2 = (px - x) ** 2 + (pz - z) ** 2;
+        if (d2 < best && d2 > 1e-4) {
+          best = d2;
+          tx = px - x;
+          tz = pz - z;
+          found = true;
+        }
+      }
+    }
+  }
+  // Local +Z maps to (sin yaw, cos yaw).
+  return found ? Math.atan2(tx, tz) : 0;
 }

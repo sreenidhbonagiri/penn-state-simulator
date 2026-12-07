@@ -166,6 +166,8 @@ export interface WorldData {
    * plus the OSM road/path ids whose ribbons the official pavement replaces.
    */
   gisSurfaces?: GisSurfaces;
+  /** OSM-located props (bollards, bike parking) from osm-props.json. */
+  props?: LocatedProp[];
 }
 
 export interface GisSurfacePolygon {
@@ -183,6 +185,16 @@ export interface GisSurfaces {
   suppress: { roads: string[]; paths: string[] };
   /** Official buildings with no OSM counterpart, appended by the loader. */
   buildings?: WorldBuilding[];
+  /** Located props (blue-light emergency phones). */
+  points?: LocatedProp[];
+}
+
+/** A street prop at a surveyed position (local metres). */
+export interface LocatedProp {
+  k: 'phone' | 'bollard' | 'rack';
+  x: number;
+  z: number;
+  name?: string;
 }
 
 export interface PavementFill {

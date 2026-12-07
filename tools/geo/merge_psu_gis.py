@@ -374,6 +374,17 @@ def merge(region_id: str) -> dict[str, Any]:
             added.append((entry["id"], name, round(poly.area)))
     src_note = "Penn State Office of Physical Plant GIS via PASDA (PSU_Campus MapServer, layers dated 2025-07 / 2026-05)"
 
+    # Located props: blue-light emergency phones from "Improvements Other
+    # Than Buildings" (the only street-furniture inventory the service has).
+    points: list[dict[str, Any]] = []
+    for g, p in layer("improvements"):
+        name = (p.get("BLDG_NAME") or "").strip()
+        if not name.lower().startswith("e phone") or g.geom_type != "Point":
+            continue
+        if not clip.contains(g):
+            continue
+        points.append({"k": "phone", "x": round(g.x, 2), "z": round(g.y, 2), "name": name})
+
     out = {
         "version": 1,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
@@ -387,6 +398,7 @@ def merge(region_id: str) -> dict[str, Any]:
         "walls": walls,
         "suppress": {"roads": suppress_roads, "paths": suppress_paths},
         "buildings": psu_buildings,
+        "points": points,
         "useConstraints": USE_CONSTRAINTS,
     }
     (PUBLIC_DATA_DIR / "gis-surfaces.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
@@ -397,5 +409,6 @@ def merge(region_id: str) -> dict[str, Any]:
         "suppressRoads": len(suppress_roads),
         "suppressPaths": len(suppress_paths),
         "buildingsAdded": added,
+        "points": len(points),
         "counts": dict(counts),
     }

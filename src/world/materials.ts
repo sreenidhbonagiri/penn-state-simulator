@@ -22,6 +22,8 @@ export interface CampusMaterials {
   buildingRoof: THREE.MeshStandardMaterial;
   buildingAccent: THREE.MeshStandardMaterial;
   trunk: THREE.MeshStandardMaterial;
+  /** Site and retaining walls (cast concrete / dressed stone). */
+  siteWall: THREE.MeshStandardMaterial;
   foliage: THREE.MeshStandardMaterial;
   /** Shared lawn colour (terrain, mapped grass, blade grass). */
   lawnColor: number;
@@ -113,6 +115,7 @@ export function createCampusMaterials(): CampusMaterials {
     roughness: 0.95,
     metalness: 0.0,
   });
+  const siteWall = new THREE.MeshStandardMaterial({ color: 0xa8a297, roughness: 0.92, metalness: 0.0 });
   const foliage = new THREE.MeshStandardMaterial({
     color: 0x457840,
     roughness: 0.88,
@@ -136,6 +139,7 @@ export function createCampusMaterials(): CampusMaterials {
     buildingRoof,
     buildingAccent,
     trunk,
+    siteWall,
     foliage,
     lawnColor: lawnGreen,
     dispose() {
@@ -155,6 +159,7 @@ export function createCampusMaterials(): CampusMaterials {
       buildingRoof.dispose();
       buildingAccent.dispose();
       trunk.dispose();
+      siteWall.dispose();
       foliage.dispose();
     },
   };

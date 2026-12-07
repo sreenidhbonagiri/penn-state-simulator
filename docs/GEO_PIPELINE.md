@@ -130,6 +130,10 @@ gitignored cache and baked offline. The browser never calls the service.
   - The OPP metadata provides the data as is. It allows the user to translate and add value to the files for use on its own hardware, and requires annual notice to the University of customizing work.
   - Public redistribution is **not** clearly granted (see RESEARCH.md §2.2).
   - For that reason every PSU-derived feature lives only in `public/data/gis-surfaces.json`, and `world.json` stays a pure ODbL OSM bake. Deleting that one file restores the OSM-only ground. Confirm with OPP before publishing a build that includes it.
+- **Located props:**
+  - Blue-light emergency phones come from OPP "Improvements" points and go into `gis-surfaces.json` (`points`).
+  - OSM bollards and bike parking are baked by `.venv/bin/python -m tools.geo props --region main-campus` into `public/data/osm-props.json` (ODbL).
+  - Site walls are drawn from the `walls` outlines, with heights taken from the terrain (see `src/world/campus/SiteWalls.ts`).
 - **Campus LiDAR** (PASDA dataset 5045, 2022): not downloaded. It is in PA State Plane, US feet, and is marked "planning purposes only". Its use constraints also ask for annual notification. It is the candidate source for building and canopy heights.
 
 ## TypeScript

@@ -7,6 +7,7 @@ import {
   worldToChunk,
 } from '../chunk/ChunkGrid';
 import { pointInSolid, type PolygonFootprint } from '../Collision';
+import { circleCollider } from './propColliders';
 import type { CampusMaterials } from '../materials';
 import type { TerrainSampler } from '../terrain/TerrainSampler';
 import { dataTexture, fbm, hash } from '../surfaceDetail';
@@ -16,6 +17,8 @@ export interface VegetationGenerationResult {
   treeCount: number;
   generatedExtra: number;
   skipped: Array<{ id: string; reason: string }>;
+  /** One simple collider per trunk (player index only). */
+  trunkColliders: PolygonFootprint[];
 }
 
 /**
@@ -340,6 +343,64 @@ export function generateVegetation(
     }
   }
 
+  // Penn State OPP wooded areas OSM does not map: deterministic filler
+  // inside the surveyed outlines (no tree inventory is public), about one
+  // tree per 90 m², skipping OSM woods (filled above), buildings and paths.
+  const osmWoodSolids: PolygonFootprint[] = woods.map((w) => ({
+    id: w.id,
+    vertices: w.polygon.outer.map(([px, pz]) => ({ x: px!, z: pz! })),
+    holes: w.polygon.holes.map((hole) => hole.map(([px, pz]) => ({ x: px!, z: pz! }))),
+  }));
+  (data.gisSurfaces?.polygons ?? []).forEach((poly, wi) => {
+    if (poly.c !== 'wood' || poly.o.length < 3) return;
+    const solid: PolygonFootprint = {
+      id: `gis-wood-${wi}`,
+      vertices: poly.o.map(([px, pz]) => ({ x: px!, z: pz! })),
+      holes: (poly.h ?? []).map((hole) => hole.map(([px, pz]) => ({ x: px!, z: pz! }))),
+    };
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let area2 = 0;
+    for (let i = 0; i < poly.o.length; i++) {
+      const p = poly.o[i]!;
+      const q = poly.o[(i + 1) % poly.o.length]!;
+      area2 += p[0]! * q[1]! - q[0]! * p[1]!;
+      minX = Math.min(minX, p[0]!);
+      maxX = Math.max(maxX, p[0]!);
+      minZ = Math.min(minZ, p[1]!);
+      maxZ = Math.max(maxZ, p[1]!);
+    }
+    const target = Math.floor(Math.abs(area2) / 2 / 90);
+    let seed = (wi * 2654435761) >>> 0;
+    let placed = 0;
+    for (let attempt = 0; placed < target && attempt < target * 6; attempt++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const x = minX + hash01(seed) * (maxX - minX);
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const z = minZ + hash01(seed) * (maxZ - minZ);
+      const pt = { x, z };
+      if (!pointInSolid(pt, solid)) continue;
+      placed += 1; // count area coverage even where a tree is skipped
+      if (osmWoodSolids.some((fp) => pointInSolid(pt, fp))) continue;
+      if (buildingSolids.some((fp) => pointInSolid(pt, fp))) continue;
+      if (pointOnRoadOrPath(x, z, pathRoadSolids)) continue;
+      const r = hash01(seed + 3);
+      specs.push({
+        id: `gis-wood-${wi}-${placed}`,
+        x,
+        z,
+        height: 8 + hash01(seed + 9) * 9,
+        kind: r > 0.7 ? 'cone' : r > 0.45 ? 'broad' : 'round',
+        foliageColor: [0x35603b, 0x416f35, 0x2f5636, 0x4b7a3f, 0x3a6a32][Math.floor(hash01(seed + 5) * 5)]!,
+        trunkScale: 0.85 + hash01(seed + 11) * 0.2,
+      });
+      generatedExtra += 1;
+    }
+  });
+
+  const trunkColliders: PolygonFootprint[] = [];
   const trunkGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
   const canopyGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
   for (const kind of CANOPY_KINDS) {
@@ -415,6 +476,8 @@ export function generateVegetation(
       scale.set(girth, trunkHeight, girth);
       matrix.compose(position, quaternion, scale);
       trunks.setMatrixAt(i, matrix);
+      // Bole base radius 0.22 m in the unit trunk, scaled by girth.
+      trunkColliders.push(circleCollider(`trunk:${spec.id}`, spec.x, spec.z, Math.max(0.15, 0.2 * girth), groundY + trunkHeight));
 
       const canopyY = groundY + trunkHeight + canopyRadius * shape.lift;
       position.set(spec.x, canopyY, spec.z);
@@ -457,5 +520,5 @@ export function generateVegetation(
     for (const geo of Object.values(trunkGeos)) geo.dispose();
   };
 
-  return { group, treeCount, generatedExtra, skipped };
+  return { group, treeCount, generatedExtra, skipped, trunkColliders };
 }

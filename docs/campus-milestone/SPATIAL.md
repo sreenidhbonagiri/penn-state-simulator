@@ -1,4 +1,4 @@
-# Campus spatial realism: checkpoints A–B (GIS integration and ground surfaces)
+# Campus spatial realism: checkpoints A–C
 
 ## A. Official GIS audit
 
@@ -125,4 +125,50 @@ Median of 25 synchronous renders, 2048×1536, High preset, in the in-app browser
 - **LiDAR (dataset 5045):** building heights and tree canopy. This needs a download (multi-GB LAS tiles), so I will ask before fetching.
 - **Concrete joints:** GIS walks have no centre line, so sawn joints are off on them. The material and tone are unchanged.
 - **Steps:** OPP steps polygons are drawn flat (concrete). Risers are not modelled yet.
-- **Retaining walls:** the 1,016 OPP site walls are baked but not yet extruded or given colliders (checkpoint C).
+
+## C. Furniture, walls and woods (with colliders)
+
+Before (checkpoint B) and after, same view: [hubwalls](./props/hubwalls.jpg), [phone](./props/phone.jpg), [walls2](./props/walls2.jpg), [woods](./props/woods.jpg), [woods2](./props/woods2.jpg), [brick](./props/brick.jpg).
+
+| Feature | Placement | Collider |
+|---|---|---|
+| Site and retaining walls (987 of 1,016) | OPP wall outlines (walls under buildings skipped) | Outline polygon up to the wall top |
+| Blue-light emergency phones (56) | OPP "Improvements" points, turned to the nearest path | 0.36 × 0.34 m box, 2.7 m |
+| Bollards (12), bike racks (2) | OSM nodes and ways (`osm-props.json`, ODbL) | r 0.12 m post; 2.8 × 0.8 m rack |
+| Lamps (1,346), benches (419), bins (225) | Procedural along paths, as before; no campus inventory exists | r 0.2 m post; 1.76 × 0.56 m bench; r 0.3 m bin |
+| Trees: OSM (1,251) plus filler in OPP woods (about 3,950 new) | OSM nodes; OPP woods OSM lacks (371k m²) at 1 per 90 m², deterministic | Trunk r 0.2 × girth, up to the trunk top |
+
+**Wall heights.** OPP walls have outlines only, so heights come from the ground around each vertex:
+- top = max(high side + 0.15 m, ground + 0.45 m), capped at 2.6 m above the low side;
+- bottom = low side − 0.1 m.
+
+Retaining walls therefore show their full drop, and freestanding walls stand at seat height. This is an approximation until LiDAR is available.
+
+**How props collide.** Props join the player's broad-phase index only. The follow camera and the ground and grass masks still test building solids. Each collider stops at its prop's top (`maxY`), so the Westgate deck and raised plazas pass over them.
+
+**Collision tests** (`tests/propCollisions.test.ts`):
+- At 11 m/s sprint, a bike never tunnels through a lamp post or a thin wall at frame rates from 4 to 120 fps. The movement is sub-stepped at half the body radius.
+- A walker squeezed between a trunk and a bench walks back out.
+- Collider orientation matches the drawn props.
+- Wall faces wind outward.
+- Woods filler is deterministic and keeps out of buildings.
+
+**Scripted routes**, walking and on the bike, compared with checkpoint B:
+- **Unchanged:** Westgate east-to-west on foot (all six waypoints, deck height 6.3 m), Millennium under the cantilever into the courtyard, and East Halls courts.
+- **New stops**, both correct obstacles:
+  - Pollock Road at the HUB: a 0.4 m OPP planter wall.
+  - c1 by bike: a lamp post on the lawn the straight route crosses.
+- **Data check:** only 4 walls lie mostly on paving (plaza planters). No walk is cut.
+
+**Performance** (same method as above):
+
+| View | B: ms / draw calls / triangles | C: ms / draw calls / triangles |
+|---|---|---|
+| stadium lot | 6.4 / 411 / 1.32M | 7.3 / 421 / 1.60M |
+| Pollock Rd brick | 7.9 / 733 / 2.60M | 10.6 / 764 / 2.53M |
+| c1 | 7.1 / 615 / 2.21M | 9.3 / 648 / 2.24M |
+| e1 | 6.0 / 485 / 1.69M | 7.9 / 515 / 1.84M |
+
+- Geometry memory stays at 403 MB.
+- World build is 7.2 → 7.7 s.
+- Colliders: 8,249 props on top of the buildings.

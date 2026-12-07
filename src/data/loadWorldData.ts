@@ -1,5 +1,5 @@
 import { removeDemolished } from './campusCorrections';
-import type { GisSurfaces } from './WorldData';
+import type { GisSurfaces, LocatedProp } from './WorldData';
 import { applyRealisticHeights } from './buildingHeights';
 import { restoreCoveredRoads } from './coveredRoads';
 import {
@@ -117,6 +117,12 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
     // Without it the OSM ribbons draw the ground as before.
   }
   if (gisJson) attachGisSurfaces(data, gisJson);
+  try {
+    const props = await fetch(url.replace(/world\.json$/, 'osm-props.json'));
+    if (props.ok) attachProps(data, await props.json());
+  } catch {
+    // Optional: located bollards and bike racks.
+  }
   removeDemolished(data);
   applyRealisticHeights(data);
   restoreCoveredRoads(data);
@@ -171,5 +177,23 @@ export function attachGisSurfaces(data: WorldData, json: unknown): number {
       have.add(b.id);
     }
   }
+  data.gisSurfaces.points = cleanProps((g as { points?: unknown }).points);
   return data.gisSurfaces.polygons.length;
+}
+
+function cleanProps(list: unknown): LocatedProp[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (p): p is LocatedProp =>
+      !!p &&
+      ['phone', 'bollard', 'rack'].includes((p as LocatedProp).k) &&
+      Number.isFinite((p as LocatedProp).x) &&
+      Number.isFinite((p as LocatedProp).z),
+  );
+}
+
+/** Attach OSM-located props from osm-props.json. */
+export function attachProps(data: WorldData, json: unknown): number {
+  data.props = cleanProps((json as { points?: unknown } | null)?.points);
+  return data.props.length;
 }
