@@ -19,6 +19,7 @@ import {
 } from './ringGeometry';
 import {
   GIS_CLASS_STYLE,
+  poolWaterLevel,
   CURB_RISE,
   buildCurbSides,
   buildGisLineGeometry,
@@ -709,6 +710,13 @@ export function generateSurfaces(
       if (!geometry) {
         skipped.push({ id: piece.id, reason: 'surface_shape_failed' });
         continue;
+      }
+      if (piece.cls === 'pool') {
+        // Still water is level, not draped over the ground.
+        const level = poolWaterLevel(piece.polygon.outer, (x, z) => terrain.sample(x, z)) + piece.lift;
+        const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) pos.setY(i, level);
+        geometry.computeVertexNormals();
       }
       let entry = byMesh.get(style.mesh);
       if (!entry) {

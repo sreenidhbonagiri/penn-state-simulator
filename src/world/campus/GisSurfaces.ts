@@ -41,6 +41,7 @@ export type GisMaterialKey =
   | 'sand'
   | 'dirt'
   | 'water'
+  | 'pool'
   | 'curb'
   | 'paintWhite'
   | 'paintYellow'
@@ -79,10 +80,39 @@ export const GIS_CLASS_STYLE: Record<string, GisClassStyle> = {
   steps: { band: WALK, mesh: 'GisWalksConcrete', mat: 'concrete', blocksGrass: true },
   rubber: { band: WALK, mesh: 'GisWalksAsphalt', mat: 'asphalt', blocksGrass: true },
   water: { band: LAND, mesh: 'GisWater', mat: 'water', blocksGrass: true },
+  // Pool water sits just below its deck (the deck polygon has the basin as a hole).
+  pool: { band: LAND, mesh: 'GisPool', mat: 'pool', blocksGrass: true },
   curb: { band: ROAD + CURB_RISE, mesh: 'GisCurbs', mat: 'curb', blocksGrass: true },
   paint_yellow: { band: PAINT, mesh: 'GisPaintYellow', mat: 'paintYellow', blocksGrass: false },
   paint_white: { band: PAINT, mesh: 'GisPaintWhite', mat: 'paintWhite', blocksGrass: false },
 };
+
+/**
+ * Pools are level: the water stands at the highest ground under the basin
+ * (1 m samples plus the outline's vertices). Shared by the surface and the
+ * lane lines drawn on it.
+ */
+export function poolWaterLevel(ring: readonly number[][], groundAt: (x: number, z: number) => number): number {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  let level = -Infinity;
+  for (const p of ring) {
+    minX = Math.min(minX, p[0]!); maxX = Math.max(maxX, p[0]!);
+    minZ = Math.min(minZ, p[1]!); maxZ = Math.max(maxZ, p[1]!);
+    level = Math.max(level, groundAt(p[0]!, p[1]!));
+  }
+  const inside = (x: number, z: number) => {
+    let hit = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i]!, b = ring[j]!;
+      if ((a[1]! > z) !== (b[1]! > z) && x < ((b[0]! - a[0]!) * (z - a[1]!)) / (b[1]! - a[1]!) + a[0]!) hit = !hit;
+    }
+    return hit;
+  };
+  for (let x = Math.ceil(minX); x <= maxX; x += 1) {
+    for (let z = Math.ceil(minZ); z <= maxZ; z += 1) if (inside(x, z)) level = Math.max(level, groundAt(x, z));
+  }
+  return level;
+}
 
 /** Lift of a class above terrain: its band plus a rank step inside the band. */
 export function gisLift(cls: string, order: readonly string[]): number {
@@ -125,6 +155,11 @@ export function createGisMaterials(base: CampusMaterials): {
     sand: make(0xd6c39a, 'gravel', 0.95),
     dirt: make(0x8f7152, 'gravel', 0.95),
     water: base.water,
+    pool: (() => {
+      const m = new THREE.MeshStandardMaterial({ color: 0x46b4dc, roughness: 0.12, metalness: 0 });
+      own.push(m);
+      return m;
+    })(),
     curb: (() => {
       const m = make(0xc9c6bd, 'concrete', 0.85);
       m.side = THREE.DoubleSide;

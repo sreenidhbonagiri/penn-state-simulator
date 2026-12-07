@@ -1,4 +1,4 @@
-# Campus spatial realism: checkpoints A–C
+# Campus spatial realism: checkpoints A–D
 
 ## A. Official GIS audit
 
@@ -220,3 +220,57 @@ Before (`?lidar=0`) and after, same view:
 **Not covered.**
 - **Survey date:** the LiDAR predates April 2022. Buildings built since then keep their estimates. Trees removed since then may still stand, except where a building now stands.
 - **Species:** no leaf-on or species data. Crown shapes and colours are assigned per tree, as before.
+
+## D. Outdoor recreation and stadium parking
+
+Everything comes from OPP layers already cached for `gis-surfaces.json`. Rules are in `tools/geo/facilities.py`, rendering in `src/world/campus/RecreationFacilities.ts`.
+
+**Placement check.** Every item was overlaid on the 2025 PASDA campus imagery (`PSU_Campus_Imagery2025`). The imagery was used on the desktop only and is not shipped or fetched by the app. Where the rules placed something the imagery shows absent, it was removed (`NOT_PRESENT` and `ROOFTOP_STALLS` in `facilities.py`).
+
+| Item | Count | Source | Check against the imagery |
+|---|---|---|---|
+| Tennis nets | 33 | Middle of each OPP tennis court (24 × 11 m) | On the real courts in all four complexes (East Halls, Pollock, beside the Field Hockey Stadium, beside the pool) |
+| Basketball hoops | 4 | 1.2 m in from each baseline of the 2 OPP courts | At the ends of both paved courts |
+| Soccer goals | 8 | Open side of each OPP goal area (18.3 × 5.5 m), or penalty area where the goal area is missing | Jeffrey Field (both ends), both full-size practice fields to its north, and the west-campus intramural turf. 2 removed: they sat on a field east of Jeffrey Field that OPP still maps, now a construction site |
+| Field hockey goals | 2 | Back lines of the OPP field (91.6 m apart) | On the turf field's end lines |
+| Lacrosse goals | 2 | 13.7 m in from each end line | On the painted creases at Panzer Stadium |
+| Football uprights | 3 | End lines of the Lasch practice fields | Posts and shadows seen at the north-west ends of the grass fields and the turf field's south-west end. 3 removed: the south-east ends of the grass fields and the turf field's north-east end show none |
+| Sand volleyball net | 1 | The one court-sized OPP sand polygon (about 22 × 14 m) | Sand court on a residence-hall quad. The round sand patch beside the basketball courts gets no net |
+| Grandstands | 2 | OPP bleacher lines at Jeffrey Field | North and south stands. A third shape from lines at midfield was dropped (stands may not sit on a pitch) |
+| Fences | 24 runs, 1,573 m | Outline of each OPP tennis surface group, 3 m. Pool deck, 2.4 m | Match the visible fence lines. Gates sit where OPP walks meet the fence |
+| Outdoor pool | 1 | The OPP "Outdoor Swimming Pool Facility" outline is the basin (the deck polygon has exactly that hole) | 50 × 23 m basin with a lane grid both ways at 2.5 m, as the imagery shows. It is no longer drawn as a 4 m box |
+| Rebuilt lots | 74, 116,000 m² | Painted stall stripes on no OPP paved polygon (see below) | All on real pavement with parked cars. One cluster was on a parking-deck roof and is excluded |
+
+**Regulation sizes** (no surveyed dimensions exist for the equipment): ITF tennis net 1.07 m at the posts and 0.914 m at the centre; FIFA goal 7.32 × 2.44 m; FIH goal 3.66 × 2.14 m; lacrosse goal 1.83 m; NCAA uprights 5.64 m apart, crossbar 3.05 m; rim 3.05 m; volleyball net top 2.43 m.
+
+**Stadium parking.** OPP's parking layer misses about 5,000 painted stalls, most of them in the paved lots south-east of Beaver Stadium. Those lots drew as grass with stripes on top.
+- Stripes 1.5–13 m long that lie on no paved polygon are buffered to cover their stalls, closed across aisles up to about 11 m, and cut back from every existing surface and building.
+- Clusters with at least 6 stalls become `parking` polygons tagged `"s": "stripes"`.
+- The real grass lots north and east of the stadium have no painted stalls, so they stay grass.
+- No light-pole inventory exists, so no lot lights were placed.
+
+**Gameplay.**
+- Nets, goals (the net box behind the goal line), hoop poles, upright posts, fences, stands and the pool basin are colliders. Walk tests stop 0.4 m short of a tennis net, at the goal line, at the pool fence and at the pool edge.
+- The scripted routes match the `?facilities=0` baseline at the stadium, on Pollock Road and at c1.
+- The East Halls "courts" route is a straight line through the tennis complex. It now stops at the complex fence, a real obstacle, instead of crossing the courts.
+
+**Performance** (back to back in the in-app browser, `?facilities=0` against facilities):
+
+| View | Without: ms / draw calls / triangles | With: ms / draw calls / triangles |
+|---|---|---|
+| stadium lot | 6.9 / 456 / 1.51M | 7.3 / 464 / 1.56M |
+| Pollock Rd brick | 10.6 / 742 / 2.62M | 10.0 / 746 / 2.67M |
+| East Halls tennis | 9.2 / 506 / 1.70M | 8.1 / 530 / 1.73M |
+| Jeffrey Field | 8.4 / 522 / 1.66M | 10.2 / 539 / 1.72M |
+| pool | 9.9 / 627 / 2.09M | 8.9 / 667 / 2.17M |
+
+- Geometry: 419 → 431 MB. World build is about 0.4 s longer.
+
+Before (`?facilities=0`) and after: [lots](./recreation/lots.jpg), [jeffrey](./recreation/jeffrey.jpg), [north fields](./recreation/north.jpg), [tennis](./recreation/tennis.jpg), [pool](./recreation/pool.jpg), [lasch](./recreation/lasch.jpg), [hoops](./recreation/hoops.jpg).
+
+**Not covered.**
+- At Jeffrey Field's west end the OPP goal-area lines sit about 5 m inside the painted ones, so that goal is about 5 m in from the visible goal line.
+- A parking deck south of the Elliott Building (downtown) is missing from both building layers. Its roof stalls are not drawn.
+- The Jeffrey Field Soccer Complex building (OPP only, under construction in the 2025 imagery) keeps a type-based height and renders taller than it looks. This is left for checkpoint F.
+- The tennis complexes have only the gates where OPP walks meet their fences.
+

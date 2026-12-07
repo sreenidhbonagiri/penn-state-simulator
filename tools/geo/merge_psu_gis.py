@@ -31,10 +31,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from shapely.geometry import LineString, MultiPolygon, Polygon, box, mapping, shape
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box, mapping, shape
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+from . import facilities as fac
 from .config import CACHE_DIR, PUBLIC_DATA_DIR, load_config
 from .project import LocalProjector
 
@@ -63,6 +64,7 @@ CLASS_ORDER = [
     "steps",
     "rubber",
     "water",
+    "pool",
     "curb",
     "paint_yellow",
     "paint_white",
@@ -224,7 +226,7 @@ def merge(region_id: str) -> dict[str, Any]:
     polygons: list[dict[str, Any]] = []
     counts: Counter = Counter()
 
-    def add(g, cls: str | None) -> None:
+    def add(g, cls: str | None, src: str | None = None) -> None:
         if cls is None:
             return
         g = g.intersection(clip)
@@ -237,7 +239,10 @@ def merge(region_id: str) -> dict[str, Any]:
         for p in _polys(g):
             if p.area < MIN_AREA:
                 continue
-            polygons.append({"c": cls, "o": _ring(p.exterior.coords), "h": [_ring(r.coords) for r in p.interiors if Polygon(r).area > 0.2]})
+            e = {"c": cls, "o": _ring(p.exterior.coords), "h": [_ring(r.coords) for r in p.interiors if Polygon(r).area > 0.2]}
+            if src:
+                e["s"] = src
+            polygons.append(e)
             counts[cls] += 1
 
     for g, p in layer("roads"):
@@ -328,6 +333,7 @@ def merge(region_id: str) -> dict[str, Any]:
     otree = STRtree(osm_all)
     world["buildings"] = [b for b in world["buildings"] if not str(b["id"]).startswith("psu:")]
     psu_buildings: list[dict[str, Any]] = []
+    pools: list = []
     template = next(b for b in world["buildings"] if not b.get("isPart"))
     added = []
     for g, p in layer("buildings"):
@@ -338,6 +344,9 @@ def merge(region_id: str) -> dict[str, Any]:
             continue
         if name and "water tower" in name.lower():
             continue  # a tank on legs, not a box
+        if name and "outdoor swimming pool" in name.lower():
+            pools.append(g)  # the basin: the deck polygon has exactly this hole
+            continue
         ov = sum(g.intersection(osm_all[i]).area for i in otree.query(g))
         if ov >= 0.2 * g.area:
             continue
@@ -385,6 +394,96 @@ def merge(region_id: str) -> dict[str, Any]:
             continue
         points.append({"k": "phone", "x": round(g.x, 2), "z": round(g.y, 2), "name": name})
 
+    # Recreation equipment, fences, stands and lots missing from the parking
+    # layer (tools/geo/facilities.py). Pools and rebuilt lots join the surfaces.
+    for g in pools:
+        add(g, "pool")
+    sport_lines: dict[str, list] = {}
+    bleachers: list = []
+    for g, p in layer("recreation_lines"):
+        lay = p.get("LAYER") or ""
+        for part in fac._lines(g.intersection(clip)):
+            if lay == "L-SITE-SPRT-STRP":
+                sport_lines.setdefault((p.get("SPORT") or "").strip(), []).append(part)
+            elif lay == "L-SITE-SPRT-BLCH":
+                bleachers.append(part)
+    sand = [poly for g, p in layer("recreation") if (p.get("CATEGORY") or "").strip().lower() == "sand" for poly in _polys(g)]
+    stadium = next((Polygon(b["footprint"]["outer"]).buffer(0) for b in world["buildings"] if b["id"] == "r1637058"), None)
+    equipment = fac.sports_equipment(sport_lines, sand, stadium)
+    equipment = fac.drop_not_present(equipment)
+
+    hard_classes = {"parking", "parking_concrete", "road", "road_concrete", "asphalt", "concrete", "pavers", "brick", "steps", "gravel", "court_asphalt", "court_blue", "court_green", "curb", "pool"}
+
+    def polys_of(classes: set[str]) -> list:
+        out = []
+        for e in polygons:
+            if e["c"] in classes:
+                q = Polygon(e["o"], e.get("h") or [])
+                out.append(q if q.is_valid else q.buffer(0))
+        return out
+
+    def union_of(classes: set[str]):
+        geoms = polys_of(classes)
+        return unary_union(geoms) if geoms else None
+
+    hard_list = polys_of(hard_classes)
+    hard_tree = STRtree(hard_list)
+    stripes = [part for g, p in layer("parking_stripes") for part in fac._lines(g.intersection(clip))]
+    stalls = []
+    for st in stripes:
+        if st.length > fac.STALL_MAX or st.length < 1.5:
+            continue
+        c = st.centroid
+        if any(hard_list[i].distance(c) < 0.3 for i in hard_tree.query(c.buffer(0.3))):
+            continue
+        stalls.append(st)
+    block_list = polys_of(set(CLASS_ORDER) - {"wood", "paint_white", "paint_yellow"}) + list(solids)
+    block_tree = STRtree(block_list)
+
+    def local_block(g):
+        hits = [block_list[i] for i in block_tree.query(g)]
+        return unary_union(hits) if hits else None
+
+    lots = fac.lots_from_stripes(stalls, local_block)
+    for lot in lots:
+        add(lot, "parking", "stripes")
+    counts["rebuiltLots"] = len(lots)
+    counts["rebuiltLotArea"] = round(sum(l.area for l in lots))
+    polygons.sort(key=lambda e: order[e["c"]])
+
+    walks = union_of({"concrete", "asphalt", "pavers", "brick", "steps"})
+    courts = union_of({"court_blue", "court_green"})
+    nets = [Point(e["x"], e["z"]) for e in equipment if e["k"] == "tennis_net"]
+    enclosures = []
+    if courts is not None:
+        for blob in _polys(courts.buffer(0.4).buffer(-0.1)):
+            if any(blob.contains(n) for n in nets):
+                enclosures.append(Polygon(blob.exterior.coords))
+    fences = fac.fence_lines(enclosures, walks, 3.0)
+    pool_union = unary_union(pools) if pools else None
+    decks = []
+    if pool_union is not None:
+        for e in polygons:
+            if e["c"] == "concrete" and e.get("h"):
+                q = Polygon(e["o"])
+                if q.contains(pool_union.representative_point()):
+                    decks.append(q)
+    fences += fac.fence_lines(decks, walks.difference(unary_union(decks)) if walks is not None and decks else walks, 2.4)
+    soccer_centres = []
+    for comp in fac._components(sport_lines.get("SOCCER", []), 1.2):
+        c, u, v, L, W = fac._rect(MultiLineString(comp))
+        if L >= 90:
+            soccer_centres.append(c)
+    pitches = union_of({"synthetic_turf", "sports_grass", "track_red", "track_black"})
+    stands = [
+        st for st in fac.stands_from_lines(bleachers, soccer_centres)
+        if pitches is None or Polygon(st["o"]).intersection(pitches).area < 0.25 * Polygon(st["o"]).area
+    ]
+    # No light-pole inventory exists, so none are placed (real positions only).
+    facilities = {"equipment": equipment, "fences": fences, "stands": stands}
+    for key, val in facilities.items():
+        counts[f"facilities:{key}"] = len(val)
+
     out = {
         "version": 1,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
@@ -399,6 +498,7 @@ def merge(region_id: str) -> dict[str, Any]:
         "suppress": {"roads": suppress_roads, "paths": suppress_paths},
         "buildings": psu_buildings,
         "points": points,
+        "facilities": facilities,
         "useConstraints": USE_CONSTRAINTS,
     }
     (PUBLIC_DATA_DIR / "gis-surfaces.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")

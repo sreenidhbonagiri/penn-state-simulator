@@ -21,6 +21,8 @@ If you redistribute this derived database, do so under ODbL and keep this attrib
 
 ## Penn State OPP campus LiDAR
 
+Its recreation details (`facilities`: nets, goals, hoops, fences, stands), the outdoor pool and the lots rebuilt from stall stripes come from the same OPP layers. The 2025 PASDA campus imagery was viewed only to check their positions. It is not included in the app and is not fetched by it.
+
 `lidar-heights.json` holds measured building roof heights, tree heights and crown positions. They are derived from the Penn State Office of Physical Plant 2022 campus LiDAR (PASDA dataset 5045, flown by Woolpert in April 2022).
 
 - The data is provided as is, for planning purposes only.

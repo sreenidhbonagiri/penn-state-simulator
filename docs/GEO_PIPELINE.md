@@ -134,6 +134,13 @@ gitignored cache and baked offline. The browser never calls the service.
   - Blue-light emergency phones come from OPP "Improvements" points and go into `gis-surfaces.json` (`points`).
   - OSM bollards and bike parking are baked by `.venv/bin/python -m tools.geo props --region main-campus` into `public/data/osm-props.json` (ODbL).
   - Site walls are drawn from the `walls` outlines, with heights taken from the terrain (see `src/world/campus/SiteWalls.ts`).
+- **Recreation and parking** (`tools/geo/facilities.py`, written to `gis-surfaces.json` as `facilities`):
+  - Equipment (nets, goals, hoops, uprights) is placed at regulation positions on the OPP court and field lines (layer `L-SITE-SPRT-STRP`, by `SPORT`). Soccer goals sit on the open side of each goal-area or penalty-area box, whether OPP drew it as one polyline or as separate lines.
+  - Fences run round the OPP tennis surfaces and the outdoor pool deck, with gate gaps where walks meet them. Stands come from the Jeffrey Field bleacher lines (`L-SITE-SPRT-BLCH`).
+  - The outdoor pool basin becomes a `pool` surface (level water, lanes and coping drawn by `RecreationFacilities.ts`).
+  - Lots missing from the OPP parking layer are rebuilt from painted stall stripes that lie on no paved polygon (`"s": "stripes"`).
+  - Every placement was checked against the 2025 PASDA imagery (desktop only, never shipped). Rule placements the imagery shows absent are listed in `NOT_PRESENT` and `ROOFTOP_STALLS`.
+  - `?facilities=0` leaves all of this out for side-by-side checks.
 ### Campus LiDAR (PASDA dataset 5045)
 
 Building and tree heights come from the Penn State OPP 2022 campus LiDAR (Woolpert, flown April 2022).

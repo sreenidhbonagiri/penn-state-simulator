@@ -1,5 +1,5 @@
 import { removeDemolished } from './campusCorrections';
-import type { GisSurfaces, LocatedProp } from './WorldData';
+import type { GisSurfaces, LocatedProp, RecreationEquipment, RecreationEquipmentKind, RecreationFacilities } from './WorldData';
 import { applyRealisticHeights } from './buildingHeights';
 import { parseLidarHeights } from './lidarHeights';
 import { restoreCoveredRoads } from './coveredRoads';
@@ -118,6 +118,12 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
     // Without it the OSM ribbons draw the ground as before.
   }
   if (gisJson) attachGisSurfaces(data, gisJson);
+  // `?facilities=0` leaves out the recreation details, the outdoor pool and
+  // the lots rebuilt from stall stripes (for side-by-side checks).
+  if (data.gisSurfaces && typeof location !== 'undefined' && new URLSearchParams(location.search).get('facilities') === '0') {
+    delete data.gisSurfaces.facilities;
+    data.gisSurfaces.polygons = data.gisSurfaces.polygons.filter((p) => p.c !== 'pool' && p.s !== 'stripes');
+  }
   try {
     const props = await fetch(url.replace(/world\.json$/, 'osm-props.json'));
     if (props.ok) attachProps(data, await props.json());
@@ -189,7 +195,40 @@ export function attachGisSurfaces(data: WorldData, json: unknown): number {
     }
   }
   data.gisSurfaces.points = cleanProps((g as { points?: unknown }).points);
+  data.gisSurfaces.facilities = cleanFacilities((g as { facilities?: unknown }).facilities);
   return data.gisSurfaces.polygons.length;
+}
+
+const EQUIPMENT_KINDS = new Set<RecreationEquipmentKind>([
+  'tennis_net',
+  'hoop',
+  'uprights',
+  'soccer_goal',
+  'lacrosse_goal',
+  'hockey_goal',
+  'volley_net',
+]);
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isPt = (p: unknown): boolean => Array.isArray(p) && p.length >= 2 && isNum(p[0]) && isNum(p[1]);
+
+/** Validate the facilities block of gis-surfaces.json, dropping malformed entries. */
+export function cleanFacilities(json: unknown): RecreationFacilities {
+  const f = (json ?? {}) as Partial<Record<keyof RecreationFacilities, unknown>>;
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const equipment = list(f.equipment).filter((e): e is RecreationEquipment => {
+    const q = e as RecreationEquipment;
+    return !!q && EQUIPMENT_KINDS.has(q.k) && isNum(q.x) && isNum(q.z) && isNum(q.yaw) && (q.w === undefined || (isNum(q.w) && q.w > 0 && q.w < 20));
+  });
+  const fences = list(f.fences).filter((e): e is RecreationFacilities['fences'][number] => {
+    const q = e as RecreationFacilities['fences'][number];
+    return !!q && Array.isArray(q.p) && q.p.length >= 2 && q.p.every(isPt) && isNum(q.h) && q.h > 0 && q.h < 8;
+  });
+  const stands = list(f.stands).filter((e): e is RecreationFacilities['stands'][number] => {
+    const q = e as RecreationFacilities['stands'][number];
+    return !!q && Array.isArray(q.o) && q.o.length === 4 && q.o.every(isPt) && isPt(q.f) && isNum(q.h) && q.h > 0 && q.h < 20;
+  });
+  return { equipment, fences, stands };
 }
 
 function cleanProps(list: unknown): LocatedProp[] {

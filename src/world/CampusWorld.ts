@@ -20,6 +20,8 @@ import { TerrainSampler } from './terrain/TerrainSampler';
 import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
 import { CollisionSpatialIndex } from './CollisionSpatialIndex';
 import { buildSiteWalls } from './campus/SiteWalls';
+import { buildRecreation } from './campus/RecreationFacilities';
+import { gisLift } from './campus/GisSurfaces';
 import { applyLidarHeights } from '../data/lidarHeights';
 import type { WorldBuilding } from '../data/WorldData';
 import { LANDMARK_BUILDERS } from './campus/landmarks/LandmarkRegistry';
@@ -48,6 +50,8 @@ export interface CampusBuildStats {
   propColliders: number;
   /** Buildings and mapped trees given measured LiDAR heights. */
   lidar: { buildings: number; trees: number };
+  /** Outdoor recreation built from the OPP facilities. */
+  recreation: { equipment: number; fenceMetres: number; stands: number; poolLanes: number };
   triangleEstimate: number;
   terrainTriangles: number;
   terrainChunks: number;
@@ -332,9 +336,30 @@ export function createCampusWorld(
     root.add(wallGroup);
   }
 
-  // The player's broad phase: buildings plus props, trunks and site walls.
-  // (The follow camera keeps testing building solids only.)
-  const propColliders = [...furniture.colliders, ...vegetation.trunkColliders, ...siteWalls.colliders];
+  // Outdoor recreation: nets, goals, hoops, court and pool fences, stands.
+  const gis = data.gisSurfaces;
+  const recreation = buildRecreation(
+    gis?.facilities,
+    (gis?.polygons ?? []).filter((p) => p.c === 'pool'),
+    gisLift('pool', gis?.classOrder ?? []),
+    (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
+    (x, z) => terrainSampler.sample(x, z),
+  );
+  splitGroupByGrid(recreation.group, DEFAULT_CHUNK_SIZE_METERS);
+  for (const piece of recreation.group.children) {
+    piece.userData.detailRole = 'surface';
+    piece.userData.surfaceRange = 500;
+  }
+  root.add(recreation.group);
+
+  // The player's broad phase: buildings plus props, trunks, site walls and
+  // recreation equipment. (The follow camera keeps testing building solids only.)
+  const propColliders = [
+    ...furniture.colliders,
+    ...vegetation.trunkColliders,
+    ...siteWalls.colliders,
+    ...recreation.colliders,
+  ];
   const collisionIndex = new CollisionSpatialIndex([...buildings.collisionFootprints, ...propColliders], {
     cellSize: 32,
   });
@@ -373,6 +398,7 @@ export function createCampusWorld(
     collisionFootprints: buildings.collisionFootprints.length,
     propColliders: propColliders.length,
     lidar: lidarApplied,
+    recreation: recreation.counts,
     triangleEstimate: buildings.triangleEstimate + terrainMesh.triangleCount,
     terrainTriangles: terrainMesh.triangleCount,
     terrainChunks: terrainMesh.chunkCount,

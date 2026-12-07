@@ -194,6 +194,8 @@ export interface GisSurfacePolygon {
   c: string;
   o: number[][];
   h: number[][][];
+  /** Derivation, where not an OPP polygon ('stripes': a lot rebuilt from stall stripes). */
+  s?: string;
 }
 
 export interface GisSurfaces {
@@ -206,6 +208,35 @@ export interface GisSurfaces {
   buildings?: WorldBuilding[];
   /** Located props (blue-light emergency phones). */
   points?: LocatedProp[];
+  /** Outdoor recreation details placed from the OPP court and field lines. */
+  facilities?: RecreationFacilities;
+}
+
+export type RecreationEquipmentKind =
+  | 'tennis_net'
+  | 'hoop'
+  | 'uprights'
+  | 'soccer_goal'
+  | 'lacrosse_goal'
+  | 'hockey_goal'
+  | 'volley_net';
+
+/** One net, goal or hoop: position, and yaw whose local +Z is the facing. */
+export interface RecreationEquipment {
+  k: RecreationEquipmentKind;
+  x: number;
+  z: number;
+  yaw: number;
+  /** Net width between posts (nets only). */
+  w?: number;
+}
+
+export interface RecreationFacilities {
+  equipment: RecreationEquipment[];
+  /** Fence runs (open polylines) and their height. */
+  fences: Array<{ p: number[][]; h: number }>;
+  /** Grandstands: rectangle, unit front direction (toward the pitch), top height. */
+  stands: Array<{ o: number[][]; f: [number, number]; h: number }>;
 }
 
 /** A street prop at a surveyed position (local metres). */
