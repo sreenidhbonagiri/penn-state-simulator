@@ -28,6 +28,15 @@ export interface VegetationGenerationResult {
  * American elms (the Old Main lawn and malls), narrow columnar street trees
  * and conifers.
  */
+/**
+ * One BatchedMesh per chunk for trunks, crowns and far crowns, holding every
+ * canopy kind (multi-draw, per-tree culling), instead of an InstancedMesh per
+ * chunk and kind: a fifth of the tree draw calls. `?treebatch=0` restores the
+ * instanced path for comparison.
+ */
+const TREE_BATCH =
+  typeof location === 'undefined' || new URLSearchParams(location.search).get('treebatch') !== '0';
+
 type CanopyKind = 'round' | 'broad' | 'cone' | 'vase' | 'column';
 const CANOPY_KINDS: readonly CanopyKind[] = ['round', 'broad', 'cone', 'vase', 'column'];
 
@@ -189,7 +198,13 @@ function applyFoliageDetail(material: THREE.MeshStandardMaterial): void {
         '#include <project_vertex>',
         `#include <project_vertex>
 vLeafY = transformed.y;
-vLeafWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`,
+#if defined( USE_BATCHING )
+vLeafWorld = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;
+#elif defined( USE_INSTANCING )
+vLeafWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+#else
+vLeafWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -484,7 +499,7 @@ export function generateVegetation(
   const buckets = new Map<string, TreeSpec[]>();
   for (const spec of specs) {
     const ck = chunkKey(worldToChunk(spec.x, spec.z, DEFAULT_CHUNK_SIZE_METERS));
-    const key = `${ck}|${spec.kind}`;
+    const key = TREE_BATCH ? `${ck}|all` : `${ck}|${spec.kind}`;
     const list = buckets.get(key) ?? [];
     list.push(spec);
     buckets.set(key, list);
@@ -505,26 +520,10 @@ export function generateVegetation(
   const tint = new THREE.Color();
 
   for (const [key, list] of buckets) {
-    const [chunkPart, variant] = key.split('|');
-    const kind = variant as CanopyKind;
-    const trunks = new THREE.InstancedMesh(trunkGeos[kind], materials.trunk, list.length);
-    const canopies = new THREE.InstancedMesh(
-      canopyGeos[kind],
-      foliage,
-      list.length,
-    );
-    trunks.name = `TreeTrunks_${chunkPart}`;
-    canopies.name = `TreeCanopies_${chunkPart}`;
-    trunks.castShadow = true;
-    canopies.castShadow = true;
-    trunks.receiveShadow = true;
-    canopies.receiveShadow = true;
-    trunks.frustumCulled = true;
-    canopies.frustumCulled = true;
-    trunks.userData.chunkKey = chunkPart;
-    canopies.userData.chunkKey = chunkPart;
-    trunks.userData.detailRole = 'vegetation';
-    canopies.userData.detailRole = 'vegetationNear';
+    const [chunkPart] = key.split('|');
+    const trunkMs: THREE.Matrix4[] = [];
+    const canopyMs: THREE.Matrix4[] = [];
+    const tints: THREE.Color[] = [];
 
     let minX = Infinity;
     let minY = Infinity;
@@ -533,7 +532,8 @@ export function generateVegetation(
     let maxY = -Infinity;
     let maxZ = -Infinity;
 
-    list.forEach((spec, i) => {
+    list.forEach((spec) => {
+      const kind = spec.kind;
       const groundY = terrain.sample(spec.x, spec.z);
       // Full, low crowns: short trunks under big rounded canopies.
       const shape = SHAPE[kind];
@@ -569,19 +569,19 @@ export function generateVegetation(
       const girth = spec.trunkScale * Math.max(1, height / 9);
       scale.set(girth, trunkHeight, girth);
       matrix.compose(position, quaternion, scale);
-      trunks.setMatrixAt(i, matrix);
+      trunkMs.push(matrix.clone());
       // Bole base radius 0.22 m in the unit trunk, scaled by girth.
       trunkColliders.push(circleCollider(`trunk:${spec.id}`, spec.x, spec.z, Math.max(0.15, 0.2 * girth), groundY + trunkHeight));
 
       position.set(spec.x, canopyY, spec.z);
       scale.set(canopyRadius * spread, crownTall, canopyRadius * spread);
       matrix.compose(position, quaternion, scale);
-      canopies.setMatrixAt(i, matrix);
+      canopyMs.push(matrix.clone());
       // Small per-tree hue / value jitter on top of the species green.
       tint.setHex(spec.foliageColor);
       const j = hash01(spec.x * 0.71 + spec.z * 1.37);
       tint.offsetHSL((j - 0.5) * 0.03, (j - 0.5) * 0.08, (hash01(spec.z * 0.53 - spec.x) - 0.5) * 0.06);
-      canopies.setColorAt(i, tint);
+      tints.push(tint.clone());
       treeCount += 1;
 
       minX = Math.min(minX, spec.x - canopyRadius * spread);
@@ -592,30 +592,75 @@ export function generateVegetation(
       maxY = Math.max(maxY, canopyY + canopyRadius * 1.5);
     });
 
-    trunks.instanceMatrix.needsUpdate = true;
-    canopies.instanceMatrix.needsUpdate = true;
-    if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
     const radius = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5 + 2;
     const sphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), radius);
+
+    const tag = (mesh: THREE.Mesh, name: string, role: string) => {
+      mesh.name = `${name}_${chunkPart}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = true;
+      mesh.userData.chunkKey = chunkPart;
+      mesh.userData.detailRole = role;
+      group.add(mesh);
+    };
+
+    if (TREE_BATCH) {
+      // Every kind in the chunk, one multi-draw each; per-tree frustum and
+      // shadow culling come with BatchedMesh.
+      const kinds = [...new Set(list.map((t) => t.kind))];
+      const build = (geos: Record<CanopyKind, THREE.BufferGeometry>, mat: THREE.Material, ms: THREE.Matrix4[], colors: boolean) => {
+        let verts = 0;
+        let idx = 0;
+        for (const k of kinds) {
+          verts += geos[k].getAttribute('position').count;
+          idx += geos[k].index ? geos[k].index!.count : geos[k].getAttribute('position').count;
+        }
+        const bm = new THREE.BatchedMesh(list.length, verts, idx, mat);
+        const ids = new Map<CanopyKind, number>();
+        for (const k of kinds) ids.set(k, bm.addGeometry(geos[k]));
+        list.forEach((spec, i) => {
+          const id = bm.addInstance(ids.get(spec.kind)!);
+          bm.setMatrixAt(id, ms[i]!);
+          if (colors) bm.setColorAt(id, tints[i]!);
+        });
+        bm.sortObjects = false;
+        bm.boundingSphere = sphere.clone();
+        return bm;
+      };
+      tag(build(trunkGeos, materials.trunk, trunkMs, false), 'TreeTrunks', 'vegetation');
+      tag(build(canopyGeos, foliage, canopyMs, true), 'TreeCanopies', 'vegetationNear');
+      const far = build(farCanopyGeos, foliage, canopyMs, true);
+      tag(far, 'TreeFarCanopies', 'vegetationFar');
+      far.visible = false;
+      continue;
+    }
+
+    const kind = list[0]!.kind;
+    const trunks = new THREE.InstancedMesh(trunkGeos[kind], materials.trunk, list.length);
+    const canopies = new THREE.InstancedMesh(canopyGeos[kind], foliage, list.length);
+    list.forEach((_, i) => {
+      trunks.setMatrixAt(i, trunkMs[i]!);
+      canopies.setMatrixAt(i, canopyMs[i]!);
+      canopies.setColorAt(i, tints[i]!);
+    });
+    trunks.instanceMatrix.needsUpdate = true;
+    canopies.instanceMatrix.needsUpdate = true;
+    if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
     trunks.boundingSphere = sphere.clone();
     canopies.boundingSphere = sphere;
-    group.add(trunks);
-    group.add(canopies);
+    tag(trunks, 'TreeTrunks', 'vegetation');
+    tag(canopies, 'TreeCanopies', 'vegetationNear');
     // Same instances (matrices and tints shared), low-poly crown.
     const far = new THREE.InstancedMesh(farCanopyGeos[kind], foliage, list.length);
     far.instanceMatrix = canopies.instanceMatrix;
     if (canopies.instanceColor) far.instanceColor = canopies.instanceColor;
-    far.name = `TreeFarCanopies_${chunkPart}`;
-    far.castShadow = true;
-    far.receiveShadow = true;
     far.boundingSphere = sphere.clone();
-    far.userData.chunkKey = chunkPart;
-    far.userData.detailRole = 'vegetationFar';
+    tag(far, 'TreeFarCanopies', 'vegetationFar');
     far.visible = false;
-    group.add(far);
   }
 
   group.userData.disposeFoliageMats = () => {

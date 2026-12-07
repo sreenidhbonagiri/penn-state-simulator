@@ -1,4 +1,4 @@
-# Campus spatial realism: checkpoints A–G
+# Campus spatial realism: checkpoints A–H
 
 ## A. Official GIS audit
 
@@ -455,7 +455,7 @@ The OPP walls layer draws each wall as a closed outline. Where a footway, steps 
 
 | Where | Cause | Verdict |
 |---|---|---|
-| Old Coaly Way at Osmond Lab (25.7, −203) | OSM's Osmond outline overlaps the lane for 10.8 m. OPP marks the ground there as road, and OPP's building layer puts it inside Davey Lab. | Probably a passage under Davey. Left as is; the evidence is not clear enough to reshape a footprint. |
+| Old Coaly Way at Osmond Lab (25.7, −203) | The OSM lane centreline runs along the seam where OSM's Davey and Osmond outlines touch, for about 10 m. OPP's building layer puts the spot inside Davey Lab. (Corrected in §H: the "road" class found there is the map-wide base fill, not evidence of pavement.) | Left blocked, as OPP has it. Nothing shows a passage at ground level. |
 | Beaver Stadium west footway (589, −1562) | The spring 2025 construction-site fence (`r1637058:site4`) | Correct at the reference date |
 | HUB Plaza and Pattee terrace edges | The route followed a plaza area outline into a planter wall | Route artifact; the plaza is open |
 | Old Main terrace sides | The route left the 4 m terrace part over its side wall | Route artifact; the steps work |
@@ -503,3 +503,63 @@ Change in this checkpoint: the Berkey Creamery entrance detail was always drawn.
 Compared with checkpoint F, draw calls at Old Main went from 869 to 886. Most of that is load-to-load variation, plus about one call per wall chunk for the cut walls. Frame times are within noise.
 
 **Not measured:** fullscreen. These numbers are at the pane's size (1.75 MP); fullscreen at 2× is about 2.3× the pixels. The `auto` quality preset scales resolution and detail when frame time rises.
+
+## H. Leftovers from G: tree batching, LiDAR frame cost, open items, fullscreen
+
+### Trees: one batch per chunk
+
+Before, every 256 m chunk had one InstancedMesh per canopy kind (round, broad, cone, vase, column) for trunks, crowns and far crowns: 2,097 tree meshes. Each chunk now has three `THREE.BatchedMesh` objects, one each for trunks, crowns and far crowns. Each holds every kind in the chunk and is drawn with one multi-draw: 429 meshes for the same 17,758 trees.
+- BatchedMesh also culls each tree against the view and the shadow camera, where an InstancedMesh culls only the chunk as a whole.
+- The crown shader reads `batchingMatrix` under batching.
+- Matrices, per-tree tints, colliders and near/far switching are unchanged.
+- `?treebatch=0` restores the instanced path.
+
+Same session, same canvas (1236×1412, DPR 2, auto quality), instanced → batched:
+
+| View | Draw calls | Triangles | Render ms (median of 5 × 20, GPU-synced) |
+|---|---|---|---|
+| Old Main lawn | 886 → 744 | 2.96M → 2.55M | 4.38 → 4.30 |
+| HUB | 741 → 589 | 2.71M → 2.30M | |
+| Pollock Road | 728 → 586 | 2.62M → 2.30M | 5.15 → 3.54 |
+| East Halls | 634 → 500 | 2.10M → 1.81M | 6.94 → 3.19 |
+| Westgate | 505 → 371 | 1.48M → 1.21M | |
+| Athletic district | 464 → 332 | 1.62M → 1.42M | |
+| Beaver Stadium | 374 → 264 | 1.27M → 1.13M | |
+
+- Riding Pollock Road in the real game loop (20–30 s): `renderer.render` averaged 4.40–4.89 ms instanced and 4.41 ms batched. Live FPS was 98–107 instanced and 90–97 batched. At 120 Hz a frame either makes 8.3 ms or drops to 16.7 ms, so live FPS from short rides varies by ±5 between runs. The render time says the two paths are even on this route.
+- The per-tree culling costs about 0.4 ms of CPU per frame: 0.1 ms for the main view and 0.3 ms for shadows. That is included in the numbers above.
+- GPU memory: about 400 more small textures (each batch keeps its matrices, indices and tints in data textures).
+- Images are the same. Matched captures differ only where grass sways and clouds drift (0–5 % of pixels changed, under 0.25 % by more than a faint amount): [Pattee](./performance/trees-pattee.jpg), [East Halls](./performance/trees-easthalls.jpg), [Old Main](./performance/trees-oldmain.jpg), [overhead](./performance/trees-top.jpg).
+
+### LiDAR frame cost
+
+Checkpoint C measured LiDAR heights and trees as 2–4.5 ms slower and set winning that back aside for later. With batching, LiDAR off → on, same script and canvas:
+
+| View | Render ms | Draw calls |
+|---|---|---|
+| Old Main lawn | 3.38 → 3.75 | 712 → 725 |
+| Pollock Road | 2.96 → 3.56 | 539 → 561 |
+| East Halls | 3.18 → 2.89 | 463 → 478 |
+
+LiDAR (17,758 trees instead of 5,202, plus measured heights) now costs at most about 0.6 ms, within run-to-run noise, and 13–22 draw calls.
+
+### Open items from G
+
+- **Old Coaly Way at Osmond Lab.** Rechecked. OSM's Osmond outline overlaps the lane by a 32.7 m² wedge. OPP's own Osmond outline (96 % overlap with OSM's otherwise) stops short of it, but OPP's Davey outline covers the spot. The lane's OSM centreline runs on the seam where OSM's Davey and Osmond touch for about 10 m. Trimming Osmond would leave a 1.9–2.4 m alley, not the 5 m lane. G's note that OPP marks the spot as road was wrong: that polygon is the 2.2 km² base fill under the whole map. With OPP putting a building there and nothing showing a passage at ground level, the lane stays blocked.
+- **Props near footway centrelines.** Of the props flagged in G that are not on roads:
+  - 7 stand on lawn by OPP's walk polygons, beside the pavement; only the OSM centreline is off.
+  - 2 stand at an OPP walk edge (0.1–0.4 m).
+  - 2 stand 2–4 m inside a concrete plaza, as plaza lamps and blue-light phones do.
+  
+  Campus-wide, 222 of 2,038 props stand more than 1.2 m inside an OPP paved polygon, which is typical of plaza lighting. None were moved.
+
+### Fullscreen
+
+The pane was emulated at a 14-inch MacBook Pro screen (1512×982 CSS px, DPR 2). The "high" preset caps the scene at 3.7 million pixels, so fullscreen renders 2386×1550 (pixel ratio 1.58). A 16-inch screen hits the same cap.
+
+| Preset | Static render ms (Old Main / Pollock / East Halls) | Draw calls | Pollock ride |
+|---|---|---|---|
+| auto | 5.2 / 5.0 / 5.1 | 909 / 699 / 563 | 79 FPS, render 5.0 ms (p95 8.1), worst frame 25 ms |
+| high | 4.6 / 4.0 / 3.6 | 935 / 725 / 589 | 78 FPS, render 4.8 ms (p95 6.9), worst frame 33 ms |
+
+The wider screen shows more, hence about 180 more draw calls than in the pane. Frames stay under 17.6 ms at p99 on the target M3 / 16 GB.

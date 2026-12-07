@@ -111,21 +111,34 @@ describe('lidar trees', () => {
     expect(r.trunkColliders).toHaveLength(2);
     // Each tree's crown top sits at the measured height above the ground.
     const tops: number[] = [];
+    // Crowns are one BatchedMesh per chunk (every canopy kind in it), or an
+    // InstancedMesh per chunk and kind with ?treebatch=0.
+    const crowns: Array<{ m: THREE.Matrix4; box: THREE.Box3 }> = [];
     r.group.traverse((o) => {
-      if (!(o instanceof THREE.InstancedMesh) || !o.name.startsWith('TreeCanopies')) return;
-      o.geometry.computeBoundingBox();
-      const m = new THREE.Matrix4();
-      for (let i = 0; i < o.count; i++) {
-        o.getMatrixAt(i, m);
-        const top = new THREE.Vector3(0, o.geometry.boundingBox!.max.y, 0).applyMatrix4(m);
-        const p = new THREE.Vector3().setFromMatrixPosition(m);
-        const g = terrain.sample(p.x, p.z);
-        tops.push(top.y - g);
-        // The crown keeps clear of a walker and the follow camera.
-        const bottom = new THREE.Vector3(0, o.geometry.boundingBox!.min.y, 0).applyMatrix4(m);
-        expect(bottom.y - g).toBeGreaterThan(Math.min(3, 0.3 * (top.y - g)) - 0.15);
+      if (!o.name.startsWith('TreeCanopies')) return;
+      if (o instanceof THREE.BatchedMesh) {
+        for (let i = 0; i < o.instanceCount; i++) {
+          const box = o.getBoundingBoxAt(o.getGeometryIdAt(i), new THREE.Box3())!;
+          crowns.push({ m: o.getMatrixAt(i, new THREE.Matrix4()), box });
+        }
+      } else if (o instanceof THREE.InstancedMesh) {
+        o.geometry.computeBoundingBox();
+        for (let i = 0; i < o.count; i++) {
+          const m = new THREE.Matrix4();
+          o.getMatrixAt(i, m);
+          crowns.push({ m, box: o.geometry.boundingBox!.clone() });
+        }
       }
     });
+    for (const { m, box } of crowns) {
+      const top = new THREE.Vector3(0, box.max.y, 0).applyMatrix4(m);
+      const p = new THREE.Vector3().setFromMatrixPosition(m);
+      const g = terrain.sample(p.x, p.z);
+      tops.push(top.y - g);
+      // The crown keeps clear of a walker and the follow camera.
+      const bottom = new THREE.Vector3(0, box.min.y, 0).applyMatrix4(m);
+      expect(bottom.y - g).toBeGreaterThan(Math.min(3, 0.3 * (top.y - g)) - 0.15);
+    }
     tops.sort((a, b) => a - b);
     expect(tops).toHaveLength(2);
     expect(tops[0]).toBeCloseTo(8.1, 0);

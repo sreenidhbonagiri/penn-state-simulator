@@ -491,6 +491,8 @@ export function createCampusWorld(
         if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
           obj.geometry.dispose();
         }
+        // Batched trees also hold matrix, index and colour textures.
+        if (obj instanceof THREE.BatchedMesh) obj.dispose();
       });
       const disposeFoliage = vegetation.group.userData.disposeFoliageMats as
         | (() => void)
