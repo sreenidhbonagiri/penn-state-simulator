@@ -13,7 +13,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | E. Beaver Stadium, spring 2025 | `69d0b2a` | [stadium/](./stadium/): far, West lot, north-west approach, from the field, overhead. Reference date and Millennium checks: [SPATIAL.md §E](./SPATIAL.md) |
 | E. Millennium wing ends | `91654c6` | [millennium/](./millennium/) end-pollock, end-pollock-south, end-dock: fins pulled back to the OPP wall line |
 | F. Architectural depth and atmosphere | `d94bbe5` | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
-| G. Integration and performance | _this commit_ | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
+| G. Integration and performance | `8eb069c` | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
 
 ## Gameplay checks (bounded browser runs)
 
