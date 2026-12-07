@@ -172,6 +172,8 @@ export interface WorldData {
   props?: LocatedProp[];
   /** Measured heights from the Penn State campus LiDAR (lidar-heights.json). */
   lidar?: LidarHeights;
+  /** OPP rooftop equipment by building id: [height, base, ring] (roof-details.json). */
+  roofDetails?: Record<string, Array<[number, number, number[][]]>>;
 }
 
 /**

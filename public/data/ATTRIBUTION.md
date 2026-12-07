@@ -18,6 +18,7 @@ If you redistribute this derived database, do so under ODbL and keep this attrib
 - The data is provided as is. Penn State OPP's use constraints allow translating and adding value for use on the user's own hardware, and ask for annual notice of customizing work.
 - Public redistribution is not clearly granted, so confirm it with OPP before publishing a build that includes this file.
 - `world.json` contains no OPP-derived features.
+- `roof-details.json` (rooftop equipment footprints) is derived from the same service's roof detail lines (layer 13) and carries the same terms. Its heights are assigned by footprint size, not measured. Deleting it leaves flat roofs bare.
 
 ## Penn State OPP campus LiDAR
 

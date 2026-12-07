@@ -9,6 +9,10 @@ export interface ArchitectureMaterials {
     shingle: THREE.MeshStandardMaterial;
     metal: THREE.MeshStandardMaterial;
     slate: THREE.MeshStandardMaterial;
+    /** Parking deck slab (sealed concrete, lighter than a membrane). */
+    deck: THREE.MeshStandardMaterial;
+    /** Rooftop units and penthouses (painted sheet metal, matte). */
+    equipment: THREE.MeshStandardMaterial;
   };
   glass: THREE.MeshStandardMaterial;
   frame: THREE.MeshStandardMaterial;
@@ -75,6 +79,16 @@ export function createArchitectureMaterials(): ArchitectureMaterials {
       roughness: 0.84,
       metalness: 0.08,
     }),
+    deck: new THREE.MeshStandardMaterial({
+      color: 0x8f8c86,
+      roughness: 0.93,
+      metalness: 0.02,
+    }),
+    equipment: new THREE.MeshStandardMaterial({
+      color: 0x9c9e9a,
+      roughness: 0.62,
+      metalness: 0.08,
+    }),
   };
 
   // Physically based glass: dark interior + Fresnel sky reflection from the
@@ -132,6 +146,7 @@ export function createArchitectureMaterials(): ArchitectureMaterials {
   applyFacadeDetail(roofs.shingle, 'shingle');
   applyFacadeDetail(roofs.slate, 'slate');
   applyFacadeDetail(roofs.metal, 'metal');
+  applyFacadeDetail(roofs.deck, 'membrane');
   applyFacadeDetail(trim, 'smooth');
   applyFacadeDetail(column, 'smooth');
 

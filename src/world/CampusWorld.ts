@@ -6,6 +6,7 @@ import { createCampusMaterials, type CampusMaterials } from './materials';
 import { generateBuildings } from './campus/BuildingGenerator';
 import { generateSurfaces } from './campus/SurfaceGenerator';
 import { splitGroupByGrid } from './chunk/splitByGrid';
+import { buildContactShade } from './campus/ContactShade';
 import { updateTerrainLod } from './terrain/TerrainGenerator';
 import { generateVegetation } from './campus/VegetationGenerator';
 import { GrassField } from './campus/GrassField';
@@ -105,6 +106,8 @@ const SURFACE_RANGE: Record<string, number> = {
   GardenAreas: 900,
   // PSU OPP planimetric ground: fine detail (paint, curbs, beds) drops first;
   // carriageways, lots, fields and woods carry the far view.
+  // Ground contact shading round buildings: near-field only.
+  ContactShade: 350,
   GisLinesWhite: 220,
   GisLinesBlue: 160,
   GisLinesField: 450,
@@ -271,9 +274,19 @@ export function createCampusWorld(
     materials,
     terrainSampler,
     groundSolids,
+    buildings.roofDecks,
   );
   // Campus-wide surfaces were single meshes 2.7 km across; split them so
   // what is behind the camera is culled.
+  // `?contact=0` drops the ground contact band (for side-by-side checks).
+  if (typeof location === 'undefined' || new URLSearchParams(location.search).get('contact') !== '0') {
+    const standing = new Set(groundSolids.map((f) => f.id));
+    const contact = buildContactShade(
+      data.buildings.filter((b) => standing.has(b.id) && b.height >= 2.5),
+      terrainSampler,
+    );
+    if (contact) surfaces.group.add(contact);
+  }
   splitGroupByGrid(surfaces.group, DEFAULT_CHUNK_SIZE_METERS);
   for (const piece of surfaces.group.children) {
     piece.userData.detailRole = 'surface';

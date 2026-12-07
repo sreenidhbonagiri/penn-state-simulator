@@ -1,4 +1,4 @@
-# Campus spatial realism: checkpoints A–E
+# Campus spatial realism: checkpoints A–F
 
 ## A. Official GIS audit
 
@@ -338,3 +338,80 @@ Validation:
 - The site merges into the stadium's existing vertex-coloured meshes, so draw calls do not change.
 - Far West view: 2.1 ms, 206 calls, 1.08M triangles. West lot: 1.3 ms, 152 calls, 0.89M triangles. Both are in-app browser figures.
 - World build: 5.4 s.
+
+## F. Architectural depth and atmosphere
+
+### What the shared generator already did, and what this checkpoint adds
+
+The façade shader (`facadeDetail.ts`) already drew, on every ordinary building: recessed windows with lit reveals and jamb shadows, frames, meeting rails and divided lights, stone lintels and projecting sills (with their shadow), floor-slab bands, a plinth with a cap, a frieze, five brick tones, sky reflections on glass, and a darkened wall base. Entrances (door recesses, canopies, steps) come from `Entrances.ts` where footways reach a wall. Per-building variation comes from 11 archetypes plus window proportion and bay rhythm (`facadeVariantFor`).
+
+Added:
+
+| Feature | How | Where |
+|---|---|---|
+| **Flat-roof parapets** | The roof membrane sits 0.9 m below the wall top (0.6 m on utility buildings, 1.1 m on parking decks) inside a 0.28 m rim with an inner face and cap. Where the height is a LiDAR roof, the parapet rises above it. Outlines that would fold when inset, and courtyard outlines, keep a flush lid. `?parapets=0` turns this off. | `architecture/Parapet.ts` |
+| **Rooftop equipment from OPP roof-detail lines** | `tools/geo/roof_details.py` closes PSU OPP layer 13 linework into faces. It keeps those inside one building and at least 0.6 m from its edge, sizes heights by area (0.9 / 1.6 / 2.8 / 4.0 m), and stacks items standing on others. It drops roof sections: faces over 35 % of the roof (15 % for faces over 30 m²), faces holding three or more smaller faces, and non-rectangular faces over 8 m² (hip planes). The bake keeps 2,012 items on 214 buildings, drawn on ordinary flat roofs only. `?roofgear=0` turns this off. | `public/data/roof-details.json`, `architecture/RoofEquipment.ts` |
+| **Parking-deck archetype** | Open precast bays between spandrels: slab soffit, dark deck, car roofs over the spandrel, no glass and no reflection, lit soffits at night. The roof is a sealed-concrete deck with the OPP stall paint on it. Used for the HUB, East, Eisenhower, Nittany and West decks, and the Calder Way deck. These were previously the windowed `utility` box. | `PennStateFacades.ts` (`parking_deck`, `FLAG_OPEN`) |
+| **Ground contact shading** | A 2 m band round every ground-standing building, darkest (30 %) at the wall, draped on the terrain over lawn and paving. It is the sky occlusion the sun's shadow map does not give on the shaded side. Range 350 m. `?contact=0` turns this off. | `campus/ContactShade.ts` |
+
+Evaluated and left as they are:
+- **Tree shading:** crowns already use clustered blobs with crown-outward normals.
+- **Haze:** exponential-squared fog, about 18 % at 1 km.
+- **Grass:** already varies in patches.
+- **Lighting:** neutral tone mapping and the day/night system, untouched.
+- **Bloom or post effects:** none added.
+- **Camera FOV:** still the user's decision (55° vs 63°).
+
+### Building corrections (spring 2025 reference date)
+
+| Building | Before | Now | Source |
+|---|---|---|---|
+| Jeffrey Field Soccer Complex (OPP `psu:0806010`) | 17.5 m type default | 2 storeys, 9.0 m, concrete-and-glass archetype | OPP project page: two-storey soccer operations centre, ~24,000 sq ft |
+| Indoor Practice Structure (OPP `psu:0806011`) | 22 m brick block | Removed, so its turf field shows | OPP: seasonal air dome, first up November 2025, taken down each spring |
+| Calder Way parking deck (south-west of the Elliott Building) | Missing from OSM and OPP buildings. Its roof stalls were painted on the lawn | 41 × 23.5 m deck, four levels, roof slab 9.5 m, parapet 10.6 m, stalls on the roof | Outline from the OPP stall stripes, checked against the 2025 imagery to about 1 m. Height from relief displacement against the Elliott Building (19.0 m LiDAR). **The height is an estimate.** |
+
+The Fraser Street Garage (OSM w66159141) lies downtown, outside the campus mask, with no modelled streets round it, so it stays out.
+
+### Reference-based geometry vs procedural approximation
+
+**Hand-built from references (dated photos, drawings, imagery):** Old Main, Schwab Auditorium, Willard Building, HUB-Robeson Center, Berkey Creamery, Beaver Stadium (spring 2025), Westgate Building, Pattee and Paterno Libraries, Eisenhower Auditorium, Millennium Science Complex, ECoRE.
+
+**Measured but generic in style (every other building):**
+- **Footprint:** OSM or Penn State OPP outline.
+- **Height:** LiDAR (campus survey), mapped levels, or a reference correction (table above).
+- **Roof equipment:** OPP footprints, with heights by size (flat roofs).
+- **Façade:** a procedural archetype chosen from name, type and material tags, with per-building window rhythm and brick tone.
+- **Details:** windows, sills, lintels, bands, plinths and parapets are drawn by rule, not taken from drawings of that building.
+
+The façade pass's list of high-impact mismatches still applies (Pollock Halls, Hammond, Sackett, Davey, Deike, Pond, Whitmore, EDIB).
+
+### Evidence
+
+All pairs below are before (left) and after (right), with the same camera, view and lighting:
+- [Calder Way deck from the street](./architecture/calder-deck.jpg)
+- [Calder Way deck roof](./architecture/calder-deck-roof.jpg)
+- [HUB deck](./architecture/hub-deck.jpg)
+- [Jeffrey Field at ground level](./architecture/jeffrey.jpg) and [from overhead](./architecture/jeffrey-overhead.jpg)
+- [Flat roofs](./architecture/flat-roofs.jpg)
+- [Grange roof equipment](./architecture/grange-roof.jpg)
+- [Contact shading at Grange](./architecture/contact-grange.jpg) and [at the deck](./architecture/contact-deck.jpg)
+
+The roof and contact pairs compare the same build with the `?parapets=0&roofgear=0&contact=0` flags on and off.
+
+**Gameplay.**
+- Walking and sprinting into the Calder Way deck both stop at its wall: n = 23.85 m, which is the 23.5 m wall plus the body radius.
+- The street past its corner stays open.
+- No other collision changed. Equipment and parapets are on roofs, above collision.
+
+**Performance.** In-app browser at 1236×1412, two runs per view, measured after the same settle time. Each cell is ms / draw calls / triangles, features off → on:
+
+| View | Off | On |
+|---|---|---|
+| Old Main lawn | 4.6–6.1 / 825 / 2.79M | 4.5–5.0 / 869 / 2.90M |
+| HUB | 3.8–4.0 / 681 / 2.58M | 3.9 / 722 / 2.68M |
+| East Halls | 3.9–4.6 / 692 / 2.28M | 4.3–4.5 / 739 / 2.38M |
+| Stadium | 2.5–3.3 / 325 / 1.23M | 2.7 / 333 / 1.24M |
+
+- Parapets alone add 1–2 draw calls and about 19k triangles. Their inner faces share the trim material.
+- The contact band adds one draw call per visible 256 m chunk and no shadow pass.
+- Frame time stays within run-to-run noise. JS heap is 680–760 MB in both cases.

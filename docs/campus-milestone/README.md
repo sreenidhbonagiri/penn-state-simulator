@@ -11,7 +11,8 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | 3. ECoRE | `15c998f` | [ecore/](./ecore/): campus approach, plaza, east face, quad side |
 | 4. Façade pass | `1e4a545` | [facades/](./facades/): central (c1, c2), east (e1, e2) and west (w1, w2) routes. The ordinary street comparison is **c1** (Pollock Road at Pond Lab) |
 | E. Beaver Stadium, spring 2025 | `69d0b2a` | [stadium/](./stadium/): far, West lot, north-west approach, from the field, overhead. Reference date and Millennium checks: [SPATIAL.md §E](./SPATIAL.md) |
-| E. Millennium wing ends | this commit | [millennium/](./millennium/) end-pollock, end-pollock-south, end-dock: fins pulled back to the OPP wall line |
+| E. Millennium wing ends | `91654c6` | [millennium/](./millennium/) end-pollock, end-pollock-south, end-dock: fins pulled back to the OPP wall line |
+| F. Architectural depth and atmosphere | this commit | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
 
 ## Gameplay checks (bounded browser runs)
 
@@ -89,4 +90,4 @@ These give generic variety, not per-building matches. Only the Hintz Family Alum
 3. **Sackett Building:** its 1957 south wing was demolished in 2025, with renovation and new wings due in fall 2027. The OSM outline still shows the old building.
 4. **Davey Laboratory** (observatory dome), **Deike**, **Pond Lab** and **Whitmore:** generic archetypes. No public photo references were collected this pass.
 5. **EDIB:** still generic brick next to the new ECoRE.
-6. **Flat roofs:** still dominant. Roof equipment and penthouses exist only on landmarks.
+6. **Flat roofs:** now drawn with parapets and the OPP rooftop equipment (checkpoint F). Equipment heights are by size, not measured.

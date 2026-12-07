@@ -436,6 +436,7 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
     bool bands = (flags & 4) != 0;
     bool stoneBase = (flags & 8) != 0;
     bool greenhouse = (flags & 16) != 0;
+    bool openBay = (flags & 32) != 0;
 
     float baseY = vFcB.x;
     float topY = vFcB.y;
@@ -538,7 +539,30 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         col *= 1.0 - 0.25 * fcBox(cy, -0.24, -0.12, aaY) * (1.0 - step(hw + 0.1, dx));
       }
 
-      if (inWin > 0.0) {
+      if (inWin > 0.0 && openBay) {
+        // Unglazed deck opening: the slab soffit catches daylight at the head,
+        // the deck behind is in shade, car roofs show over the spandrel, and
+        // the reveal is the slab and column edge. No glass, no reflection.
+        vec3 cellId = vec3(ci, fi, seed * 97.0);
+        float slot = floor(cx / 2.6);
+        float hc = fcHash(cellId + slot * 7.0);
+        float soffit = 1.0 - smoothstep(0.0, 0.45, wh - cy);
+        vec3 deep = mix(vec3(0.06, 0.065, 0.07), wallCol * 0.32, smoothstep(0.0, wh, cy));
+        vec3 inner = mix(deep, wallCol * 0.55, soffit);
+        float car = step(0.35, hc) * (1.0 - smoothstep(0.42 - aaY, 0.42 + aaY, cy))
+          * fcBox(cx - slot * 2.6, 0.35, 2.25, aaU);
+        vec3 paint = mix(vec3(0.12, 0.13, 0.15), vec3(0.62, 0.62, 0.6), fcHash(cellId + slot * 13.0));
+        paint = mix(paint, vec3(0.42, 0.1, 0.08), step(0.86, fcHash(cellId + slot * 3.0)));
+        inner = mix(inner, paint * 0.75, car);
+        float edge = min(min(cx, ww - cx), wh - cy);
+        float revealM = 1.0 - smoothstep(0.12 - aaU, 0.12 + aaU, edge);
+        inner = mix(inner, wallCol * (cx < ww * 0.5 ? 0.62 : 0.86), revealM);
+        col = mix(col, inner, inWin);
+        fcWin = inWin;
+        fcGlass = 0.0;
+        // Deck lighting under each slab at night.
+        fcLit = inWin * uNight * (0.25 + 0.5 * soffit) * (1.0 - revealM);
+      } else if (inWin > 0.0) {
         float fw = greenhouse ? 0.03 : (store ? 0.05 : 0.065);
         float edge = min(min(cx, ww - cx), min(cy, wh - cy));
         float near = 1.0 - smoothstep(25.0, 70.0, dist);

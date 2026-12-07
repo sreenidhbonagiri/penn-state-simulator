@@ -1,4 +1,4 @@
-import type { WorldData } from './WorldData';
+import type { WorldBuilding, WorldData } from './WorldData';
 
 /**
  * Buildings still in the OpenStreetMap extract that no longer stand.
@@ -12,13 +12,118 @@ export const DEMOLISHED_BUILDINGS: Readonly<Record<string, string>> = {
   w35837140: 'Oswald Tower, demolished 2025; site is a lawn',
 };
 
-/** Drop demolished outlines and their parts in place. Returns how many went. */
+/**
+ * Buildings in the official layer that did not stand at the spring 2025
+ * reference date (see SPATIAL.md). The Indoor Practice Structure next to
+ * Jeffrey Field is an air-supported dome, 80 ft tall, put up from November
+ * 2025 and taken down each spring and summer (opp.psu.edu, "Indoor practice
+ * air-supported structure"); in spring 2025 its pad is open ground.
+ */
+export const NOT_STANDING: Readonly<Record<string, string>> = {
+  'psu:0806011': 'Indoor Practice Structure: seasonal air dome, first up November 2025',
+};
+
+/** Drop demolished and not-yet-standing outlines and their parts in place. Returns how many went. */
 export function removeDemolished(data: WorldData): number {
   const before = data.buildings.length;
-  data.buildings = data.buildings.filter(
-    (b) => !(b.id in DEMOLISHED_BUILDINGS) && !(b.parentId && b.parentId in DEMOLISHED_BUILDINGS),
-  );
+  const gone = (id: string | null | undefined) => !!id && (id in DEMOLISHED_BUILDINGS || id in NOT_STANDING);
+  data.buildings = data.buildings.filter((b) => !gone(b.id) && !gone(b.parentId));
   return before - data.buildings.length;
+}
+
+/**
+ * Heights and materials set from references where neither source has them.
+ * Applied before the type defaults, which would otherwise make every
+ * OPP-only building a 17.5 m university block.
+ *
+ * Jeffrey Field Soccer Complex (psu:0806010): the two-storey soccer
+ * operations centre, about 24,000 sq ft, substantially complete February
+ * 2026 (OPP project page); in the 2025 imagery a roofed shell. Two storeys
+ * of athletics building (4.1 m + ground 0.8 m) is 9.0 m.
+ */
+export const BUILDING_OVERRIDES: Readonly<Record<string, { height: number; levels: number; tags?: Record<string, string> }>> = {
+  'psu:0806010': { height: 9.0, levels: 2, tags: { 'building:material': 'concrete' } },
+};
+
+/**
+ * Buildings missing from both OpenStreetMap and the OPP building layer.
+ *
+ * Calder Way parking deck (south-west of the Elliott Building, downtown): the
+ * 2025 imagery shows a white roof deck with three rows of parked cars, and
+ * OPP's parking-stripe layer has those roof stalls (about 45 spaces at
+ * 2.6 m) though its parking layer has no lot there. The outline is the stall
+ * field (u 0.6-39.2 m along the Elliott Building's south-west wall, n -1 to
+ * 22.5 m out from it) plus the deck edge, checked against the imagery to
+ * about a metre. Height from relief displacement: the Elliott Building's wall
+ * shows about 2.5 m above the deck roof where the 20 m Innovation Hub leans
+ * 0.28 m per metre, so the roof slab is about 9 m below the Elliott roof
+ * (19.0 m, LiDAR): four parking levels, roof slab at 9.5 m, parapet to 10.6 m.
+ * An estimate, not a measurement.
+ */
+const ELLIOTT_W: [number, number] = [-93.3, 490.9];
+const ELLIOTT_U: [number, number] = [0.678, 0.735];
+function elliottFrame(u: number, n: number): number[] {
+  return [
+    Math.round((ELLIOTT_W[0] + u * ELLIOTT_U[0] - n * ELLIOTT_U[1]) * 100) / 100,
+    Math.round((ELLIOTT_W[1] + u * ELLIOTT_U[1] + n * ELLIOTT_U[0]) * 100) / 100,
+  ];
+}
+export const ADDED_BUILDINGS: readonly WorldBuilding[] = [
+  {
+    id: 'fix:calder-deck',
+    osmType: 'way',
+    osmId: 0,
+    name: null,
+    building: 'parking',
+    height: 10.6,
+    minHeight: 0,
+    heightSource: 'explicit',
+    levels: 4,
+    rawHeight: null,
+    rawLevels: null,
+    tags: {
+      building: 'parking',
+      amenity: 'parking',
+      parking: 'multi-storey',
+      source: 'PASDA 2025 imagery and PSU OPP parking stripes (see campusCorrections.ts)',
+    },
+    isPart: false,
+    parentId: null,
+    hasParts: false,
+    suppressExtrusion: false,
+    footprint: { outer: [elliottFrame(-0.5, 0), elliottFrame(40.5, 0), elliottFrame(40.5, 23.5), elliottFrame(-0.5, 23.5)], holes: [] },
+  },
+];
+
+/** Add missing buildings and apply reference overrides in place. Returns how many changed. */
+export function applyBuildingCorrections(data: WorldData): number {
+  let n = 0;
+  const have = new Set(data.buildings.map((b) => b.id));
+  for (const b of ADDED_BUILDINGS) {
+    if (have.has(b.id)) continue;
+    data.buildings.push({ ...b, tags: { ...b.tags }, footprint: { outer: b.footprint.outer.map((p) => [...p]), holes: [] } });
+    n += 1;
+  }
+  for (const b of data.buildings) {
+    const o = BUILDING_OVERRIDES[b.id];
+    if (!o) continue;
+    b.height = o.height;
+    b.levels = o.levels;
+    b.heightSource = 'explicit';
+    if (o.tags) b.tags = { ...b.tags, ...o.tags };
+    n += 1;
+  }
+  return n;
+}
+
+/** Roof slab height below the top of the parapet on a parking deck (m). */
+export const DECK_PARAPET = 1.1;
+
+/** True for a multi-storey parking structure (its roof is a parking deck). */
+export function isParkingDeck(b: Pick<WorldBuilding, 'building' | 'name' | 'tags'>): boolean {
+  if (b.building === 'parking' || b.building === 'parking_garage') return true;
+  if (b.tags?.parking === 'multi-storey') return true;
+  return b.tags?.amenity === 'parking' && /Parking Deck|Garage/i.test(b.name ?? '');
 }
 
 /**

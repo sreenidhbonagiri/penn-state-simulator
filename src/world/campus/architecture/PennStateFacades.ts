@@ -21,6 +21,8 @@ export const FLAG_FLOOR_BANDS = 4;
 export const FLAG_STONE_BASE = 8;
 /** Light, thin frames and bright glass (greenhouses). */
 export const FLAG_GREENHOUSE = 16;
+/** Unglazed openings (parking decks): soffit, dark deck and car roofs, no glass. */
+export const FLAG_OPEN = 32;
 
 export type FacadeArchetypeId =
   | 'georgian_brick'
@@ -30,6 +32,7 @@ export type FacadeArchetypeId =
   | 'modern_glass'
   | 'residential'
   | 'utility'
+  | 'parking_deck'
   | 'greenhouse'
   | 'blank'
   | 'midcentury_plain'
@@ -188,6 +191,25 @@ export const FACADE_ARCHETYPES: Record<FacadeArchetypeId, FacadeArchetype> = {
     roof: 'flat',
     roofRise: 0,
   },
+  // Open precast parking structure: long unglazed bays between spandrel
+  // panels at every level, slab edges showing, columns about 9 m apart.
+  parking_deck: {
+    id: 'parking_deck',
+    label: 'Parking deck',
+    kind: 'concrete',
+    wall: 0xb9b4aa,
+    trim: 0xc6c1b7,
+    frame: 0x4a4d50,
+    floorH: 3.1,
+    groundH: 3.3,
+    bay: 8.6,
+    winW: 7.8,
+    winH: 1.75,
+    sill: 1.05,
+    flags: FLAG_OPEN | FLAG_FLOOR_BANDS,
+    roof: 'flat',
+    roofRise: 0,
+  },
   greenhouse: {
     id: 'greenhouse',
     label: 'Greenhouse',
@@ -270,7 +292,8 @@ const NAME_RULES: Array<[RegExp, FacadeArchetypeId]> = [
   // The alumni centre is the stone former University House.
   [/Hintz Family Alumni Center/i, 'limestone_hall'],
   [/Greenhouse|Conservatory/i, 'greenhouse'],
-  [/Parking|Garage|Deck|Steam|Power Plant|Substation|Pump|Storage|Maintenance|Physical Plant/i, 'utility'],
+  [/Parking Deck|Parking Garage|Garage$|\bDeck$/i, 'parking_deck'],
+  [/Parking|Steam|Power Plant|Substation|Pump|Storage|Maintenance|Physical Plant/i, 'utility'],
 ];
 
 function hashId(id: string): number {
@@ -311,7 +334,8 @@ export function facadeArchetypeIdFor(
   if (name) {
     for (const [re, id] of NAME_RULES) if (re.test(name)) return id;
   }
-  if (['garage', 'shed', 'service', 'industrial', 'warehouse', 'parking', 'storage_tank'].includes(type)) {
+  if (type === 'parking' || type === 'parking_garage' || building.tags.parking === 'multi-storey') return 'parking_deck';
+  if (['garage', 'shed', 'service', 'industrial', 'warehouse', 'storage_tank'].includes(type)) {
     return 'utility';
   }
   if (type === 'house' || type === 'detached' || material === 'wood' || material === 'vinyl_siding') {
@@ -367,7 +391,7 @@ export function facadeVariantFor(
   parent?: WorldBuilding | null,
 ): FacadeArchetype {
   const base = facadeArchetypeFor(building, parent);
-  if (base.floorH <= 0 || base.id === 'greenhouse' || base.id === 'residential' || base.id === 'modern_glass') return base;
+  if (base.floorH <= 0 || base.id === 'greenhouse' || base.id === 'residential' || base.id === 'modern_glass' || base.id === 'parking_deck') return base;
   const h = hashId((parent?.id ?? building.id) + ':v');
   const pick = (h % 1000) / 1000;
   const bayScale = 0.85 + ((h >>> 10) % 100) / 100 * 0.35;

@@ -158,7 +158,9 @@ describe('façade wall geometry', () => {
 describe('Penn State façade archetypes', () => {
   it('picks archetypes from names, materials and types', () => {
     expect(facadeArchetypeIdFor(building({ name: 'Westgate Building' }))).toBe('modern_glass');
-    expect(facadeArchetypeIdFor(building({ name: 'Eisenhower Parking Deck', tags: { 'building:material': 'brick' } }))).toBe('utility');
+    expect(facadeArchetypeIdFor(building({ name: 'Eisenhower Parking Deck', tags: { 'building:material': 'brick' } }))).toBe('parking_deck');
+    expect(facadeArchetypeIdFor(building({ building: 'parking' }))).toBe('parking_deck');
+    expect(facadeArchetypeIdFor(building({ name: 'Steam Plant' }))).toBe('utility');
     expect(facadeArchetypeIdFor(building({ tags: { 'building:material': 'stone' } }))).toBe('limestone_hall');
     expect(facadeArchetypeIdFor(building({ building: 'dormitory', height: 30 }))).toBe('midcentury_brick');
     expect(facadeArchetypeIdFor(building({ building: 'dormitory', height: 14 }))).toBe('georgian_brick');

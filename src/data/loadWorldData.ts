@@ -1,4 +1,4 @@
-import { clearConstructionSites, removeDemolished } from './campusCorrections';
+import { applyBuildingCorrections, clearConstructionSites, removeDemolished } from './campusCorrections';
 import type { GisSurfaces, LocatedProp, RecreationEquipment, RecreationEquipmentKind, RecreationFacilities } from './WorldData';
 import { applyRealisticHeights } from './buildingHeights';
 import { parseLidarHeights } from './lidarHeights';
@@ -140,7 +140,18 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   } catch {
     // Optional: measured heights (applied when the campus is built).
   }
+  // `?roofgear=0` leaves flat roofs bare (for side-by-side checks).
+  const roofOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('roofgear') === '0';
+  try {
+    if (roofOff) throw new Error('roof gear off');
+    const roof = await fetch(url.replace(/world\.json$/, 'roof-details.json'));
+    const parsed = roof.ok ? ((await roof.json()) as { buildings?: WorldData['roofDetails'] }) : null;
+    if (parsed?.buildings && typeof parsed.buildings === 'object') data.roofDetails = parsed.buildings;
+  } catch {
+    // Optional: OPP rooftop equipment.
+  }
   removeDemolished(data);
+  applyBuildingCorrections(data);
   clearConstructionSites(data);
   applyRealisticHeights(data);
   restoreCoveredRoads(data);

@@ -273,8 +273,9 @@ def stands_from_lines(bleacher_lines: list[LineString], pitch_centres: list[np.n
 
 
 # Stall stripes the imagery shows on a roof, not the ground: the top deck of a
-# parking structure missing from the building layers (south of the Elliott
-# Building, downtown).
+# parking structure missing from both building layers (south-west of the
+# Elliott Building, downtown). The runtime adds that deck
+# (campusCorrections.ts ADDED_BUILDINGS) and paints these stalls on its roof.
 ROOFTOP_STALLS: list[tuple[float, float]] = [(-85.0, 512.0)]
 
 

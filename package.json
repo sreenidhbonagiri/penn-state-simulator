@@ -15,7 +15,7 @@
     "geo:bake": "./tools/geo.sh bake --offline",
     "geo:preview": "./tools/geo.sh preview",
     "geo:all": "./tools/geo.sh all",
-    "test:geo": "if [ -x .venv/bin/python ]; then .venv/bin/python -m unittest tools.geo.test_height tools.geo.test_geometry tools.geo.test_terrain tools.geo.test_clip tools.geo.test_audit_routes tools.geo.test_psu_gis tools.geo.test_facilities -v; else python3 -m unittest tools.geo.test_height tools.geo.test_geometry tools.geo.test_terrain tools.geo.test_clip tools.geo.test_audit_routes tools.geo.test_psu_gis tools.geo.test_facilities -v; fi",
+    "test:geo": "if [ -x .venv/bin/python ]; then .venv/bin/python -m unittest tools.geo.test_height tools.geo.test_geometry tools.geo.test_terrain tools.geo.test_clip tools.geo.test_audit_routes tools.geo.test_psu_gis tools.geo.test_facilities tools.geo.test_roof_details -v; else python3 -m unittest tools.geo.test_height tools.geo.test_geometry tools.geo.test_terrain tools.geo.test_clip tools.geo.test_audit_routes tools.geo.test_psu_gis tools.geo.test_facilities tools.geo.test_roof_details -v; fi",
     "geo:terrain-fetch": "./tools/geo.sh terrain-fetch",
     "geo:terrain-bake": "./tools/geo.sh terrain-bake --offline"
   },

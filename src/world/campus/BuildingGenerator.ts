@@ -40,6 +40,9 @@ import {
   type FacadeWindowSpec,
 } from './architecture/FacadeGenerator';
 import { createRoofMesh } from './architecture/RoofGenerator';
+import { buildParapet } from './architecture/Parapet';
+import { buildRoofPrisms } from './architecture/RoofEquipment';
+import { DECK_PARAPET, isParkingDeck } from '../../data/campusCorrections';
 import { type EntranceMaterials, buildEntrance, collectPathEnds, createEntranceJoinery, planEntrances } from './architecture/Entrances';
 import {
   OLD_MAIN_FORECOURT_ID,
@@ -75,6 +78,10 @@ export interface BuildingGenerationResult {
   entranceCount: number;
   /** Landmark plazas and gardens: no grass tufts grow through them. */
   pavedFootprints: PolygonFootprint[];
+  /** Parking deck roofs (outline and roof slab height): stall paint goes here. */
+  roofDecks: Array<{ ring: number[][]; y: number }>;
+  /** OPP rooftop items placed on ordinary flat roofs. */
+  roofGearCount: number;
 }
 
 export interface BuildingGenerationOptions {
@@ -85,6 +92,8 @@ export interface BuildingGenerationOptions {
 }
 
 const PLAYER_CLEARANCE = 2.0;
+/** `?parapets=0` keeps flush flat roofs (for side-by-side checks). */
+const PARAPETS_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('parapets') !== '0';
 /** Canopy roofs: lowest top, slab depth and post size (m). */
 const CANOPY_MIN_TOP = 3.2;
 const CANOPY_SLAB = 0.35;
@@ -148,6 +157,8 @@ export function generateBuildings(
   const disposers: Array<() => void> = [];
   const collisionIds = new Set<string>();
   const walkDecks: WalkDeck[] = [];
+  const roofDecks: Array<{ ring: number[][]; y: number }> = [];
+  let roofGearCount = 0;
   const pavedFootprints: PolygonFootprint[] = [];
 
   const archMats: ArchitectureMaterials | null = detailed
@@ -552,7 +563,20 @@ export function generateBuildings(
               ? archMats.roofs.slate
               : archMats.roofs.flat;
         const ck = primaryChunkKeyForRing(building.footprint.outer);
-        const wallTopY = groundY + building.height;
+        // Flat roofs sit inside a parapet. A LiDAR height is the roof
+        // membrane, so there the parapet rises above it; mapped and default
+        // heights are taken as the wall top.
+        const deck = isParkingDeck(building);
+        const parapetH =
+          roofStyle !== 'flat' || building.height < 5 || arch.id === 'blank' || arch.id === 'greenhouse' || arch.id === 'residential'
+            ? 0
+            : deck
+              ? DECK_PARAPET
+              : arch.id === 'utility'
+                ? 0.6
+                : 0.9;
+        const parapetLift = PARAPETS_ON && parapetH > 0 && building.heightSource === 'lidar' && !deck ? parapetH : 0;
+        const wallTopY = groundY + building.height + parapetLift;
         const baseY = groundY + minHeight;
         const raised = minHeight >= PLAYER_CLEARANCE;
         const walls = buildFacadeWalls(building.footprint, {
@@ -576,9 +600,26 @@ export function generateBuildings(
           receiveShadow: true,
           chunkKey: ck,
         });
-        const lid = buildFootprintLid(building.footprint, wallTopY, 'up');
-        if (lid) {
-          mergePieces.push({ geometry: lid, material: roofMat, castShadow: true, receiveShadow: true, chunkKey: ck });
+        const parapet = PARAPETS_ON ? buildParapet(building.footprint, wallTopY, parapetH, deck ? 0.3 : 0.28) : null;
+        if (parapet) {
+          mergePieces.push({ geometry: parapet.lid, material: deck ? archMats.roofs.deck : roofMat, castShadow: true, receiveShadow: true, chunkKey: ck });
+          mergePieces.push({ geometry: parapet.cap, material: archMats.trim, castShadow: true, receiveShadow: true, chunkKey: ck });
+          mergePieces.push({ geometry: parapet.inner, material: archMats.trim, castShadow: true, receiveShadow: true, chunkKey: ck });
+          if (deck) roofDecks.push({ ring: building.footprint.outer, y: parapet.roofY });
+        }
+        // OPP rooftop units and penthouses on flat roofs, on the membrane.
+        const gear = roofStyle === 'flat' ? data.roofDetails?.[building.id] : undefined;
+        if (gear && gear.length) {
+          const roofY = parapet ? parapet.roofY : wallTopY;
+          const units = buildRoofPrisms(gear, roofY);
+          if (units) mergePieces.push({ geometry: units, material: archMats.roofs.equipment, castShadow: true, receiveShadow: true, chunkKey: ck });
+          roofGearCount += gear.length;
+        }
+        if (!parapet) {
+          const lid = buildFootprintLid(building.footprint, wallTopY, 'up');
+          if (lid) {
+            mergePieces.push({ geometry: lid, material: roofMat, castShadow: true, receiveShadow: true, chunkKey: ck });
+          }
         }
         if (raised) {
           const under = buildFootprintLid(building.footprint, baseY, 'down');
@@ -696,6 +737,8 @@ export function generateBuildings(
     walkDecks,
     entranceCount,
     pavedFootprints,
+    roofDecks,
+    roofGearCount,
     disposeExtras: () => {
       for (const dispose of disposers) dispose();
     },

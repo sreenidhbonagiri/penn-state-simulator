@@ -394,6 +394,7 @@ export function generateSurfaces(
   materials: CampusMaterials,
   terrain: TerrainSampler,
   buildingSolids: readonly PolygonFootprint[] = [],
+  roofDecks: ReadonlyArray<{ ring: number[][]; y: number }> = [],
 ): SurfaceGenerationResult {
   const group = new THREE.Group();
   group.name = 'CampusSurfaces';
@@ -755,7 +756,12 @@ export function generateSurfaces(
   };
 
   if (gis && gisMats) {
-    const surfaceY = (x: number, z: number) => terrain.sample(x, z) + pavementOffsetAt(x, z) + 0.008;
+    // Stall paint inside a parking deck's outline belongs on its roof slab.
+    const deckAt = (x: number, z: number) => roofDecks.find((d) => pointInRing(x, z, d.ring));
+    const surfaceY = (x: number, z: number) => {
+      const deck = roofDecks.length ? deckAt(x, z) : undefined;
+      return deck ? deck.y + 0.012 : terrain.sample(x, z) + pavementOffsetAt(x, z) + 0.008;
+    };
     const lineSets: Array<[string, THREE.Material, string]> = [
       ['stripe_white', gisMats.get('paintWhite'), 'GisLinesWhite'],
       ['field_line', gisMats.get('paintWhite'), 'GisLinesField'],
@@ -907,4 +913,14 @@ export function solidsFromBuildings(data: WorldData): PolygonFootprint[] {
       holes: b.footprint.holes.map((hole) => ringToVec2(hole)),
       minHeight: b.minHeight,
     }));
+}
+
+function pointInRing(x: number, z: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!;
+    const b = ring[j]!;
+    if (a[1]! > z !== b[1]! > z && x < ((b[0]! - a[0]!) * (z - a[1]!)) / (b[1]! - a[1]!) + a[0]!) inside = !inside;
+  }
+  return inside;
 }
