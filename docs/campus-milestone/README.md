@@ -9,7 +9,8 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | 1. Millennium Science Complex | `d2aec0c` | [millennium/](./millennium/): approach, under the cantilever, courtyard, Pollock Rd, Bigler Rd, corner |
 | 2. Westgate interior | `e717440` | [westgate/](./westgate/): 8 pairs and [walkthrough.mp4](./westgate/walkthrough.mp4), which starts outside the south entrance, crosses the hall, climbs the stair and walks the bridge west |
 | 3. ECoRE | `15c998f` | [ecore/](./ecore/): campus approach, plaza, east face, quad side |
-| 4. Façade pass | this commit | [facades/](./facades/): central (c1, c2), east (e1, e2) and west (w1, w2) routes. The ordinary street comparison is **c1** (Pollock Road at Pond Lab) |
+| 4. Façade pass | `1e4a545` | [facades/](./facades/): central (c1, c2), east (e1, e2) and west (w1, w2) routes. The ordinary street comparison is **c1** (Pollock Road at Pond Lab) |
+| E. Beaver Stadium, spring 2025 | this commit | [stadium/](./stadium/): far, West lot, north-west approach, from the field, overhead. Reference date and Millennium checks: [SPATIAL.md §E](./SPATIAL.md) |
 
 ## Gameplay checks (bounded browser runs)
 

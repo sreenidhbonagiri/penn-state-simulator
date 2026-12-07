@@ -506,6 +506,9 @@ export function generateBuildings(
           (x, z) => terrain.sample(x, z),
         );
         group.add(stadium.group);
+        for (const c of stadium.colliders) {
+          collisionFootprints.push({ id: c.id, vertices: ringToVec2(c.ring), holes: [] });
+        }
         windowSpecs.push(...stadium.windowSpecs);
         triangleEstimate += stadium.triangleEstimate;
         renderedCount += 1;

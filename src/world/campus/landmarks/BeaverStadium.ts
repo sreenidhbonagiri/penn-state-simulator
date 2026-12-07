@@ -10,20 +10,30 @@ import {
   type ChunkMergePiece,
 } from '../mergeChunkMeshes';
 import { applyFacadeDetail } from '../../facadeDetail';
+import { STADIUM_WEST_SITE_UV } from '../../../data/campusCorrections';
 
 export interface BeaverStadiumBuildResult {
   group: THREE.Group;
   windowSpecs: FacadeWindowSpec[];
   triangleEstimate: number;
+  /** Extra solids (world XZ rings): the 2025 construction-site fence. */
+  colliders: Array<{ id: string; ring: Array<[number, number]> }>;
 }
 
 /*
  * Beaver Stadium (OSM r1637058), modelled from photos (Wikimedia Commons,
  * Category:Beaver Stadium: the 2014 aerial series, "Beaver Stadium OUTSIDE",
- * "side view", "Press Box", "from Stadium West parking lot"). It shows the
- * long-standing 2001-2024 configuration: the West press box was demolished in
- * January 2025 and a new West tower is under construction, which is not
- * modelled here.
+ * "side view", "Press Box", "from Stadium West parking lot"), set at the
+ * campus reference date, spring 2025 (leaf off, after the press box was felled
+ * on 4 January 2025), which matches the PASDA 2025 campus imagery and the OPP
+ * 2025/26 GIS layers used everywhere else. On that date:
+ *  - the West upper stands and press box are gone; the West lower bowl still
+ *    stands (it is replaced in 2026, the tower completes in 2027);
+ *  - the new West tower is a steel frame behind the bowl, with two red
+ *    lattice-boom crawler cranes, steel laydown yards and a screened site
+ *    fence, all placed from that imagery (STADIUM_WEST_SITE_UV and below);
+ *  - North, East and South are unchanged from the 2001 configuration.
+ * Nothing of the unbuilt 2027 design is modelled.
  *
  * Everything is built in a field-aligned frame: +u runs along the field toward
  * the South end zone (south-east in world), +v across it toward the West
@@ -34,8 +44,7 @@ export interface BeaverStadiumBuildResult {
  *   and a tread, so rows read from their own shading), concourse behind it.
  * - Upper deck: one continuous cantilevered deck wrapping North end, East side
  *   and South end (blue seats in the South end), navy fascia on its lip.
- * - West: the lower bowl rises in one sweep to the white press box with two
- *   lattice light towers.
+ * - West: the lower bowl only, with the construction site behind it.
  * - East: the 2001 suite block on the back of the upper deck.
  * - Video boards at both ends; the North one shows its tan back with the navy
  *   oval of the Nittany Lion logo to the outside.
@@ -604,26 +613,10 @@ export function createBeaverStadiumLandmark(
   const udBack = upper.dEnd; // 50.8
   const udTop = upper.top; // Fy + 36
 
-  // West stands: the bowl continues in one sweep up to the press box.
+  // West side (spring 2025): the upper West stands and press box are gone
+  // (press box felled 4 Jan 2025); only the lower bowl remains. Its bays keep
+  // the open steel frame from the loop above, without the corner walkways.
   const westIdx = arcIndices(tpl, 60, 120);
-  const west = addStand({
-    idx: westIdx,
-    closed: false,
-    d0: lbBack,
-    y0: lbTop + 1.1,
-    rows: 18,
-    tread: 0.85,
-    rise: 0.46,
-    frontBottom: lbTop,
-    backBottom: baseY,
-    underside: false,
-    seatHex: () => COL.seat,
-    riserHex: () => COL.seatRiser,
-    fasciaHex: COL.concrete,
-    backHex: COL.concreteDark,
-    aisleEvery: 2,
-    rail: false,
-  });
 
   // Corner bays with only the lower bowl get the same open walkway slabs.
   {
@@ -642,75 +635,17 @@ export function createBeaverStadiumLandmark(
     }
   }
 
-  // ------------------------------------------------------- exterior: west
-  {
-    const dW = west.dEnd;
-    for (let k = 0; k < westIdx.length - 1; k++) {
-      const i = westIdx[k]!;
-      const j = westIdx[k + 1]!;
-      const out = avg(nW(i), nW(j));
-      // Tan base course over the grey back wall (offset 4 cm).
-      S.quad(P(i, dW + 0.04, baseY), P(j, dW + 0.04, baseY), P(j, dW + 0.04, Fy + 7), P(i, dW + 0.04, Fy + 7), COL.tan, out);
-      // Open concourse levels: projecting slabs with white rails, so the
-      // back of the West stands reads as stacked walkways, not a blank wall.
-      const dS = dW + 2.6;
-      for (const y of [Fy + 10.5, Fy + 16.5, Fy + 22.5]) {
-        S.quad(P(i, dW, y), P(j, dW, y), P(j, dS, y), P(i, dS, y), COL.slab, UP);
-        S.quad(P(i, dW, y - 0.6), P(j, dW, y - 0.6), P(j, dS, y - 0.6), P(i, dS, y - 0.6), COL.concreteDark, DOWN);
-        S.quad(P(i, dS, y - 0.6), P(j, dS, y - 0.6), P(j, dS, y), P(i, dS, y), COL.concrete, out);
-        S.quad(P(i, dS, y + 0.75), P(j, dS, y + 0.75), P(j, dS, y + 1.1), P(i, dS, y + 1.1), COL.steel, out);
-        S.quad(P(i, dS - 0.05, y + 0.75), P(j, dS - 0.05, y + 0.75), P(j, dS - 0.05, y + 1.1), P(i, dS - 0.05, y + 1.1), COL.steel, neg(out));
-      }
-    }
-    for (const i of westIdx) {
-      const t = tW(i);
-      S.box(P(i, dW + 0.5, (baseY + Fy + 7) / 2), [t[0], t[2]], [0.8, (Fy + 7 - baseY) / 2, 0.5], COL.tanDark);
-      S.box(P(i, dW + 2.3, (Fy + 7 + west.top) / 2), [t[0], t[2]], [0.35, (west.top - Fy - 7) / 2, 0.35], COL.steel);
-    }
-    // Stair / elevator towers on the west concourse (tan, from photos).
-    for (const u of [-38, 0, 38]) {
-      const [x, z] = toWorld(u, B0 + dW + 4);
-      const [tx, tz] = dirWorld(1, 0);
-      S.box([x, (baseY + Fy + 30) / 2, z], [tx, tz], [3.5, (Fy + 30 - baseY) / 2, 4], COL.tan);
-    }
-  }
-
-  // Press box: white three-storey box on top of the West stands.
-  {
-    const dPB0 = west.dEnd - 0.6;
-    const dPB1 = dPB0 + 9;
-    const y0 = west.top - 2.5;
-    const y1 = west.top + 9.5;
-    const uHalf = 44;
-    const [ux, uz] = dirWorld(1, 0);
-    const vc = B0 + (dPB0 + dPB1) / 2;
-    const [cx, cz] = toWorld(0, vc);
-    S.box([cx, (y0 + y1) / 2, cz], [ux, uz], [uHalf, (y1 - y0) / 2, (dPB1 - dPB0) / 2], COL.white, { bottom: true });
-    // Field-facing glass bands and mullion fins (the field side is -v).
-    const vf = B0 + dPB0 - 0.05;
-    const bands: Array<[number, number]> = [
-      [west.top + 0.6, west.top + 3.6],
-      [west.top + 4.4, west.top + 8.2],
-    ];
-    for (const [ya, yb] of bands) {
-      const a = toWorld(-uHalf + 1, vf);
-      const b = toWorld(uHalf - 1, vf);
-      G.quad([a[0], ya, a[1]], [b[0], ya, b[1]], [b[0], yb, b[1]], [a[0], yb, a[1]], COL.glass, [-F.V[0], 0, -F.V[1]]);
-    }
-    for (let u = -uHalf + 4; u <= uHalf - 4; u += 4) {
-      const [x, z] = toWorld(u, vf - 0.2);
-      S.box([x, west.top + 4.4, z], [ux, uz], [0.15, 4.0, 0.25], COL.white);
-    }
-    // Back (outer) face: a dark ribbon window.
-    const vb = B0 + dPB1 + 0.05;
-    const a = toWorld(-uHalf + 2, vb);
-    const b = toWorld(uHalf - 2, vb);
-    G.quad([a[0], y1 - 4, a[1]], [b[0], y1 - 4, b[1]], [b[0], y1 - 1.5, b[1]], [a[0], y1 - 1.5, a[1]], COL.glass, [F.V[0], 0, F.V[1]]);
-    // Two lattice light towers on the roof.
-    for (const u of [-30, 30]) {
-      addLightTower(S, toWorld(u, vc), [ux, uz], [-F.V[0], -F.V[1]], y1, 13);
-    }
-  }
+  // ------------------------------------- west: construction site, 2025
+  const siteColliders = addWestConstruction(S, {
+    toWorld,
+    dirWorld,
+    Fy,
+    rimBack: lbBack + 0.6,
+    rim: { A: A0, B: B0, R: R0 },
+    ground: (x, z) => (sampleGround ? sampleGround(x, z) : groundY),
+    plinthTop: Fy + 2.4,
+    outline: building.footprint.outer,
+  });
 
   // --------------------------------------------- exterior: north (truss)
   const northIdx = arcIndices(tpl, 135, 225);
@@ -998,7 +933,12 @@ export function createBeaverStadiumLandmark(
     merged.dispose();
   };
 
-  return { group, windowSpecs: [], triangleEstimate: merged.triangleEstimate };
+  return {
+    group,
+    windowSpecs: [],
+    triangleEstimate: merged.triangleEstimate,
+    colliders: siteColliders.map((ring, i) => ({ id: `${building.id}:site${i}`, ring })),
+  };
 }
 
 /** Flat ellipse (logo) on a vertical face; `t` along the face, `n` out of it. */
@@ -1063,4 +1003,291 @@ function addLightTower(
     faceHex: COL.lamp,
     bottom: true,
   });
+}
+
+// ------------------------------------------------ West construction (2025)
+//
+// Field-frame (u, v) positions read off the PASDA 2025 campus imagery (leaf
+// off, after the press box came down): the fenced site, the new West tower's
+// steel, the two lattice-boom crawler cranes and the steel laydown yards.
+
+/** Plan of the new tower steel. */
+const WEST_STEEL: ReadonlyArray<[number, number]> = [
+  [-72.5, 81.6],
+  [-38, 80.9],
+  [29.3, 93.5],
+  [19.9, 119.6],
+  [-40.8, 125.4],
+  [-72.5, 119],
+];
+/** Crawler cranes: base, boom tip (u, v) and tip height above grade. */
+const WEST_CRANES: ReadonlyArray<{ base: [number, number]; tip: [number, number]; h: number }> = [
+  { base: [-43.8, 128.3], tip: [-88.8, 116.5], h: 49 },
+  { base: [-9.7, 148.9], tip: [-6.6, 116.6], h: 49 },
+];
+const WEST_YARDS: ReadonlyArray<[number, number]> = [
+  [-52.8, 133.1],
+  [8.0, 131.3],
+  [11.3, 168.5],
+];
+/** Police Command Post (OSM w435142183), still standing inside the site. */
+const WEST_KEEP_OUT = { u0: 42, u1: 72, v0: 90, v1: 115 };
+
+const SITE_COL = {
+  dirt: 0x8d7a60,
+  dirtDark: 0x7a6851,
+  gravel: 0x9c9586,
+  steel: 0x3d4248,
+  beam: 0x50565d,
+  deck: 0x8d9095,
+  raker: 0xe6e4dd,
+  primer: 0x7a4a33,
+  crane: 0xb5241c,
+  craneDark: 0x2a2c30,
+  counterweight: 0x5b5e62,
+  screen: 0x2f4934,
+  post: 0x6a6e73,
+};
+
+function inPoly(pts: ReadonlyArray<readonly number[]>, x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i]! as [number, number];
+    const [xj, yj] = pts[j]! as [number, number];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+interface SiteContext {
+  toWorld: (u: number, v: number) => [number, number];
+  dirWorld: (du: number, dv: number) => [number, number];
+  Fy: number;
+  /** Template offset of the lower bowl's back wall (+ margin). */
+  rimBack: number;
+  rim: { A: number; B: number; R: number };
+  ground: (x: number, z: number) => number;
+  plinthTop: number;
+  outline: ReadonlyArray<readonly number[]>;
+}
+
+/**
+ * The spring 2025 West side: graded site, new tower steel, cranes, laydown
+ * yards and a screened site fence. Returns the fence colliders (world rings).
+ */
+function addWestConstruction(S: TriBuilder, c: SiteContext): Array<Array<[number, number]>> {
+  const { toWorld, Fy } = c;
+  const rimDist = (u: number, v: number) => {
+    const qx = Math.abs(u) - (c.rim.A - c.rim.R);
+    const qy = Math.abs(v) - (c.rim.B - c.rim.R);
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - c.rim.R;
+  };
+  // Grade: on the stone plinth inside the stadium outline, on terrain outside.
+  const gradeAt = (x: number, z: number) => (inPoly(c.outline, x, z) ? c.plinthTop : c.ground(x, z));
+  const site: Array<[number, number]> = [...STADIUM_WEST_SITE_UV];
+  const keepOut = (u: number, v: number, m = 0) =>
+    u > WEST_KEEP_OUT.u0 - m && u < WEST_KEEP_OUT.u1 + m && v > WEST_KEEP_OUT.v0 - m && v < WEST_KEEP_OUT.v1 + m;
+  const hash = (a: number, b: number) => {
+    const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+    return h - Math.floor(h);
+  };
+
+  // Graded dirt and gravel, in 3 m cells, laid over the old lot and drives
+  // (above every ground-surface band and kerb).
+  const PAD_LIFT = 0.3;
+  const CELL = 3;
+  const surf = (u: number, v: number): V3 => {
+    const [x, z] = toWorld(u, v);
+    return [x, gradeAt(x, z) + PAD_LIFT, z];
+  };
+  for (let u = -100; u < 98; u += CELL) {
+    for (let v = 53; v < 178; v += CELL) {
+      const um = u + CELL / 2;
+      const vm = v + CELL / 2;
+      // The fenced site, and the cleared strip between it and the bowl.
+      const onSite = inPoly(site, um, vm) || (vm > 55 && vm < 90 && Math.abs(um) < 97);
+      if (!onSite || rimDist(um, vm) < c.rimBack || keepOut(um, vm, 1)) continue;
+      // Large worn patches (12 m) with a little per-cell grain.
+      const patch = hash(Math.floor(um / 12), Math.floor(vm / 12));
+      const grain = hash(u, v) * 0.25;
+      const hex = patch + grain < 0.55 ? SITE_COL.dirt : patch + grain < 0.95 ? SITE_COL.gravel : SITE_COL.dirtDark;
+      S.quad(surf(u, v), surf(u + CELL, v), surf(u + CELL, v + CELL), surf(u, v + CELL), hex, [0, 1, 0]);
+    }
+  }
+
+  // New West tower steel: columns on 9 m bays, beams at 5.5 m levels,
+  // steel deck on part of the lower floors, white rakers toward the field.
+  const [tu0, tu1] = c.dirWorld(1, 0);
+  const [tv0, tv1] = c.dirWorld(0, 1);
+  const LEVEL = 5.5;
+  const cols = new Map<string, { x: number; z: number; y0: number; n: number }>();
+  for (let iu = 0; iu <= 11; iu++) {
+    for (let iv = 0; iv <= 5; iv++) {
+      const u = -72 + iu * 9;
+      const v = 81.5 + iv * 9;
+      if (!inPoly(WEST_STEEL, u, v)) continue;
+      const [x, z] = toWorld(u, v);
+      // Stepped erection: tallest in the middle of the run, lower at the ends
+      // and on the back row.
+      const n = (u > -55 && u < 5 ? 4 : 3) - (iv >= 4 ? 1 : 0);
+      cols.set(`${iu},${iv}`, { x, z, y0: Math.min(gradeAt(x, z), Fy + 2.4), n });
+    }
+  }
+  const topOf = (n: number) => Fy + 2.4 + n * LEVEL;
+  for (const [key, col] of cols) {
+    const [iu, iv] = key.split(',').map(Number) as [number, number];
+    const yTop = topOf(col.n);
+    S.box([col.x, (col.y0 + yTop) / 2, col.z], [tu0, tu1], [0.35, (yTop - col.y0) / 2, 0.35], SITE_COL.steel);
+    for (const [du, dv] of [
+      [1, 0],
+      [0, 1],
+    ] as const) {
+      const nb = cols.get(`${iu + du},${iv + dv}`);
+      if (!nb) continue;
+      const levels = Math.min(col.n, nb.n);
+      for (let l = 1; l <= levels; l++) {
+        const y = topOf(l) - 0.3;
+        S.beam([col.x, y, col.z], [nb.x, y, nb.z], 0.45, SITE_COL.beam);
+      }
+      // Steel deck on the first two floors, about half the bays.
+      if (du === 1) {
+        const nv = cols.get(`${iu},${iv + 1}`);
+        const nd = cols.get(`${iu + 1},${iv + 1}`);
+        if (nv && nd) {
+          for (let l = 1; l <= Math.min(2, levels, nv.n, nd.n); l++) {
+            if (hash(iu * 3 + l, iv) < 0.5) continue;
+            const y = topOf(l) - 0.05;
+            S.quad([col.x, y, col.z], [nb.x, y, nb.z], [nd.x, y, nd.z], [nv.x, y, nv.z], SITE_COL.deck, [0, 1, 0]);
+          }
+        }
+      }
+    }
+  }
+  // Rakers: one white seating raker per column line, rising from the bowl.
+  for (let u = -63; u <= 18; u += 9) {
+    const [x0, z0] = toWorld(u, 80);
+    const [x1, z1] = toWorld(u, 104);
+    S.beam([x0, Fy + 6.5, z0], [x1, Fy + 6.5 + 24 * 0.55, z1], 0.9, SITE_COL.raker);
+  }
+
+  // Laydown yards: stacked beams on timber dunnage.
+  for (const [yu, yv] of WEST_YARDS) {
+    for (let p = 0; p < 6; p++) {
+      const pu = yu + (p % 3) * 14 - 14;
+      const pv = yv + Math.floor(p / 3) * 6 - 3;
+      const [x, z] = toWorld(pu, pv);
+      const g = gradeAt(x, z) + PAD_LIFT;
+      const layers = 1 + Math.floor(hash(pu, pv) * 3);
+      for (let l = 0; l < layers; l++) {
+        for (let b = 0; b < 5; b++) {
+          const [bx, bz] = toWorld(pu, pv + (b - 2) * 0.55);
+          const hex = (p + l) % 2 ? SITE_COL.primer : SITE_COL.beam;
+          S.box([bx, g + 0.35 + l * 0.45 + 0.2, bz], [tu0, tu1], [6, 0.2, 0.2], hex);
+        }
+      }
+      for (const du of [-4, 0, 4]) {
+        const [dx, dz] = toWorld(pu + du, pv);
+        S.box([dx, g + 0.15, dz], [tv0, tv1], [1.6, 0.15, 0.15], SITE_COL.dirtDark);
+      }
+    }
+  }
+
+  // Crawler cranes with red lattice booms.
+  for (const cr of WEST_CRANES) addCrawlerCrane(S, toWorld(...cr.base), toWorld(...cr.tip), cr.h, c.ground);
+
+  // Site fence: posts every 3 m and a dark green privacy screen.
+  const colliders: Array<Array<[number, number]>> = [];
+  for (let k = 0; k < site.length - 1; k++) {
+    const [ax, az] = toWorld(...site[k]!);
+    const [bx, bz] = toWorld(...site[k + 1]!);
+    const len = Math.hypot(bx - ax, bz - az);
+    const dx = (bx - ax) / len;
+    const dz = (bz - az) / len;
+    const pieces = Math.max(1, Math.round(len / 3));
+    for (let p = 0; p < pieces; p++) {
+      const x0 = ax + dx * ((len * p) / pieces);
+      const z0 = az + dz * ((len * p) / pieces);
+      const x1 = ax + dx * ((len * (p + 1)) / pieces);
+      const z1 = az + dz * ((len * (p + 1)) / pieces);
+      const g0 = c.ground(x0, z0);
+      const g1 = c.ground(x1, z1);
+      for (const side of [1, -1]) {
+        S.quad([x0, g0 + 0.05, z0], [x1, g1 + 0.05, z1], [x1, g1 + 2.2, z1], [x0, g0 + 2.2, z0], SITE_COL.screen, [
+          -dz * side,
+          0,
+          dx * side,
+        ]);
+      }
+      S.box([x0, g0 + 1.2, z0], [dx, dz], [0.05, 1.2, 0.05], SITE_COL.post);
+    }
+    const hw = 0.2;
+    colliders.push([
+      [ax - dz * hw, az + dx * hw],
+      [bx - dz * hw, bz + dx * hw],
+      [bx + dz * hw, bz - dx * hw],
+      [ax + dz * hw, az - dx * hw],
+    ]);
+  }
+  return colliders;
+}
+
+/** Lattice-boom crawler crane: tracks, red house, counterweight, boom, pendants, hook. */
+function addCrawlerCrane(
+  S: TriBuilder,
+  base: [number, number],
+  tip: [number, number],
+  tipHeight: number,
+  ground: (x: number, z: number) => number,
+): void {
+  const g = ground(base[0], base[1]);
+  const hl = Math.hypot(tip[0] - base[0], tip[1] - base[1]);
+  const f: [number, number] = [(tip[0] - base[0]) / hl, (tip[1] - base[1]) / hl];
+  const side: [number, number] = [-f[1], f[0]];
+  const at = (a: number, s: number, y: number): V3 => [base[0] + f[0] * a + side[0] * s, y, base[1] + f[1] * a + side[1] * s];
+  // Tracks and carbody.
+  for (const s of [-2.6, 2.6]) S.box(at(0, s, g + 0.7), f, [4.6, 0.7, 0.65], SITE_COL.craneDark);
+  S.box(at(0, 0, g + 1.1), f, [2.2, 0.4, 2.0], SITE_COL.craneDark);
+  // House, cab and counterweight.
+  S.box(at(-0.8, 0, g + 3.1), f, [3.6, 1.6, 1.9], SITE_COL.crane, { bottom: true });
+  S.box(at(2.3, -2.4, g + 2.7), f, [1.2, 1.2, 0.6], COL.white, { faceHex: SITE_COL.craneDark });
+  S.box(at(-4.6, 0, g + 3.2), f, [1.0, 1.7, 2.3], SITE_COL.counterweight, { bottom: true });
+  // Boom: four chords tapering toward the tip, laced on every face.
+  const foot: V3 = at(2.6, 0, g + 3.6);
+  const end: V3 = [tip[0], g + tipHeight, tip[1]];
+  const axis = sub(end, foot);
+  const len = Math.hypot(axis[0], axis[1], axis[2]);
+  const e: V3 = [axis[0] / len, axis[1] / len, axis[2] / len];
+  const sv: V3 = normalize(cross(e, [0, 1, 0]));
+  const wv: V3 = normalize(cross(sv, e));
+  const corner = (t: number, k: number): V3 => {
+    const hw = 1.1 - 0.5 * t;
+    const cs = k === 0 || k === 3 ? -1 : 1;
+    const cw = k < 2 ? -1 : 1;
+    return [
+      foot[0] + axis[0] * t + (sv[0] * cs + wv[0] * cw) * hw,
+      foot[1] + axis[1] * t + (sv[1] * cs + wv[1] * cw) * hw,
+      foot[2] + axis[2] * t + (sv[2] * cs + wv[2] * cw) * hw,
+    ];
+  };
+  for (let k = 0; k < 4; k++) S.beam(corner(0, k), corner(1, k), 0.22, SITE_COL.crane);
+  const segs = Math.max(4, Math.round(len / 4));
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    for (let k = 0; k < 4; k++) {
+      const k1 = (k + 1) % 4;
+      S.beam(corner(t0, i % 2 ? k : k1), corner(t1, i % 2 ? k1 : k), 0.09, SITE_COL.crane);
+    }
+  }
+  // Gantry and pendant lines to the boom tip; hoist line and hook block.
+  const gantry: V3 = at(-3.6, 0, g + 11);
+  S.beam(at(-1.2, 0, g + 4.7), gantry, 0.3, SITE_COL.crane);
+  S.beam(at(-4.6, 0, g + 4.9), gantry, 0.3, SITE_COL.crane);
+  for (const s of [-0.5, 0.5]) {
+    const off: V3 = [sv[0] * s, 0, sv[2] * s];
+    S.beam([gantry[0] + off[0], gantry[1], gantry[2] + off[2]], [end[0] + off[0], end[1], end[2] + off[2]], 0.07, SITE_COL.craneDark);
+  }
+  const hookY = g + Math.max(14, tipHeight * 0.45);
+  S.beam([end[0], end[1] - 0.6, end[2]], [end[0], hookY, end[2]], 0.06, SITE_COL.craneDark);
+  S.box([end[0], hookY - 0.6, end[2]], f, [0.4, 0.6, 0.3], SITE_COL.crane, { bottom: true });
 }

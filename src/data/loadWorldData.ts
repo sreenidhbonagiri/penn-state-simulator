@@ -1,4 +1,4 @@
-import { removeDemolished } from './campusCorrections';
+import { clearConstructionSites, removeDemolished } from './campusCorrections';
 import type { GisSurfaces, LocatedProp, RecreationEquipment, RecreationEquipmentKind, RecreationFacilities } from './WorldData';
 import { applyRealisticHeights } from './buildingHeights';
 import { parseLidarHeights } from './lidarHeights';
@@ -141,6 +141,7 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
     // Optional: measured heights (applied when the campus is built).
   }
   removeDemolished(data);
+  clearConstructionSites(data);
   applyRealisticHeights(data);
   restoreCoveredRoads(data);
   try {

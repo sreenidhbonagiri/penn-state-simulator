@@ -1,4 +1,4 @@
-# Campus spatial realism: checkpoints A–D
+# Campus spatial realism: checkpoints A–E
 
 ## A. Official GIS audit
 
@@ -274,3 +274,59 @@ Before (`?facilities=0`) and after: [lots](./recreation/lots.jpg), [jeffrey](./r
 - The Jeffrey Field Soccer Complex building (OPP only, under construction in the 2025 imagery) keeps a type-based height and renders taller than it looks. This is left for checkpoint F.
 - The tennis complexes have only the gates where OPP walks meet their fences.
 
+
+## E. Beaver Stadium (spring 2025) and the Millennium cantilever
+
+**Campus reference date: spring 2025.** This is leaf-off, after the press box was felled on 4 January 2025. It matches the PASDA 2025 campus imagery and the OPP 2025/26 GIS layers behind checkpoints A–D. The PASDA layer metadata carries no acquisition date (it still says "PSU Campus Imagery 2022"), so the date comes from what the imagery shows: the West press box is gone, the new tower's steel is up, and two cranes are on site.
+
+Renovation sources:
+- Penn State Athletics, "Beaver Stadium press box felling set for Jan. 4" (2024-12-31).
+- Penn State Athletics, "Athletics unveils details on Beaver Stadium revitalization" (2025-02-13): the upper West stands come down in 2025, the lower bowl is replaced in 2026, and the work completes in 2027.
+
+Nothing of the unbuilt 2027 design is modelled.
+
+**Footprint check.** The OPP 2025/26 stadium outline and OSM r1637058 agree within 1 m: u −142…151 and v −126…116 in the field frame, where u runs toward the South end zone and v toward the West side. Collision stays on that outline.
+
+**Stadium changes** (`BeaverStadium.ts`):
+- Removed: the West sweep stand, the press box with its two light towers, and the West concourse slabs and stair towers.
+- The West lower bowl stays, with its open steel frame and raker beams exposed.
+- North, East and South are unchanged.
+
+**Construction site.** Positions are field-frame (u, v), read off the imagery:
+- **Site fence:** a 2.2 m screened fence from (−98.8, 84) round to (96.4, 83), open to the bowl. It is 6 runs of colliders.
+- **Graded dirt and gravel:** laid 0.3 m above the old lot and drives, and over the strip up to the bowl.
+- **Clearing:** `clearConstructionSites` drops everything the site replaced (`campusCorrections.ts`): trees, LiDAR crowns, props, painted lines, site walls and ground polygons centred inside the fence. The Police Command Post (OSM w435142183) stays.
+- **Tower steel:** 9 m bays and 5.5 m levels over u −72…29, v 81…125. It has 3–4 levels, one fewer on the back row, with steel deck on about half the lower bays and white seating rakers.
+- **Cranes:** two red lattice-boom crawler cranes. Crane 1 has its base at (−43.8, 128.3) and its boom over (−88.8, 116.5). Crane 2 has its base at (−9.7, 148.9) and its boom over (−6.6, 116.6). Both booms tip at 49 m, with pendants and a hook line.
+- **Laydown yards:** three yards of stacked beams on dunnage.
+
+Approximations:
+- Level count and heights come from shadows and photos, not drawings.
+- The crane tip height is estimated.
+- The exact bay layout of the new tower is not public.
+
+Before and after, same camera: [far (West, 70 m up)](./stadium/far.jpg), [West lot at the fence](./stadium/lot.jpg), [north-west approach](./stadium/nw.jpg), [from the field looking West](./stadium/bowl.jpg), [overhead](./stadium/site-top.jpg).
+
+**Millennium Science Complex.** These checks found no misplaced or oversized part, so the geometry is unchanged:
+
+| Check | Result |
+|---|---|
+| Plan vs 2025 imagery | The model's plan rings (wing outlines, enclosed ground floors, upper levels, the inner chamfer and the opening) were drawn over the imagery. Wing edges, both wing ends (the brick fin grids at Pollock Rd and Bigler Rd) and the square opening at the outer corner all fall within about 3 m. The dark bands inside the V are the wings' shadows. |
+| Orientation | The apex is the outer west corner. The wings run south-east and north-east from it. The cantilever and its garden opening sit at that corner, as in the imagery. |
+| Cantilever length | 51 m of open ground under each wing in the model. Rafael Viñoly Architects gives "47-meter (154-foot) cantilevers". The OSM ground-floor parts set the enclosure line, so the difference is within that data. |
+| Datum and slope | The plaza under the cantilever is flat to −0.24…+0.63 m about the datum. The soffit is at least 4.2 m above the ground everywhere. |
+| Infrastructure | Only footways run under the cantilever. The service drives touching the plan run into the Bigler Rd loading dock under the wing-end fins. Pollock Rd is 1.9 m beyond the wing end. |
+
+Validation:
+- The existing [millennium/](./millennium/) views still hold: approach, under, court, Pollock Rd, Bigler Rd and corner.
+- A walk and a bike ride from outside the west corner, under the cantilever, past the garden and into the courtyard finish without stopping.
+
+**Gameplay.**
+- Walking and cycling from the West lot toward the steel both stop at the fence (v 175.7 and 175.9; the fence is at 175.9).
+- A walk along the outside of the fence finishes.
+- The stadium, East Halls courts and Pollock routes end where they did in checkpoint D: the stadium outline, the tennis fence and the planter wall.
+
+**Performance.**
+- The site merges into the stadium's existing vertex-coloured meshes, so draw calls do not change.
+- Far West view: 2.1 ms, 206 calls, 1.08M triangles. West lot: 1.3 ms, 152 calls, 0.89M triangles. Both are in-app browser figures.
+- World build: 5.4 s.
