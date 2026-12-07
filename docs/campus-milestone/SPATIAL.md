@@ -360,7 +360,7 @@ Evaluated and left as they are:
 - **Grass:** already varies in patches.
 - **Lighting:** neutral tone mapping and the day/night system, untouched.
 - **Bloom or post effects:** none added.
-- **Camera FOV:** still the user's decision (55° vs 63°).
+- **Camera FOV:** 63° vertical, chosen over 55° at checkpoint G (the value already in use; `tests/cameraFov.test.ts` holds it).
 
 ### Building corrections (spring 2025 reference date)
 
