@@ -7,6 +7,8 @@ import {
   worldToChunk,
 } from '../chunk/ChunkGrid';
 import { pointInSolid, type PolygonFootprint } from '../Collision';
+import { CollisionSpatialIndex } from '../CollisionSpatialIndex';
+import { inLidarCoverage } from '../../data/lidarHeights';
 import { circleCollider } from './propColliders';
 import type { CampusMaterials } from '../materials';
 import type { TerrainSampler } from '../terrain/TerrainSampler';
@@ -248,6 +250,9 @@ export function generateVegetation(
     kind: CanopyKind;
     foliageColor: number;
     trunkScale: number;
+    /** Measured (LiDAR) top above ground and crown radius, when known. */
+    top?: number;
+    crown?: number;
   };
 
   const specs: TreeSpec[] = [];
@@ -287,14 +292,18 @@ export function generateVegetation(
       kind,
       foliageColor: palette[h % palette.length]!,
       trunkScale: 0.85 + (h % 5) * 0.06,
+      ...(tree.heightSource === 'lidar' ? { top: tree.height, crown: tree.crown } : {}),
     });
   }
 
   let generatedExtra = 0;
   const woods = data.areas.filter((a) => a.kind === 'wood');
+  const lidar = data.lidar;
   for (const wood of woods) {
     const ring = wood.polygon.outer;
     if (ring.length < 3) continue;
+    // Surveyed crowns (below) stand in for filler inside the LiDAR bounds.
+    if (inLidarCoverage(lidar, ring[0]![0]!, ring[0]![1]!)) continue;
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
@@ -383,6 +392,7 @@ export function generateVegetation(
       const pt = { x, z };
       if (!pointInSolid(pt, solid)) continue;
       placed += 1; // count area coverage even where a tree is skipped
+      if (inLidarCoverage(lidar, x, z)) continue;
       if (osmWoodSolids.some((fp) => pointInSolid(pt, fp))) continue;
       if (buildingSolids.some((fp) => pointInSolid(pt, fp))) continue;
       if (pointOnRoadOrPath(x, z, pathRoadSolids)) continue;
@@ -400,12 +410,74 @@ export function generateVegetation(
     }
   });
 
+  // Every crown the LiDAR found that OSM does not map: the real positions and
+  // sizes of street, lawn and woodland trees (Penn State OPP 2022 survey).
+  if (lidar && lidar.treetops.length) {
+    const buildingIndex = new CollisionSpatialIndex(buildingSolids, { cellSize: 32 });
+    const pavedIndex = new CollisionSpatialIndex(pathRoadSolids, { cellSize: 32 });
+    const hits = (index: CollisionSpatialIndex, pt: { x: number; z: number }) =>
+      index.query(pt, 0).some((fp) => pointInSolid(pt, fp));
+    lidar.treetops.forEach(([x, z, top, crown], i) => {
+      const pt = { x, z };
+      if (hits(buildingIndex, pt)) return;
+      if (hits(pavedIndex, pt)) return;
+      const r = hash01(x * 1.37 + z * 0.61 + 11);
+      const kind: CanopyKind = r < 0.2 ? 'cone' : r < 0.45 ? 'broad' : r < 0.55 ? 'vase' : r < 0.6 ? 'column' : 'round';
+      const autumn = kind !== 'cone' && hash01(x * 0.29 - z * 0.83) < 0.2;
+      const palette =
+        kind === 'cone'
+          ? [0x24502e, 0x2b5a33, 0x30613a, 0x214a2b]
+          : autumn
+            ? [0xd0702a, 0xd9a12e, 0xc65a24, 0xb8432a, 0xe0b23a, 0xc98a2a]
+            : [0x4d8a34, 0x5a963a, 0x3f7a30, 0x4a8638, 0x416f35, 0x3a6e2e];
+      specs.push({
+        id: `lidar-${i}`,
+        x,
+        z,
+        height: top,
+        kind,
+        foliageColor: palette[Math.floor(hash01(x * 2.1 + z * 3.7) * palette.length)]!,
+        trunkScale: 0.85 + hash01(z * 1.9 - x) * 0.2,
+        top,
+        crown,
+      });
+      generatedExtra += 1;
+    });
+  }
+
   const trunkColliders: PolygonFootprint[] = [];
   const trunkGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
   const canopyGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
   for (const kind of CANOPY_KINDS) {
     trunkGeos[kind] = makeTrunk(kind);
     canopyGeos[kind] = pickCanopy(kind);
+  }
+  // Unit-canopy top, to fit a measured tree top exactly.
+  const canopyTop = {} as Record<CanopyKind, number>;
+  const canopyBottom = {} as Record<CanopyKind, number>;
+  // Far crowns: one smooth 80-triangle mass filling the same bounds, swapped
+  // in beyond the full-detail vegetation range (World.applyDetailDistances).
+  const farCanopyGeos = {} as Record<CanopyKind, THREE.BufferGeometry>;
+  for (const kind of CANOPY_KINDS) {
+    canopyGeos[kind].computeBoundingBox();
+    const box = canopyGeos[kind].boundingBox!;
+    canopyTop[kind] = box.max.y;
+    canopyBottom[kind] = box.min.y;
+    const far = new THREE.IcosahedronGeometry(1, 1);
+    far.deleteAttribute('uv');
+    const size = box.getSize(new THREE.Vector3()).multiplyScalar(0.47);
+    const centre = box.getCenter(new THREE.Vector3());
+    far.scale(size.x, size.y, size.z);
+    far.translate(centre.x, centre.y, centre.z);
+    // Normals of the unit sphere, squashed like the crown: soft shading.
+    const pos = far.getAttribute('position');
+    const nor = far.getAttribute('normal');
+    const n = new THREE.Vector3();
+    for (let k = 0; k < pos.count; k++) {
+      n.set((pos.getX(k) - centre.x) / size.x ** 2, (pos.getY(k) - centre.y) / size.y ** 2, (pos.getZ(k) - centre.z) / size.z ** 2).normalize();
+      nor.setXYZ(k, n.x, n.y, n.z);
+    }
+    farCanopyGeos[kind] = far;
   }
 
   // Bucket by geographic chunk + canopy variant so frustum culling works.
@@ -452,7 +524,7 @@ export function generateVegetation(
     trunks.userData.chunkKey = chunkPart;
     canopies.userData.chunkKey = chunkPart;
     trunks.userData.detailRole = 'vegetation';
-    canopies.userData.detailRole = 'vegetation';
+    canopies.userData.detailRole = 'vegetationNear';
 
     let minX = Infinity;
     let minY = Infinity;
@@ -465,23 +537,44 @@ export function generateVegetation(
       const groundY = terrain.sample(spec.x, spec.z);
       // Full, low crowns: short trunks under big rounded canopies.
       const shape = SHAPE[kind];
-      const trunkHeight = spec.height * shape.trunk * spec.trunkScale;
-      const canopyRadius = Math.max(1.1, spec.height * shape.radius);
+      let height = spec.height;
+      if (spec.top !== undefined) {
+        // Measured: size the tree so its crown top meets the surveyed
+        // height, keeping the species' crown proportions.
+        const perUnit = shape.trunk * spec.trunkScale + shape.radius * (shape.lift + shape.tall * canopyTop[kind]);
+        height = spec.top / perUnit;
+      }
+      let trunkHeight = height * shape.trunk * spec.trunkScale;
+      const canopyRadius = Math.max(1.1, height * shape.radius);
+      // Surveyed crown width, within reason for the species shape.
+      const spread = spec.crown !== undefined ? Math.min(1.35, Math.max(0.75, spec.crown / canopyRadius)) : 1;
+      let canopyY = groundY + trunkHeight + canopyRadius * shape.lift;
+      let crownTall = canopyRadius * shape.tall;
+      if (spec.top !== undefined) {
+        // Campus trees are limbed up: the crown keeps clear of a walker
+        // (and the follow camera) and spans clearance..surveyed top.
+        const clear = Math.min(3, spec.top * 0.3);
+        const bottom = canopyY + crownTall * canopyBottom[kind] - groundY;
+        if (bottom < clear) {
+          crownTall = (spec.top - clear) / (canopyTop[kind] - canopyBottom[kind]);
+          canopyY = groundY + spec.top - crownTall * canopyTop[kind];
+          trunkHeight = Math.max(trunkHeight, clear + (spec.top - clear) * 0.25);
+        }
+      }
       const lean = (hash01(spec.x * 12.3 + spec.z * 7.1) - 0.5) * 0.1;
       const yaw = hash01(spec.x * 3.1 + spec.z) * Math.PI * 2;
 
       position.set(spec.x, groundY, spec.z);
       quaternion.setFromEuler(new THREE.Euler(lean, yaw, 0, 'YXZ'));
-      const girth = spec.trunkScale * Math.max(1, spec.height / 9);
+      const girth = spec.trunkScale * Math.max(1, height / 9);
       scale.set(girth, trunkHeight, girth);
       matrix.compose(position, quaternion, scale);
       trunks.setMatrixAt(i, matrix);
       // Bole base radius 0.22 m in the unit trunk, scaled by girth.
       trunkColliders.push(circleCollider(`trunk:${spec.id}`, spec.x, spec.z, Math.max(0.15, 0.2 * girth), groundY + trunkHeight));
 
-      const canopyY = groundY + trunkHeight + canopyRadius * shape.lift;
       position.set(spec.x, canopyY, spec.z);
-      scale.set(canopyRadius, canopyRadius * shape.tall, canopyRadius);
+      scale.set(canopyRadius * spread, crownTall, canopyRadius * spread);
       matrix.compose(position, quaternion, scale);
       canopies.setMatrixAt(i, matrix);
       // Small per-tree hue / value jitter on top of the species green.
@@ -491,10 +584,10 @@ export function generateVegetation(
       canopies.setColorAt(i, tint);
       treeCount += 1;
 
-      minX = Math.min(minX, spec.x - canopyRadius);
-      maxX = Math.max(maxX, spec.x + canopyRadius);
-      minZ = Math.min(minZ, spec.z - canopyRadius);
-      maxZ = Math.max(maxZ, spec.z + canopyRadius);
+      minX = Math.min(minX, spec.x - canopyRadius * spread);
+      maxX = Math.max(maxX, spec.x + canopyRadius * spread);
+      minZ = Math.min(minZ, spec.z - canopyRadius * spread);
+      maxZ = Math.max(maxZ, spec.z + canopyRadius * spread);
       minY = Math.min(minY, groundY);
       maxY = Math.max(maxY, canopyY + canopyRadius * 1.5);
     });
@@ -511,12 +604,25 @@ export function generateVegetation(
     canopies.boundingSphere = sphere;
     group.add(trunks);
     group.add(canopies);
+    // Same instances (matrices and tints shared), low-poly crown.
+    const far = new THREE.InstancedMesh(farCanopyGeos[kind], foliage, list.length);
+    far.instanceMatrix = canopies.instanceMatrix;
+    if (canopies.instanceColor) far.instanceColor = canopies.instanceColor;
+    far.name = `TreeFarCanopies_${chunkPart}`;
+    far.castShadow = true;
+    far.receiveShadow = true;
+    far.boundingSphere = sphere.clone();
+    far.userData.chunkKey = chunkPart;
+    far.userData.detailRole = 'vegetationFar';
+    far.visible = false;
+    group.add(far);
   }
 
   group.userData.disposeFoliageMats = () => {
     for (const mat of foliageMats.values()) mat.dispose();
     foliageMats.clear();
     for (const geo of Object.values(canopyGeos)) geo.dispose();
+    for (const geo of Object.values(farCanopyGeos)) geo.dispose();
     for (const geo of Object.values(trunkGeos)) geo.dispose();
   };
 

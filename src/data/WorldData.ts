@@ -2,7 +2,7 @@
 
 export const WORLD_DATA_SCHEMA_VERSION = 1;
 
-export type HeightSource = 'explicit' | 'levels' | 'building_type';
+export type HeightSource = 'explicit' | 'levels' | 'building_type' | 'lidar';
 export type WidthSource = 'tag' | 'highway_default' | 'default';
 
 export interface Vec2Tuple {
@@ -71,8 +71,10 @@ export interface WorldTree {
   x: number;
   z: number;
   height: number;
-  heightSource: 'explicit' | 'default';
+  heightSource: 'explicit' | 'default' | 'lidar';
   tags: Record<string, string>;
+  /** Measured crown radius (m), from the campus LiDAR. */
+  crown?: number;
 }
 
 export interface WorldLandmark {
@@ -168,6 +170,23 @@ export interface WorldData {
   gisSurfaces?: GisSurfaces;
   /** OSM-located props (bollards, bike parking) from osm-props.json. */
   props?: LocatedProp[];
+  /** Measured heights from the Penn State campus LiDAR (lidar-heights.json). */
+  lidar?: LidarHeights;
+}
+
+/**
+ * Heights measured from the Penn State OPP 2022 campus LiDAR
+ * (tools/geo/lidar_derive.py). Applied by applyLidarHeights.
+ */
+export interface LidarHeights {
+  /** Local bounds the survey covers. */
+  coverage: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Building id -> roof height (m) above the footprint base. */
+  buildings: Record<string, number>;
+  /** OSM tree id -> [height, crown radius] (m). */
+  trees: Record<string, [number, number]>;
+  /** Unmapped crowns: [x, z, height, crown radius]. */
+  treetops: Array<[number, number, number, number]>;
 }
 
 export interface GisSurfacePolygon {

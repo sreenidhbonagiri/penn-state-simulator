@@ -1,6 +1,7 @@
 import { removeDemolished } from './campusCorrections';
 import type { GisSurfaces, LocatedProp } from './WorldData';
 import { applyRealisticHeights } from './buildingHeights';
+import { parseLidarHeights } from './lidarHeights';
 import { restoreCoveredRoads } from './coveredRoads';
 import {
   WORLD_DATA_SCHEMA_VERSION,
@@ -122,6 +123,16 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
     if (props.ok) attachProps(data, await props.json());
   } catch {
     // Optional: located bollards and bike racks.
+  }
+  // `?lidar=0` keeps the estimated heights (for side-by-side checks).
+  const lidarOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('lidar') === '0';
+  try {
+    if (lidarOff) throw new Error('lidar off');
+    const lidar = await fetch(url.replace(/world\.json$/, 'lidar-heights.json'));
+    const parsed = lidar.ok ? parseLidarHeights(await lidar.json()) : null;
+    if (parsed) data.lidar = parsed;
+  } catch {
+    // Optional: measured heights (applied when the campus is built).
   }
   removeDemolished(data);
   applyRealisticHeights(data);

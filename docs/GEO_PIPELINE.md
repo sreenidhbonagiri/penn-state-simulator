@@ -134,7 +134,46 @@ gitignored cache and baked offline. The browser never calls the service.
   - Blue-light emergency phones come from OPP "Improvements" points and go into `gis-surfaces.json` (`points`).
   - OSM bollards and bike parking are baked by `.venv/bin/python -m tools.geo props --region main-campus` into `public/data/osm-props.json` (ODbL).
   - Site walls are drawn from the `walls` outlines, with heights taken from the terrain (see `src/world/campus/SiteWalls.ts`).
-- **Campus LiDAR** (PASDA dataset 5045, 2022): not downloaded. It is in PA State Plane, US feet, and is marked "planning purposes only". Its use constraints also ask for annual notification. It is the candidate source for building and canopy heights.
+### Campus LiDAR (PASDA dataset 5045)
+
+Building and tree heights come from the Penn State OPP 2022 campus LiDAR (Woolpert, flown April 2022).
+
+- **Source:** `https://www.pasda.psu.edu/download/psu_opp/2022Orthophotos/LIDAR/las/`, 278 tiles of 2,500 ft. The 16 tiles over the terrain bounds are about 7.1 GB.
+  - Tile names are YMax/100 followed by XMin/100, in feet.
+  - Campus tiles: rows 2300, 2325, 2350 and 2375; columns 19325, 19350, 19375 and 19400.
+- **Format:** LAS 1.4, point format 6. Coordinates are NAD83(2011) / Pennsylvania North (US feet, EPSG 6563), with NAVD88 heights in US feet.
+  - Classes: 1 unclassified, 2 ground, 3–5 vegetation, 6 building, 7 and 18 noise.
+  - Density is about 18 points per m².
+- **Binning** (`tools/geo/lidar_grid.py`, numpy and pyproj only):
+  - Each tile is projected to local metres. There is no datum shift, which matches the OPP layers.
+  - Points are binned into 1 m grids over the terrain bounds: mean ground, and the highest building, vegetation and unclassified returns.
+  - The script is run with `python -I` because tiles are downloaded files. Each tile is deleted after binning, so only one is on disk at a time.
+- **Checks:**
+  - LiDAR ground sits 5 cm (median) above the USGS 3DEP terrain.
+  - Building returns match the footprints at IoU 0.81, and the best shift is 0.5 m, under one cell.
+- **Deriving** (`tools/geo/lidar_derive.py`) writes `public/data/lidar-heights.json`:
+  - **Buildings:** the median building return inside the outline (shrunk by 0.6 m), above the base the simulator uses. Coverage must be at least 30 %.
+  - **Mapped OSM trees:** the highest canopy within 3 m, plus a crown radius.
+  - **Every other crown:** local maxima of the smoothed canopy height model, at least 4 m tall. The search window grows with height (5, 7 and 9 m).
+    - Tallest crowns are kept first. A crown within half its radius (at least 2.5 m) of one already kept is dropped, which removes flat-crown ties.
+    - A crown centred over pavement, courts or a roof keeps its trunk at the nearest free point within 3 m. If there is none, it is dropped: street trees overhang walks and kerbs.
+
+```bash
+# per tile (network, then offline), deleting each LAS afterwards
+curl -sS --fail -C - -o TILES/<name>.las https://www.pasda.psu.edu/download/psu_opp/2022Orthophotos/LIDAR/las/<name>.las
+.venv/bin/python -I tools/geo/lidar_grid.py SCRATCH/acc.npz TILES/<name>.las </dev/null && rm TILES/<name>.las
+.venv/bin/python -I tools/geo/lidar_derive.py SCRATCH/acc.npz SCRATCH/report.json </dev/null
+```
+
+- **Runtime** (`src/data/lidarHeights.ts`, applied at the start of `createCampusWorld`):
+  - Measured roofs replace the storey and type estimates.
+  - Hand-built landmarks and their parts keep their modelled heights, as do `building=roof` canopies.
+  - Mapped trees take their measured height and crown.
+  - Every other crown becomes a tree, except on roofs and paving. Inside the survey bounds these replace the procedural woods filler.
+  - Measured trees are sized so the crown top meets the surveyed height and the crown spans the measured width (0.75–1.35× the species shape). Crowns start at least 3 m up (30 % of the height for small trees), clear of a walker and the follow camera.
+  - Beyond the full vegetation range (160 m), crowns switch to an 80-triangle stand-in that shares the instance data.
+  - `?lidar=0` loads the estimated heights, for side-by-side checks.
+- **Licensing:** the data is marked "planning purposes only", carries the same annual-notification clause as the OPP layers, and has no clear redistribution grant. The derived file therefore stays separate, like `gis-surfaces.json`: deleting it restores the estimated heights.
 
 ## TypeScript
 

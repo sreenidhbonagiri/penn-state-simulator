@@ -16,9 +16,9 @@
 **Other sources.**
 - **2025 aerial imagery service:** `exportTilesAllowed` is false. It is used only as a desktop reference and is never shipped.
 - **Campus LiDAR 2022** (dataset 5045):
-  - PA State Plane, US feet, LAS 1.2, 0.5 m nominal pulse spacing.
+  - PA State Plane, US feet, LAS 1.4, about 18 points per m².
   - Marked "planning purposes only", with the same annual-notification clause.
-  - **Not downloaded:** it needs your go-ahead (see open items).
+  - Downloaded with your go-ahead and used for heights (see "LiDAR heights" below).
 
 **Comparison with OSM** (main-campus box):
 
@@ -122,7 +122,6 @@ Median of 25 synchronous renders, 2048×1536, High preset, in the in-app browser
 
 ## Open items
 
-- **LiDAR (dataset 5045):** building heights and tree canopy. This needs a download (multi-GB LAS tiles), so I will ask before fetching.
 - **Concrete joints:** GIS walks have no centre line, so sawn joints are off on them. The material and tone are unchanged.
 - **Steps:** OPP steps polygons are drawn flat (concrete). Risers are not modelled yet.
 
@@ -172,3 +171,52 @@ Retaining walls therefore show their full drop, and freestanding walls stand at 
 - Geometry memory stays at 403 MB.
 - World build is 7.2 → 7.7 s.
 - Colliders: 8,249 props on top of the buildings.
+
+## LiDAR heights (buildings and trees)
+
+Source: Penn State OPP 2022 campus LiDAR (PASDA dataset 5045, flown by Woolpert in April 2022). Method: [GEO_PIPELINE.md](../GEO_PIPELINE.md#campus-lidar-pasda-dataset-5045).
+- The 16 tiles (7.1 GB) were downloaded one at a time, binned into 1 m grids and deleted. They cover 98.9 % of the terrain.
+- The derived file `public/data/lidar-heights.json` (550 KB) sits beside `gis-surfaces.json` and has the same licence caveat.
+
+**Alignment.**
+- LiDAR ground sits 5 cm (median) above the USGS terrain.
+- Building returns match the footprints (IoU 0.81) with no measurable shift.
+
+**Buildings.**
+- 563 outlines measured, 482 applied. The rest are hand-built landmarks and their parts, canopies, and stacked part compositions.
+- 74 outlines have under 30 % return coverage, mostly greenhouses and buildings built since 2022 (ECoRE, the East Classroom Building, the Indoor Practice Structure). They keep their estimates.
+- Type guesses were the largest errors. "University" buildings defaulted to 17.5 m, but sheds, barns and warehouses measure 3–8 m. The ten-storey East Halls towers (Tener, Pinchot, Sproul, Brumbaugh) measure about 30 m, against 33–34 m from storey counts. Holuba Hall measures 18.6 m, up from one storey.
+
+**Trees.**
+- 612 mapped OSM trees take their measured height and crown.
+- 17,612 more crowns are real tree positions: street trees, lawn trees and woods. Inside the survey they replace the procedural woods filler (about 4,500 trees).
+- Duplicate crowns were suppressed. Trunks under crowns that overhang pavement were moved to the nearest unpaved point (1,146 trees), or dropped where none was within 3 m (547).
+- About 17,800 trees render in total, against 5,200 before.
+
+Before (`?lidar=0`) and after, same view:
+- **Measured buildings:** [tener](./lidar/tener.jpg), [holuba](./lidar/holuba.jpg), [procure](./lidar/procure.jpg), [wartik](./lidar/wartik.jpg).
+- **Street, lawn and wood trees:** [brick](./lidar/brick.jpg), [c1](./lidar/c1.jpg), [e1](./lidar/e1.jpg), [wood](./lidar/wood.jpg).
+- **Stadium, a protected landmark (unchanged):** [stadlot](./lidar/stadlot.jpg).
+
+**Gameplay.** The scripted walk and bike routes match the baseline at the stadium, on Pollock Road and at the East Halls courts. The c1 straight-line route across the lawn now stops at a measured tree trunk, a real obstacle.
+- No ground sinking, and the step height is unchanged.
+- Crowns start at least 3 m up, so the student and the follow camera stay clear under trees.
+
+**Performance** (back to back in the in-app browser, `?lidar=0` against LiDAR):
+
+| View | Estimates: ms / draw calls / triangles | LiDAR: ms / draw calls / triangles |
+|---|---|---|
+| stadium lot | 8.7 / 346 / 1.15M | 11.0 / 456 / 1.35M |
+| Pollock Rd brick | 11.1 / 632 / 2.04M | 14.0 / 743 / 2.58M |
+| c1 | 10.4 / 539 / 1.82M | 14.3 / 636 / 2.31M |
+| e1 | 8.9 / 439 / 1.39M | 13.4 / 566 / 1.98M |
+
+- Geometry: 406 → 419 MB. World build is unchanged (about 9 s).
+- Prop colliders: 8,249 → 20,834.
+- About 3,000 more trees fall inside the vegetation range, which accounts for the extra draw calls.
+- The 80-triangle far crowns roughly halved the first cost (+50 % frame time without them).
+- **Left for checkpoint G:** merging tree buckets per chunk, to cut about 100 draw calls.
+
+**Not covered.**
+- **Survey date:** the LiDAR predates April 2022. Buildings built since then keep their estimates. Trees removed since then may still stand, except where a building now stands.
+- **Species:** no leaf-on or species data. Crown shapes and colours are assigned per tree, as before.

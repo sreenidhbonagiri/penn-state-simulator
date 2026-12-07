@@ -277,6 +277,11 @@ export class World {
         void full;
       } else if (role === 'vegetation') {
         obj.visible = dist <= distances.vegetationReduced;
+      } else if (role === 'vegetationNear') {
+        obj.visible = dist <= Math.min(distances.vegetationFull, distances.vegetationReduced);
+      } else if (role === 'vegetationFar') {
+        // Low-poly crowns between the full and reduced vegetation ranges.
+        obj.visible = dist > Math.min(distances.vegetationFull, distances.vegetationReduced) && dist <= distances.vegetationReduced;
       } else if (role === 'surface') {
         // Ground surface pieces: range by class (narrow paths drop before
         // roads and fields), scaled by the preset (High keeps 1.0).

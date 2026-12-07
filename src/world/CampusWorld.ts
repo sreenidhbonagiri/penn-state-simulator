@@ -20,6 +20,11 @@ import { TerrainSampler } from './terrain/TerrainSampler';
 import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
 import { CollisionSpatialIndex } from './CollisionSpatialIndex';
 import { buildSiteWalls } from './campus/SiteWalls';
+import { applyLidarHeights } from '../data/lidarHeights';
+import type { WorldBuilding } from '../data/WorldData';
+import { LANDMARK_BUILDERS } from './campus/landmarks/LandmarkRegistry';
+import { BUILDING_STYLE_OVERRIDES } from './campus/architecture/StyleRegistry';
+import { isOldMainReplacedBuilding } from './campus/landmarks/OldMain';
 
 export interface CampusBuildStats {
   buildingsRendered: number;
@@ -41,6 +46,8 @@ export interface CampusBuildStats {
   collisionFootprints: number;
   /** Small colliders: furniture, located props, trunks, site walls. */
   propColliders: number;
+  /** Buildings and mapped trees given measured LiDAR heights. */
+  lidar: { buildings: number; trees: number };
   triangleEstimate: number;
   terrainTriangles: number;
   terrainChunks: number;
@@ -206,6 +213,20 @@ function pathRoadSolids(data: WorldData): PolygonFootprint[] {
   return solids;
 }
 
+/** Ids of hand-modelled landmarks, whose heights the LiDAR must not change. */
+const HAND_BUILT_IDS = new Set<string>([
+  ...Object.keys(LANDMARK_BUILDERS),
+  ...Object.entries(BUILDING_STYLE_OVERRIDES)
+    .filter(([, o]) => o.landmark)
+    .map(([id]) => id),
+]);
+
+/** True for a hand-built landmark outline or one of its parts. */
+export function isHandBuiltLandmark(b: WorldBuilding): boolean {
+  if (HAND_BUILT_IDS.has(b.id) || (b.parentId !== null && HAND_BUILT_IDS.has(b.parentId))) return true;
+  return isOldMainReplacedBuilding(b, 'w35026793');
+}
+
 export interface CampusWorldOptions {
   /** When false, use Phase-4 plain extrusions (?style=basic). Default true. */
   detailedBuildings?: boolean;
@@ -223,6 +244,7 @@ export function createCampusWorld(
 ): CampusWorldResult {
   const detailedBuildings = options.detailedBuildings !== false;
   const debugWindows = options.debugWindows === true;
+  const lidarApplied = applyLidarHeights(data, isHandBuiltLandmark);
   const materials = createCampusMaterials();
   const root = new THREE.Group();
   root.name = 'CampusWorld';
@@ -350,6 +372,7 @@ export function createCampusWorld(
     treesSkipped: vegetation.skipped,
     collisionFootprints: buildings.collisionFootprints.length,
     propColliders: propColliders.length,
+    lidar: lidarApplied,
     triangleEstimate: buildings.triangleEstimate + terrainMesh.triangleCount,
     terrainTriangles: terrainMesh.triangleCount,
     terrainChunks: terrainMesh.chunkCount,

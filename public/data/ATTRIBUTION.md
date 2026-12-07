@@ -18,3 +18,11 @@ If you redistribute this derived database, do so under ODbL and keep this attrib
 - The data is provided as is. Penn State OPP's use constraints allow translating and adding value for use on the user's own hardware, and ask for annual notice of customizing work.
 - Public redistribution is not clearly granted, so confirm it with OPP before publishing a build that includes this file.
 - `world.json` contains no OPP-derived features.
+
+## Penn State OPP campus LiDAR
+
+`lidar-heights.json` holds measured building roof heights, tree heights and crown positions. They are derived from the Penn State Office of Physical Plant 2022 campus LiDAR (PASDA dataset 5045, flown by Woolpert in April 2022).
+
+- The data is provided as is, for planning purposes only.
+- Penn State asks to be notified annually of customizing work.
+- Public redistribution is not clearly granted, so confirm it with OPP before publishing a build that includes this file. Deleting it restores the estimated heights.
