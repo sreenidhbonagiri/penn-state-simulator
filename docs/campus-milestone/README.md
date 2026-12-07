@@ -12,7 +12,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | 4. Façade pass | `1e4a545` | [facades/](./facades/): central (c1, c2), east (e1, e2) and west (w1, w2) routes. The ordinary street comparison is **c1** (Pollock Road at Pond Lab) |
 | E. Beaver Stadium, spring 2025 | `69d0b2a` | [stadium/](./stadium/): far, West lot, north-west approach, from the field, overhead. Reference date and Millennium checks: [SPATIAL.md §E](./SPATIAL.md) |
 | E. Millennium wing ends | `91654c6` | [millennium/](./millennium/) end-pollock, end-pollock-south, end-dock: fins pulled back to the OPP wall line |
-| F. Architectural depth and atmosphere | this commit | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
+| F. Architectural depth and atmosphere | `d94bbe5` | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
 
 ## Gameplay checks (bounded browser runs)
 
