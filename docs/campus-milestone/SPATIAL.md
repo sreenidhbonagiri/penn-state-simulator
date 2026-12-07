@@ -275,7 +275,7 @@ Before (`?facilities=0`) and after: [lots](./recreation/lots.jpg), [jeffrey](./r
 - The tennis complexes have only the gates where OPP walks meet their fences.
 
 
-## E. Beaver Stadium (spring 2025) and the Millennium cantilever
+## E. Beaver Stadium (spring 2025) and the Millennium Science Complex
 
 **Campus reference date: spring 2025.** This is leaf-off, after the press box was felled on 4 January 2025. It matches the PASDA 2025 campus imagery and the OPP 2025/26 GIS layers behind checkpoints A–D. The PASDA layer metadata carries no acquisition date (it still says "PSU Campus Imagery 2022"), so the date comes from what the imagery shows: the West press box is gone, the new tower's steel is up, and two cranes are on site.
 
@@ -307,19 +307,27 @@ Approximations:
 
 Before and after, same camera: [far (West, 70 m up)](./stadium/far.jpg), [West lot at the fence](./stadium/lot.jpg), [north-west approach](./stadium/nw.jpg), [from the field looking West](./stadium/bowl.jpg), [overhead](./stadium/site-top.jpg).
 
-**Millennium Science Complex.** These checks found no misplaced or oversized part, so the geometry is unchanged:
+**Millennium Science Complex.** The projecting section was the brick fin frames at the two wing ends, not the corner cantilever:
+- The OSM outline (r5760727) runs 7.9 m past the Penn State OPP 2025/26 footprint (building 0038001) at Pollock Rd (a 143.5 vs 135.6) and 6.3 m past it at the Bigler Rd loading dock (b 175.5 vs 169.2). The plan coordinates (a, b) run along the two outer walls from the outer corner.
+- The fins were built across that extra strip, from the ground up to the second floor line. At Pollock Rd they covered the whole OPP brick sidewalk (a 135.2–141.8) and reached 1.7 m into the road. At the other end they stood in the dock drive (b 170.6–177.8).
+- The fins are now 1.8 m brick piers straddling the OPP end walls (0.8 m in, 1.0 m out), still tied by a beam at the last floor line. The sidewalk and the drive beyond are open.
+- `MS_WING_END` in `MillenniumScience.ts` holds the OPP end lines.
+
+The rest of the model checked out and is unchanged:
 
 | Check | Result |
 |---|---|
-| Plan vs 2025 imagery | The model's plan rings (wing outlines, enclosed ground floors, upper levels, the inner chamfer and the opening) were drawn over the imagery. Wing edges, both wing ends (the brick fin grids at Pollock Rd and Bigler Rd) and the square opening at the outer corner all fall within about 3 m. The dark bands inside the V are the wings' shadows. |
+| Plan vs 2025 imagery | The model's plan rings (wing outlines, enclosed ground floors, upper levels, the inner chamfer and the opening) were drawn over the imagery. Wing edges and the square opening fall within about 3 m. The dark bands inside the V are the wings' shadows. |
 | Orientation | The apex is the outer west corner. The wings run south-east and north-east from it. The cantilever and its garden opening sit at that corner, as in the imagery. |
 | Cantilever length | 51 m of open ground under each wing in the model. Rafael Viñoly Architects gives "47-meter (154-foot) cantilevers". The OSM ground-floor parts set the enclosure line, so the difference is within that data. |
 | Datum and slope | The plaza under the cantilever is flat to −0.24…+0.63 m about the datum. The soffit is at least 4.2 m above the ground everywhere. |
-| Infrastructure | Only footways run under the cantilever. The service drives touching the plan run into the Bigler Rd loading dock under the wing-end fins. Pollock Rd is 1.9 m beyond the wing end. |
+| Infrastructure | Only footways run under the cantilever. |
 
 Validation:
-- The existing [millennium/](./millennium/) views still hold: approach, under, court, Pollock Rd, Bigler Rd and corner.
-- A walk and a bike ride from outside the west corner, under the cantilever, past the garden and into the courtyard finish without stopping.
+- Before and after: [Pollock Rd looking along the wing end](./millennium/end-pollock.jpg), [Pollock Rd from the north](./millennium/end-pollock-south.jpg), [Bigler Rd dock drive](./millennium/end-dock.jpg). The other [millennium/](./millennium/) views still hold.
+- Walking and cycling along the Pollock sidewalk past the wing end now go straight through.
+- The dock drive reaches the end wall.
+- A walk from outside the west corner, under the cantilever, past the garden and into the courtyard finishes.
 
 **Gameplay.**
 - Walking and cycling from the West lot toward the steel both stop at the fence (v 175.7 and 175.9; the fence is at 175.9).

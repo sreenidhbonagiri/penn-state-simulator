@@ -40,11 +40,20 @@ const ROOF = 3 * FLOOR; // 17.4
 const PARAPET = ROOF + 0.9;
 const PENT_TOP = PARAPET + 3.4;
 
-/** Wing widths and ends (OSM). */
+/** Wing widths (OSM). */
 const W1_W = 35.8;
 const W2_W = 36.1;
-const W1_END = 143.5;
-const W2_END = 175.5;
+/**
+ * Wing end walls from the Penn State OPP 2025/26 footprint (0038001): 135.6
+ * at Pollock Road and 169.2 at the Bigler Road loading dock. The OSM outline
+ * runs on to 143.5 and 175.5, which put the brick fin frames across the
+ * Pollock sidewalk and into the road, and across the dock drive; the OPP
+ * planimetric pavement there is open sidewalk and drive.
+ */
+export const MS_WING_END: readonly [number, number] = [135.6, 169.2];
+/** Fin piers straddle each end wall (depth out of the wall, depth into it). */
+const FIN_OUT = 1.0;
+const FIN_IN = 0.8;
 /** Enclosed ground floor (OSM 0-2 m parts). */
 const W1_GF: [number, number] = [51.1, 128.9];
 const W2_GF: [number, number] = [50.7, 168.4];
@@ -472,20 +481,21 @@ export function createMillenniumLandmark(ctx: LandmarkContext): LandmarkResult {
     heightLid(white, ring, [], () => base + 22.4, 'up');
   }
 
-  // Brick fin frames across the wing ends, tied by a beam at the last floor line.
+  // Brick fin piers on the wing end walls, tied by a beam at the last floor
+  // line. They stand on the OPP wall line and stop 1 m out from it, so the
+  // Pollock sidewalk and the dock drive beyond stay open.
   const extraCollision: number[][][] = [];
   const finTop = [2 * FLOOR, FLOOR];
   for (const wing of [0, 1]) {
-    const d0 = wing === 0 ? 136.8 : 169.0;
-    const d1 = wing === 0 ? W1_END : W2_END;
-    const startBeam = wing === 0 ? L2_END[0] : W2_GF[1];
+    const d0 = MS_WING_END[wing]! - FIN_IN;
+    const d1 = MS_WING_END[wing]! + FIN_OUT;
     for (const [s0, s1] of FIN_STRIPS) {
       const ring = wing === 0 ? rect(d0, d1, s0!, s1!) : rect(s0!, s1!, d0, d1);
       plainRing(out.brick, ring, flat(base - footOf(ring)), base + finTop[wing]!);
       heightLid(out.brick, ring, [], () => base + finTop[wing]!, 'up');
       extraCollision.push(ring.map(([a, b]) => msW(a, b)));
     }
-    const beam = wing === 0 ? rect(startBeam, d1, 0, W1_W) : rect(0, W2_W, startBeam, d1);
+    const beam = wing === 0 ? rect(d0, d1, 0, W1_W) : rect(0, W2_W, d0, d1);
     plainRing(out.brick, beam, flat(base + finTop[wing]! - 0.8), base + finTop[wing]!);
     heightLid(out.brick, beam, [], () => base + finTop[wing]!, 'up');
     heightLid(soffit, beam, [], () => base + finTop[wing]! - 0.8, 'down');
