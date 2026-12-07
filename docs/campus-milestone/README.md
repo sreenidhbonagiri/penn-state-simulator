@@ -13,6 +13,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | E. Beaver Stadium, spring 2025 | `69d0b2a` | [stadium/](./stadium/): far, West lot, north-west approach, from the field, overhead. Reference date and Millennium checks: [SPATIAL.md §E](./SPATIAL.md) |
 | E. Millennium wing ends | `91654c6` | [millennium/](./millennium/) end-pollock, end-pollock-south, end-dock: fins pulled back to the OPP wall line |
 | F. Architectural depth and atmosphere | `d94bbe5` | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
+| G. Integration and performance | _this commit_ | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
 
 ## Gameplay checks (bounded browser runs)
 
@@ -20,6 +21,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 - **Westgate:** the east-to-west run goes from outside the south front, up the entrance steps, across the hall, up the grand stair (5.67 → 8.93 m) and over the bridge to the west ramp, with no stuck events. The west-to-east run returns to the hall door. The café counter, the stair balustrades (from the floor), the deck-edge glass, the glazed front and both bridge sides block movement. A walk along N. Atherton St under the bridge is clear.
 - **ECoRE:** the walk from Westgate reaches the plaza. The façade and the entrance front block movement. The footway across the plaza is open.
 - **Oswald Tower site:** you can walk across it between Burrowes and Pond Lab.
+- **Checkpoint G routes:** central campus, Pollock Road, East Halls, Westgate (including the interior) and the athletic district to Beaver Stadium, on foot and by bike. Details in [SPATIAL.md §G](./SPATIAL.md).
 
 ## Where the details came from
 

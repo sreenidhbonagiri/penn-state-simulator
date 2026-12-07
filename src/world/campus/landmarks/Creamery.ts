@@ -204,7 +204,12 @@ export function createCreameryLandmark(
     seen.add(obj.geometry);
     obj.geometry.dispose();
   });
-  for (const mesh of merged.meshes) group.add(mesh);
+  // Small entrance detail: drop it with façade detail beyond the reduced
+  // architecture range (it was drawn from across campus, 14 calls for 1k triangles).
+  for (const mesh of merged.meshes) {
+    mesh.userData.detailRole = 'architectureReduced';
+    group.add(mesh);
+  }
   triangleEstimate += merged.triangleEstimate;
 
   // Lettering on the sign band (browser only: drawn on a canvas in code).

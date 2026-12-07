@@ -11,6 +11,7 @@ from .fetch_psu_gis import fetch_all as fetch_psu_gis
 from .merge_psu_gis import merge as merge_psu_gis
 from .bake_props import bake_props
 from .roof_details import bake as bake_roof_details
+from .wall_passages import run as run_wall_passages
 from .config import CACHE_DIR
 from .fetch_terrain import fetch_terrain
 from .preview import render_preview
@@ -65,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     p_props.add_argument("--region", default=None)
     p_roof = sub.add_parser("roof-details", help="Bake OPP rooftop equipment into public/data/roof-details.json")
     p_roof.add_argument("--region", default=None)
+    sub.add_parser("wall-passages", help="Cut openings in OPP site walls where mapped ways pass through (gis-surfaces.json, in place)")
 
     p_all = sub.add_parser("all", help="fetch + bake + preview (+ terrain if available)")
     p_all.add_argument("--region", default=None)
@@ -94,6 +96,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "props":
         print(bake_props(region_id))
+        return 0
+    if args.command == "wall-passages":
+        print(run_wall_passages())
         return 0
     if args.command == "roof-details":
         print(bake_roof_details(region_id))

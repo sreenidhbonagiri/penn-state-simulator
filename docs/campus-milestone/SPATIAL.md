@@ -1,4 +1,4 @@
-# Campus spatial realism: checkpoints A–F
+# Campus spatial realism: checkpoints A–G
 
 ## A. Official GIS audit
 
@@ -415,3 +415,91 @@ The roof and contact pairs compare the same build with the `?parapets=0&roofgear
 - Parapets alone add 1–2 draw calls and about 19k triangles. Their inner faces share the trim material.
 - The contact band adds one draw call per visible 256 m chunk and no shadow pass.
 - Frame time stays within run-to-run noise. JS heap is 680–760 MB in both cases.
+
+## G. Integration and performance validation
+
+### Routes walked and ridden
+
+Routes are shortest paths over the OSM road and path network. Crossings are noded with shapely. Plaza and area outlines are kept but cost three times as much, so a route uses them only where nothing else connects. Each route was driven through the real `Player` and camera (`__pennStateDebug.simulate`) in 0.25 s steps on foot and 0.1 s steps by bike. The bike steers with its own input toward each waypoint. A stop of under 1 m in 3 s counts as stuck: it is logged and the run skips to the next waypoint.
+
+| Route | Length | Walk | Bike |
+|---|---|---|---|
+| Central: Old Main → Pattee → HUB → Old Main | 1.3 km | 1 stop (see below), plus the route's end on Old Main's terrace | the same, plus corner scrapes |
+| Pollock Road, west → east | 1.1 km | clear | clear, 7.9 m/s |
+| HUB → East Halls (Johnston Commons, Brumbaugh) | 1.2 km | clear (2 stops before the fix) | clear, 7.7 m/s |
+| Old Main → Westgate south front | 0.75 km | clear | 2 corner scrapes (lamp post, Old Main terrace) |
+| East Halls → Pegula → BJC → Beaver Stadium | 1.6 km | stops only at the 2025 construction fence | the same, plus 1 corner scrape |
+
+Walking speed is 1.6 m/s throughout. Foot gap to the ground is 0 everywhere, and the largest step between samples is 0.38 m (kerbs and steps).
+
+**Westgate interior** (frame of `Westgate.ts`, following the self-guided tour): outside the south front → hall floor (5.67 m) → Grand Staircase → walkway deck (8.93 m) → west along the passage and over the Atherton Street bridge to the far end. No stuck events.
+
+**Old Main** front steps climb from the lawn to the 2.95 m terrace, and the portico wall stops the player.
+
+### Problem found and fixed: OPP walls drawn across paths
+
+The OPP walls layer draws each wall as a closed outline. Where a footway, steps or a drive passes through a wall, the outline often runs straight across the opening. Every wall is a collider, so those paths dead-ended at a wall. Two of the East Halls stops were this case: footways w261011462 and w430205710.
+
+`tools/geo/wall_passages.py` (`./tools/geo.sh wall-passages`, and also called from `gis-merge`) cuts an opening where a linear way crosses a wall:
+- The opening is the way's width plus 0.5 m each side, at least 2 m, with flat ends 1 m past both wall faces.
+- Only stretches up to 3 m inside a wall count as crossings. A way drawn along or on top of a wall leaves it alone.
+- Area outlines (closed rings, `area=yes`) are ignored.
+- It repeats until nothing more is cut, so a second run changes nothing.
+
+43 of the 1,016 walls were opened, giving 1,041 pieces.
+
+- Pairs (before left, after right, same camera and lighting): [East Halls from above](./integration/wall1_top.jpg) and [at the path](./integration/wall1_walk.jpg); [Johnston Commons from above](./integration/wall2_top.jpg) and [at the path](./integration/wall2_walk.jpg). The before shots were taken at 1112×1270 and the after shots at 1236×1412 (the pane was resized). Aspect and camera are the same, and both are scaled to one size in the pair.
+- A walker following the East Halls route through both openings was stopped before the fix and passes after it.
+
+### Remaining stops, checked
+
+| Where | Cause | Verdict |
+|---|---|---|
+| Old Coaly Way at Osmond Lab (25.7, −203) | OSM's Osmond outline overlaps the lane for 10.8 m. OPP marks the ground there as road, and OPP's building layer puts it inside Davey Lab. | Probably a passage under Davey. Left as is; the evidence is not clear enough to reshape a footprint. |
+| Beaver Stadium west footway (589, −1562) | The spring 2025 construction-site fence (`r1637058:site4`) | Correct at the reference date |
+| HUB Plaza and Pattee terrace edges | The route followed a plaza area outline into a planter wall | Route artifact; the plaza is open |
+| Old Main terrace sides | The route left the 4 m terrace part over its side wall | Route artifact; the steps work |
+| Bike scrapes at lamp posts and wall ends | The waypoint steering cuts corners with the 0.5 m bike radius | A rider steering by hand avoids them |
+
+21 of the 2,038 lamp, bench, bin and phone colliders stand within 0.5 m of a footway centreline: 14 lamps, 5 phones, 1 bench and 1 bin. Their positions are OPP survey points. The OSM centrelines and default 2.5 m widths are the rougher data, so the props were not moved.
+
+### Performance
+
+Measured on the target hardware (Apple M3, 16 GB) in the in-app browser, at 1236×1412 canvas, device pixel ratio 2, quality "auto", final build:
+- **GPU ms** is 40 forced renders after a 2.5 s settle, timed with `gl.finish()`.
+- **Live** is 3 s of real `requestAnimationFrame` frames, standing still. The display runs at 120 Hz, so 8.3 ms is the cap.
+
+| View | GPU ms | Draw calls | Triangles | Live FPS | Live p95 / p99 ms |
+|---|---|---|---|---|---|
+| Old Main lawn | 4.4 | 886 | 2.96M | 92 | 16.7 / 24.6 |
+| HUB | 3.7 | 741 | 2.71M | 99 | 16.8 / 17.3 |
+| Pollock Road | 3.9 | 728 | 2.62M | 91 | 16.7 / 57.9 |
+| East Halls | 4.5 | 634 | 2.10M | 103 | 16.6 / 16.7 |
+| Westgate | 2.8 | 505 | 1.48M | 115 | 9.2 / 9.4 |
+| Athletic district (BJC) | 2.9 | 464 | 1.62M | 116 | 9.0 / 9.3 |
+| Beaver Stadium | 2.6 | 374 | 1.27M | 116 | 9.3 / 9.4 |
+
+Real gameplay loop with movement keys held:
+- Walking 16 m on Pollock Road: 101 FPS, worst frame 17.4 ms.
+- Riding 135 m on Pollock Road: 95 FPS, worst frame 24.5 ms.
+- Riding 284 m from East Halls toward Pegula: 120 FPS, worst frame 17.6 ms.
+
+The first frame after a teleport takes 110–190 ms (detail ranges re-applied); walking and riding do not produce that spike.
+
+Memory and build:
+- JS heap: 697–711 MB, steady over the rides.
+- Geometry: 400 MB, counted as unique vertex, index and instance buffers.
+- World build: 5.9 s.
+- GPU memory: 1,440–1,700 geometries and 40 textures.
+
+What keeps it in budget, already in place:
+- Per-256 m-chunk merging by material for buildings, façades, surfaces and props.
+- Instanced trees, trunks, far canopies and street furniture.
+- Distance ranges by role: architecture detail 160–420 m by preset, vegetation, and per-class surface ranges.
+- A spatial-index collision grid with 1,062 building footprints and 20,973 prop colliders.
+
+Change in this checkpoint: the Berkey Creamery entrance detail was always drawn. From Old Main, 800 m away, it took 14 draw calls for about 1k triangles. It now uses the reduced architecture range like façade detail.
+
+Compared with checkpoint F, draw calls at Old Main went from 869 to 886. Most of that is load-to-load variation, plus about one call per wall chunk for the cut walls. Frame times are within noise.
+
+**Not measured:** fullscreen. These numbers are at the pane's size (1.75 MP); fullscreen at 2× is about 2.3× the pixels. The `auto` quality preset scales resolution and detail when frame time rises.

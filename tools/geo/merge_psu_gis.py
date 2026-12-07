@@ -38,6 +38,7 @@ from shapely.strtree import STRtree
 from . import facilities as fac
 from .config import CACHE_DIR, PUBLIC_DATA_DIR, load_config
 from .project import LocalProjector
+from .wall_passages import open_passages
 
 # Low to high: later classes draw over earlier ones where polygons overlap.
 CLASS_ORDER = [
@@ -300,6 +301,8 @@ def merge(region_id: str) -> dict[str, Any]:
             if poly.area < 0.1:
                 continue
             walls.append({"o": _ring(poly.exterior.coords)})
+    # Ways mapped through a wall pass through an opening the outline omits.
+    walls, counts["wallsOpened"] = open_passages(walls, world["roads"] + world["paths"])
     counts["walls"] = len(walls)
 
     # OSM ribbons the official pavement replaces (mostly covered by it).
