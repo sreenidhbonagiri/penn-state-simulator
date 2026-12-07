@@ -14,7 +14,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | E. Millennium wing ends | `91654c6` | [millennium/](./millennium/) end-pollock, end-pollock-south, end-dock: fins pulled back to the OPP wall line |
 | F. Architectural depth and atmosphere | `d94bbe5` | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
 | G. Integration and performance | `8eb069c` | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
-| H. Leftovers from G | _this commit_ | [performance/](./performance/): tree batching before/after (Pattee, East Halls, Old Main, overhead). Draw calls, LiDAR cost, open items and fullscreen: [SPATIAL.md §H](./SPATIAL.md) |
+| H. Leftovers from G | `65ea391` | [performance/](./performance/): tree batching before/after (Pattee, East Halls, Old Main, overhead). Draw calls, LiDAR cost, open items and fullscreen: [SPATIAL.md §H](./SPATIAL.md) |
 
 ## Gameplay checks (bounded browser runs)
 
