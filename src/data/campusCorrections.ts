@@ -40,9 +40,15 @@ export function removeDemolished(data: WorldData): number {
  * operations centre, about 24,000 sq ft, substantially complete February
  * 2026 (OPP project page); in the 2025 imagery a roofed shell. Two storeys
  * of athletics building (4.1 m + ground 0.8 m) is 9.0 m.
+ *
+ * w450237028: an untagged 3 m square structure on the walk west of the
+ * Steidle Building. With no height or levels it took the 10 m default for
+ * `building=yes` and rose as a three-storey tower over the walk; LiDAR has no
+ * height for something this small. Drawn at 4.5 m, a single storey.
  */
 export const BUILDING_OVERRIDES: Readonly<Record<string, { height: number; levels: number; tags?: Record<string, string> }>> = {
   'psu:0806010': { height: 9.0, levels: 2, tags: { 'building:material': 'concrete' } },
+  w450237028: { height: 4.5, levels: 1 },
 };
 
 /**

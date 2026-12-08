@@ -78,6 +78,16 @@ describe('building corrections at the spring 2025 reference date', () => {
     expect(d.buildings.filter((x) => x.id === 'fix:calder-deck')).toHaveLength(1);
   });
 
+  it('draws the small untagged structure on the walk west of Steidle as one storey', () => {
+    const d = { buildings: [b('w450237028', { height: 10 })] } as unknown as WorldData;
+    applyBuildingCorrections(d);
+    applyRealisticHeights(d);
+    const kiosk = d.buildings[0]!;
+    expect(kiosk.height).toBe(4.5);
+    expect(kiosk.levels).toBe(1);
+    expect(kiosk.heightSource).toBe('explicit');
+  });
+
   it('places the deck against the Elliott Building, about 41 m by 23.5 m', () => {
     const o = ADDED_BUILDINGS[0]!.footprint.outer;
     const len = (i: number, j: number) => Math.hypot(o[j]![0]! - o[i]![0]!, o[j]![1]! - o[i]![1]!);
