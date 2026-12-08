@@ -87,6 +87,8 @@ export interface CampusWorldResult {
   terrainSampler: TerrainSampler;
   /** Walkable ground: terrain plus the drawn pavement lift on paths/roads. */
   sampleGround: (x: number, z: number) => number;
+  /** True on a drawn walk (sidewalk, plaza, footway), not a road or lawn. */
+  onWalkway: (x: number, z: number) => boolean;
   walkDecks: WalkDeck[];
   setChunkDebugVisible: (visible: boolean) => void;
   /** Per-frame: grass patch follows the viewer, wind time advances. */
@@ -503,6 +505,7 @@ export function createCampusWorld(
       : { text: 'Elevation: USGS 3DEP', url: 'https://www.usgs.gov/3d-elevation-program' },
     terrainSampler,
     sampleGround: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
+    onWalkway: (x, z) => surfaces.walkwayAt(x, z),
     walkDecks: deckIndex.decks,
     setChunkDebugVisible: (visible: boolean) => {
       chunkDebug.visible = visible;

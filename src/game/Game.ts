@@ -36,6 +36,11 @@ const TIME_PRESETS = TIME_CHOICES.map((t) => t.hour);
 /** Sky rows rebuilt per frame during live drift (512 rows: about half a second). */
 const SKY_ROWS_PER_FRAME = 12;
 import { SkinnedStudent, loadSkinnedStudentAssets } from './character/SkinnedStudent';
+import { NpcCrowd, createCampusCrowd, makeNpcTemplate } from './npc/NpcCrowd';
+import { DEFAULT_LIMITS } from './npc/crowdSim';
+
+/** Most NPC students alive at once, by applied preset. */
+const NPC_MAX = { low: 14, medium: 26, high: 36 } as const;
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -430,6 +435,11 @@ export class Game {
         if (opts.pitch !== undefined) this.cameraRig.setPitch(opts.pitch);
         this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
       },
+      npcs: {
+        stats: () => (this.crowd ? { ...this.crowd.stats(), buildMs: this.crowdBuildMs } : null),
+        setEnabled: (on: boolean) => this.crowd?.setEnabled(on),
+        crowd: () => this.crowd,
+      },
       getRenderStats: () => ({
         fps: this.hud.getShownFps(),
         calls: this.renderer.info.render.calls,
@@ -757,6 +767,7 @@ export class Game {
   private applyPreset(preset: Preset, scale: number): void {
     const sun = this.world.getSun();
     this.activePreset = preset;
+    this.crowd?.setLimits({ max: NPC_MAX[preset] });
     const cfg = {
       low: { dpr: 1, maxPixels: 1.0e6, shadow: 0, extent: 120, far: 280 },
       medium: { dpr: 1.5, maxPixels: 2.3e6, shadow: 1024, extent: 180, far: 400 },
@@ -963,6 +974,10 @@ export class Game {
           snapshot.pointerLocked ? Math.abs(snapshot.mouseDeltaX) : 0,
         );
         this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
+        if (this.crowd) {
+          const p = this.player.getPosition();
+          this.crowd.update(deltaSeconds, this.cameraRig.camera, { x: p.x, z: p.z });
+        }
         this.hud.setPointerHintVisible(!snapshot.pointerLocked);
         this.hud.setCompassYaw(this.player.getYaw());
         this.updateCampusHud(deltaSeconds);
@@ -1014,19 +1029,43 @@ export class Game {
       });
     }
     if (this.screen === 'playing' || this.screen === 'title') this.tickAutoQuality(deltaSeconds);
+    if (this.crowd) {
+      this.crowd.group.visible = this.screen === 'playing' && this.crowd.isEnabled();
+      if (this.screen !== 'playing') this.crowd.warm();
+    }
     this.updateWorldAround(camera, timeMs / 1000);
     this.renderer.render(this.world.scene, camera);
     this.animationFrame = requestAnimationFrame(this.tick);
+  }
+
+  /** NPC students (off with ?npcs=0, or from the debug API). */
+  private crowd: NpcCrowd | null = null;
+  private crowdBuildMs = 0;
+
+  private npcsWanted(): boolean {
+    return this.worldData !== null && new URLSearchParams(window.location.search).get('npcs') !== '0';
   }
 
   private async loadStudentAvatar(): Promise<void> {
     try {
       const assets = await loadSkinnedStudentAssets();
       if (this.disposed) return;
+      // The crowd copies the assets before the player's build edits them.
+      const npcTemplate = this.npcsWanted() ? makeNpcTemplate(assets) : null;
       const student = new SkinnedStudent(assets, 1.72);
       student.setLook(this.look);
       this.student = student;
       this.player.attachSkinnedAvatar(student);
+      if (npcTemplate && this.worldData && student.modelled) {
+        const t0 = performance.now();
+        this.crowd = createCampusCrowd(npcTemplate, this.world, this.worldData.paths, {
+          ...DEFAULT_LIMITS,
+          max: NPC_MAX[this.activePreset],
+        });
+        this.crowdBuildMs = performance.now() - t0;
+        this.crowd.group.visible = this.screen === 'playing';
+        this.world.scene.add(this.crowd.group);
+      }
     } catch (error) {
       console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
     }

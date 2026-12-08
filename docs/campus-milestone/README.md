@@ -23,6 +23,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | N. HUB portico | `dbba340` | [hub-porch/](./hub-porch/): the grass under the Pollock Road entrance vault is brick again, and the porch is open up to the doors. The portico's piers and steel columns block movement ([hub-porch/README.md](./hub-porch/README.md)) |
 | O. Westgate ramp lamp | `5fd6923` | [westgate-lamp/](./westgate-lamp/): the path lamp that came up through the ramp is gone. Lamps, benches and bins now stay out from under ramps and bridges unless a deck clears them by 5 m ([westgate-lamp/README.md](./westgate-lamp/README.md)) |
 | P. ECoRE corner trees | `4beae1f` | [ecore-trees/](./ecore-trees/): the line of five old LiDAR trees blocking the walk at ECoRE's east glass corner is gone. They are listed in `REMOVED_TREES` ([ecore-trees/README.md](./ecore-trees/README.md)) |
+| Q. NPC students | _pending_ | [npcs/](./npcs/): students walk the campus routes (Old Main, the HUB, Pattee–Paterno, the Westgate ramp and deck) on the walks, using the player's model and animations with individual looks. Some walk in pairs, and a few wait by entrances and at the CATA stops. The crowd is busier on major paths and spawns out of view ([npcs/README.md](./npcs/README.md)) |
 
 ## Gameplay checks (bounded browser runs)
 

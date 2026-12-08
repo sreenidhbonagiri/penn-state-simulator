@@ -183,6 +183,9 @@ function crosswalkBars(
   }
   return bars;
 }
+/** Official ground classes people walk on (sidewalks, plazas, walks). */
+const GIS_WALK_CLASSES = new Set(['concrete', 'pavers', 'brick', 'asphalt']);
+
 /** Road Y lift above terrain (just above paths so roads win where they overlap). */
 export const ROAD_SURFACE_LIFT = 0.06;
 /** Garden / wood / pitch lift: above terrain, below every pavement. */
@@ -217,6 +220,12 @@ export interface SurfaceGenerationResult {
    * grounding so feet stand on sidewalks instead of 5 cm inside them.
    */
   pavementOffsetAt: (x: number, z: number) => number;
+  /**
+   * True on a drawn walk: a footway or pedestrian way, or an official walk
+   * polygon (concrete, pavers, brick, asphalt walk). Roads, parking, beds,
+   * curbs and steps are not walks.
+   */
+  walkwayAt: (x: number, z: number) => boolean;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 
@@ -534,6 +543,8 @@ export function generateSurfaces(
     liftById.set(piece.id, piece.lift);
   }
   const roadIds = new Set(roadPieces.map((r) => r.id));
+  const walkIds = new Set<string>(pathPieces.map((p) => p.id));
+  for (const piece of gisPieces) if (GIS_WALK_CLASSES.has(piece.cls)) walkIds.add(piece.id);
   const pavementIndex = new CollisionSpatialIndex(pavementFootprints, {
     cellSize: 24,
   });
@@ -754,6 +765,12 @@ export function generateSurfaces(
     }
     return best;
   };
+  const walkwayAt = (x: number, z: number): boolean => {
+    for (const fp of pavementIndex.query({ x, z }, 0)) {
+      if (walkIds.has(fp.id) && pointInSolid({ x, z }, fp)) return true;
+    }
+    return false;
+  };
 
   if (gis && gisMats) {
     // Stall paint inside a parking deck's outline belongs on its roof slab.
@@ -821,6 +838,7 @@ export function generateSurfaces(
     counts,
     skipped,
     pavementOffsetAt,
+    walkwayAt,
     bounds,
   };
 }

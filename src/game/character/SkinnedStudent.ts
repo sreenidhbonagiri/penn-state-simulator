@@ -28,6 +28,15 @@ import { createIdleLife, stepIdleLife } from './idleLife';
  * playback rate to ground speed so feet plant instead of skating.
  */
 
+/** Colours for one student (sRGB hex). */
+export interface StudentColors {
+  skin: number;
+  hair: number;
+  hoodie: number;
+  pants: number;
+  shoes: number;
+}
+
 export interface SkinnedStudentAssets {
   body: GLTF;
   hair: GLTF | null;
@@ -371,22 +380,42 @@ export class SkinnedStudent {
    */
   setLook(look: Look): void {
     const pick = (part: keyof Look) => LOOK_OPTIONS[part][look[part]]?.color ?? LOOK_OPTIONS[part][0]!.color;
-    this.look.uTop.value.setHex(pick('hoodie'));
-    this.look.uPants.value.setHex(pick('pants'));
-    this.look.uShoe.value.setHex(pick('shoes'));
+    this.setLookColors({ skin: pick('skin'), hair: pick('hair'), hoodie: pick('hoodie'), pants: pick('pants'), shoes: pick('shoes') });
+  }
+
+  /** The same tints from any colours (sRGB hex): NPC students use this. */
+  setLookColors(c: StudentColors): void {
+    this.look.uTop.value.setHex(c.hoodie);
+    this.look.uPants.value.setHex(c.pants);
+    this.look.uShoe.value.setHex(c.shoes);
     // The body texture's skin is a light tan; tint it toward the choice.
     const ref = new THREE.Color(SKIN_TEXTURE_REF);
-    const want = new THREE.Color(pick('skin'));
+    const want = new THREE.Color(c.skin);
     this.look.uSkin.value.setRGB(want.r / ref.r, want.g / ref.g, want.b / ref.b);
-    for (const m of this.hairMats) m.color.setHex(pick('hair')).multiplyScalar(HAIR_TEXTURE_GAIN);
-    if (this.modelled) this.tintModelled(pick);
+    for (const m of this.hairMats) m.color.setHex(c.hair).multiplyScalar(HAIR_TEXTURE_GAIN);
+    if (this.modelled) this.tintModelled(c);
+  }
+
+  /** Show or hide the chest print (MakeHuman body). */
+  setPrint(on: boolean): void {
+    for (const m of this.tinted.get('letters') ?? []) m.visible = on && !!m.map;
+  }
+
+  /** Backpack colour (sRGB hex), or null to leave it off (MakeHuman body). */
+  setBackpack(color: number | null): void {
+    for (const part of ['pack', 'packpocket', 'strap']) {
+      for (const m of this.tinted.get(part) ?? []) {
+        m.visible = color !== null;
+        if (color !== null) m.color.setHex(color).multiplyScalar(part === 'packpocket' ? 0.8 : part === 'strap' ? 0.7 : 1);
+      }
+    }
   }
 
   /**
    * The MakeHuman tee, jeans, hair and brows are greyscale textures; the
    * builder stored the gain that maps their average to the swatch colour.
    */
-  private tintModelled(pick: (part: keyof Look) => number): void {
+  private tintModelled(c: StudentColors): void {
     const gain = (k: string) => {
       const g = this.tintGain[k];
       return typeof g === 'number' && g > 0 ? g : 1;
@@ -394,22 +423,22 @@ export class SkinnedStudent {
     const set = (part: string, hex: number, k: number) => {
       for (const m of this.tinted.get(part) ?? []) m.color.setHex(hex).multiplyScalar(k);
     };
-    set('tee', pick('hoodie'), gain('tee'));
-    set('hoodie', pick('hoodie'), gain('hoodie'));
+    set('tee', c.hoodie, gain('tee'));
+    set('hoodie', c.hoodie, gain('hoodie'));
     // Ribbed cuffs and waistband: the same fleece colour, a shade deeper.
-    set('rib', pick('hoodie'), gain('rib') * 0.78);
+    set('rib', c.hoodie, gain('rib') * 0.78);
     // White lettering; navy on light hoodies so it stays readable.
-    const light = new THREE.Color(pick('hoodie')).getHSL({ h: 0, s: 0, l: 0 }).l > 0.5;
+    const light = new THREE.Color(c.hoodie).getHSL({ h: 0, s: 0, l: 0 }).l > 0.5;
     set('letters', light ? 0x1b2c55 : 0xffffff, 1);
-    set('jeans', pick('pants'), gain('jeans'));
+    set('jeans', c.pants, gain('jeans'));
     // The sneakers' texture is white; the swatch tints it directly.
-    set('shoe', pick('shoes'), 1);
-    set('hair', pick('hair'), gain('hair'));
+    set('shoe', c.shoes, 1);
+    set('hair', c.hair, gain('hair'));
     // Brows are near-black in the texture: never brighten them past the hair.
-    set('brow', pick('hair'), Math.min(gain('brow'), gain('hair')));
+    set('brow', c.hair, Math.min(gain('brow'), gain('hair')));
     const refHex = this.tintGain.skinRef;
     const ref = new THREE.Color(typeof refHex === 'string' ? refHex : SKIN_TEXTURE_REF);
-    const want = new THREE.Color(pick('skin'));
+    const want = new THREE.Color(c.skin);
     for (const m of this.tinted.get('skin') ?? []) m.color.setRGB(want.r / ref.r, want.g / ref.g, want.b / ref.b);
   }
 

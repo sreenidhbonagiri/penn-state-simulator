@@ -45,6 +45,7 @@ export class World {
   readonly terrainAttribution: { text: string; url: string } | null;
   readonly terrainSampler: TerrainSampler;
   private readonly groundSampler: (x: number, z: number) => number;
+  private walkwaySampler: (x: number, z: number) => boolean = () => true;
   /** Bridges and ramps the player can walk on (campus only). */
   readonly walkDecks: readonly WalkDeck[] = [];
   private deckIndex: WalkDeckIndex | null = null;
@@ -109,6 +110,7 @@ export class World {
       this.terrainAttribution = campus.terrainAttribution;
       this.terrainSampler = campus.terrainSampler;
       this.groundSampler = campus.sampleGround;
+      this.walkwaySampler = campus.onWalkway;
       this.walkDecks = campus.walkDecks;
       this.deckIndex = new WalkDeckIndex(campus.walkDecks);
       this.contentDispose = campus.dispose;
@@ -147,6 +149,11 @@ export class World {
 
   sampleGround(x: number, z: number): number {
     return this.groundSampler(x, z);
+  }
+
+  /** True on a drawn walk (sidewalk, plaza, footway); the sandbox is all walk. */
+  onWalkway(x: number, z: number): boolean {
+    return this.walkwaySampler(x, z);
   }
 
   /** Walking surface for a body whose feet are at `refY` (decks, else ground). */
