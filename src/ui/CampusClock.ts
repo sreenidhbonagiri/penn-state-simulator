@@ -1,3 +1,5 @@
+import type { CampusTime } from '../world/campusTime';
+
 /** Wall-clock time at University Park (America/New_York), e.g. { time: "6:39 PM", zone: "EST" }. */
 export function formatEasternTime(date: Date): { time: string; zone: 'EST' | 'EDT'; weekday: string } {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -13,14 +15,17 @@ export function formatEasternTime(date: Date): { time: string; zone: 'EST' | 'ED
   return { time: `${get('hour')}:${get('minute')} ${get('dayPeriod').toUpperCase()}`, zone, weekday: get('weekday') };
 }
 
-/** Live Eastern clock, centred at the top of the screen while playing. */
+/** The campus clock, top centre while playing. Reads the shared CampusTime, so it always matches the lighting. */
 export class CampusClock {
   readonly root: HTMLElement;
   private readonly timeEl: HTMLElement;
   private readonly subEl: HTMLElement;
   private timer: number | null = null;
 
-  constructor(parent: HTMLElement) {
+  constructor(
+    parent: HTMLElement,
+    private readonly source: Pick<CampusTime, 'now' | 'getMode'>,
+  ) {
     this.root = document.createElement('div');
     this.root.className = 'campus-clock hidden';
     this.root.setAttribute('aria-live', 'off');
@@ -28,20 +33,25 @@ export class CampusClock {
     this.timeEl = this.root.querySelector('.campus-clock-time')!;
     this.subEl = this.root.querySelector('.campus-clock-sub')!;
     parent.appendChild(this.root);
-    this.tick();
+    this.refresh();
   }
 
-  private tick = (): void => {
-    const t = formatEasternTime(new Date());
+  /** Redraw now (also after the mode or preview hour changes). */
+  refresh = (): void => {
+    const t = formatEasternTime(this.source.now());
+    const preview = this.source.getMode() === 'preview';
+    this.root.classList.toggle('preview', preview);
     this.timeEl.textContent = t.time;
-    this.subEl.textContent = `${t.weekday} · ${t.zone} · University Park`;
+    this.subEl.textContent = preview
+      ? `Preview · N next · L live time`
+      : `${t.weekday} · ${t.zone} · State College`;
   };
 
   setVisible(visible: boolean): void {
     this.root.classList.toggle('hidden', !visible);
     if (visible && this.timer === null) {
-      this.tick();
-      this.timer = window.setInterval(this.tick, 1000);
+      this.refresh();
+      this.timer = window.setInterval(this.refresh, 1000);
     } else if (!visible && this.timer !== null) {
       window.clearInterval(this.timer);
       this.timer = null;

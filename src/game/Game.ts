@@ -23,15 +23,18 @@ import {
   type GameSettings,
 } from '../ui/Settings';
 import { DETAIL_BY_QUALITY } from '../world/chunk/ChunkGrid';
-import { installCampusSky } from '../world/sky';
+import { installCampusSky, SkyBuilder } from '../world/sky';
 import { installTwoToneLighting } from '../world/lightingUniforms';
-import { parseHour, sampleTimeOfDay } from '../world/timeOfDay';
+import { parseHour } from '../world/timeOfDay';
+import { CampusTime, campusLightingAt, type CampusLighting } from '../world/campusTime';
 
 // Before any material compiles: painterly two-tone sun for every lit material.
 installTwoToneLighting();
 
 /** Hours the N key steps through: morning, noon, afternoon, golden hour, sunset, dusk, night. */
 const TIME_PRESETS = TIME_CHOICES.map((t) => t.hour);
+/** Sky rows rebuilt per frame during live drift (512 rows: about half a second). */
+const SKY_ROWS_PER_FRAME = 12;
 import { SkinnedStudent, loadSkinnedStudentAssets } from './character/SkinnedStudent';
 
 export interface GameOptions {
@@ -166,9 +169,14 @@ export class Game {
       this.toggleBike();
     }
     if (event.code === 'KeyN') {
-      // Next time of day.
-      const next = TIME_PRESETS.find((h) => h > this.timeOfDay + 0.01) ?? TIME_PRESETS[0]!;
-      this.setTimeOfDay(next);
+      // Preview the look at set times; after the last one, back to live time.
+      const held = this.campusTime.getPreviewHour();
+      const next = held === null ? TIME_PRESETS[0]! : TIME_PRESETS.find((h) => h > held + 0.01);
+      if (next === undefined) this.setLiveTime();
+      else this.setTimeOfDay(next);
+    }
+    if (event.code === 'KeyL' && this.campusTime.getMode() === 'preview') {
+      this.setLiveTime();
     }
     if (event.code === 'KeyT') {
       this.topDown = !this.topDown;
@@ -252,7 +260,12 @@ export class Game {
     if (options.terrainGrid) worldOptions.terrainGrid = options.terrainGrid;
     this.world = new World(worldOptions);
     if (environment === 'campus') {
-      this.setTimeOfDay(parseHour(new URLSearchParams(window.location.search).get('time')));
+      // Live State College time unless ?time= asks for a preview.
+      this.isCampus = true;
+      const asked = new URLSearchParams(window.location.search).get('time');
+      if (asked) this.campusTime.setPreview(parseHour(asked));
+      this.applyCampusTime(true);
+      document.addEventListener('visibilitychange', this.onVisibility);
     }
     this.worldData = options.worldData ?? null;
     const buildMs = performance.now() - buildStarted;
@@ -310,10 +323,10 @@ export class Game {
       onCloseOverlay: () => this.closeOverlay(),
       onSettingsChanged: (settings) => this.applySettings(settings),
       onLookChanged: (look) => this.setLook(look),
-      onTimeOfDay: (hour) => this.setTimeOfDay(hour),
+      onTimeOfDay: (hour) => (hour === 'live' ? this.setLiveTime() : this.setTimeOfDay(hour)),
     });
     this.hud.setLook(this.look);
-    this.hud.setTimeOfDay(this.timeOfDay);
+    this.hud.setTimeOfDay(this.campusTime.getPreviewHour() ?? 'live');
     applyLook(this.player.rig, this.look);
     // Create map after HUD so uiRoot.innerHTML wipe does not remove the canvas.
     const mapRenderer =
@@ -331,7 +344,7 @@ export class Game {
     if (environment === 'campus' && this.worldData && mapRenderer) {
       this.miniMap = new MiniMap(mapRenderer, options.uiRoot);
       this.hud.addPlayingWidget(this.miniMap, true);
-      this.campusClock = new CampusClock(options.uiRoot);
+      this.campusClock = new CampusClock(options.uiRoot, this.campusTime);
       this.hud.addPlayingWidget(this.campusClock);
       this.areaTracker = new AreaTracker(this.worldData);
       const start = this.player.getPosition();
@@ -533,6 +546,28 @@ export class Game {
       setChunkDebug: (visible: boolean) => this.world.setChunkDebugVisible(visible),
       setTimeOfDay: (hour: number) => this.setTimeOfDay(hour),
       getTimeOfDay: () => this.timeOfDay,
+      setLiveTime: () => this.setLiveTime(),
+      /** Lighting and clock as they are now (for checks). */
+      getCampusTime: () => {
+        const l = this.lastLighting;
+        return l && {
+          mode: this.campusTime.getMode(),
+          clock: document.querySelector('.campus-clock-time')?.textContent ?? null,
+          localHour: l.local.hour,
+          zone: l.local.zone,
+          elevationDeg: l.elevationDeg,
+          phase: l.phase,
+          paletteHour: l.paletteHour,
+          night: l.sample.night,
+          sunIntensity: l.sample.sunIntensity,
+        };
+      },
+      /** Pin the shared clock to an instant (ISO string) for checks; null for live. */
+      setClockOverride: (iso: string | null) => {
+        this.clockOverride = iso ? new Date(iso) : null;
+        this.applyCampusTime(true);
+        this.campusClock?.refresh();
+      },
       toggleBike: () => this.toggleBike(),
       getBike: () => ({ riding: this.player.isRiding(), speed: this.player.getBikeSpeed() }),
       setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
@@ -831,6 +866,7 @@ export class Game {
     this.screen = 'playing';
     this.hud.setScreen('playing');
     this.lastTimeMs = null;
+    this.applyCampusTime(true);
     if (this.mapOpen) return;
     if (this.topDown) {
       this.input.setEnabled(false);
@@ -930,6 +966,8 @@ export class Game {
         this.hud.setPointerHintVisible(!snapshot.pointerLocked);
         this.hud.setCompassYaw(this.player.getYaw());
         this.updateCampusHud(deltaSeconds);
+        this.applyCampusTime();
+        this.stepSkyBuild();
         this.hud.updateFps(deltaSeconds);
         this.detailTick += 1;
         if (this.detailTick % 15 === 0) {
@@ -1029,26 +1067,82 @@ export class Game {
   private readonly grassFwd = new THREE.Vector3();
   /** Grass patch centred a little ahead of the camera, where it is seen. */
   private timeOfDay = 16.5;
+  /** The one clock the HUD and the lighting share. */
+  private clockOverride: Date | null = null;
+  private readonly campusTime = new CampusTime(() => this.clockOverride ?? new Date());
+  private lastLighting: CampusLighting | null = null;
+  private isCampus = false;
+  private lastLightApply = -Infinity;
+  private lastSkyApply = -Infinity;
+  private lastSkyElevation = NaN;
+  private skyBuild: SkyBuilder | null = null;
 
-  /** Set the clock hour: sun, sky dome, environment, fog and night lights. */
+  private readonly onVisibility = (): void => {
+    // Back from a background tab: catch up at once.
+    if (document.visibilityState === 'visible') this.applyCampusTime(true);
+  };
+
+  /** Hold a preview hour (N, Settings, debug). The HUD clock shows the same time, marked Preview. */
   setTimeOfDay(hour: number): void {
-    const s = sampleTimeOfDay(hour);
-    this.timeOfDay = s.hour;
-    this.hud?.setTimeOfDay(s.hour);
+    this.campusTime.setPreview(hour);
+    this.applyCampusTime(true);
+  }
+
+  /** Back to the real State College clock. */
+  setLiveTime(): void {
+    this.campusTime.setLive();
+    this.applyCampusTime(true);
+  }
+
+  /**
+   * Light the campus for the shared clock: sun and moon, shadows, fog and
+   * lamp glow every few seconds; the sky dome and environment (a PMREM
+   * rebuild) when the sun has moved enough to see, or at once when forced.
+   */
+  applyCampusTime(force = false): void {
+    if (!this.isCampus) return;
+    const nowMs = performance.now();
+    if (!force && nowMs - this.lastLightApply < 4000) return;
+    this.lastLightApply = nowMs;
+    const l = campusLightingAt(this.campusTime.now());
+    this.lastLighting = l;
+    const s = l.sample;
+    this.timeOfDay = l.local.hour;
+    this.hud?.setTimeOfDay(this.campusTime.getPreviewHour() ?? 'live');
+    this.campusClock?.refresh();
     this.world.applyTimeOfDay(s);
     this.renderer.toneMappingExposure = s.exposure;
-    this.skyDispose?.();
-    this.skyDispose = installCampusSky(this.renderer, this.world.scene, {
+    const params = {
       sunDir: s.sunDir,
-      colors: {
-        top: s.skyTop,
-        mid: s.skyMid,
-        horizon: s.horizon,
-        horizonSun: s.horizonSun,
-        sun: s.sunColor,
-        night: s.night,
-      },
-    });
+      colors: { top: s.skyTop, mid: s.skyMid, horizon: s.horizon, horizonSun: s.horizonSun, sun: s.sunColor, night: s.night },
+    };
+    if (force) {
+      // A jump (load, resume, tab back, preview): rebuild at once.
+      this.skyBuild = null;
+      this.lastSkyApply = nowMs;
+      this.lastSkyElevation = l.elevationDeg;
+      this.skyDispose?.();
+      this.skyDispose = installCampusSky(this.renderer, this.world.scene, params);
+      return;
+    }
+    // Live drift: once the sun has moved enough to see, rebuild over a few frames.
+    const moved = !(Math.abs(l.elevationDeg - this.lastSkyElevation) < 0.4);
+    if (!this.skyBuild && moved && nowMs - this.lastSkyApply > 30000) {
+      this.skyBuild = new SkyBuilder(params);
+      this.lastSkyElevation = l.elevationDeg;
+    }
+  }
+
+  /** Advance a sky rebuild started by live drift (a band of rows per frame). */
+  private stepSkyBuild(): void {
+    if (!this.skyBuild) return;
+    const tex = this.skyBuild.step(SKY_ROWS_PER_FRAME);
+    if (!tex) return;
+    const params = this.skyBuild.params;
+    this.skyBuild = null;
+    this.lastSkyApply = performance.now();
+    this.skyDispose?.();
+    this.skyDispose = installCampusSky(this.renderer, this.world.scene, params, tex);
   }
 
   private updateWorldAround(camera: THREE.Camera, timeSeconds: number): void {
@@ -1083,6 +1177,7 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     this.canvas.removeEventListener('click', this.onCanvasClick);
     window.removeEventListener('keydown', this.onKeyDown);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.campusMap?.dispose();
     this.miniMap?.dispose();
     this.campusClock?.dispose();

@@ -767,3 +767,12 @@ input[type='range'] {
     right: 0.8rem;
   }
 }
+
+/* Preview time (N): amber edge and label so it never passes for live time. */
+.campus-clock.preview {
+  border-color: rgba(255, 196, 92, 0.85);
+}
+
+.campus-clock.preview .campus-clock-sub {
+  color: #ffd48a;
+}

@@ -29,7 +29,7 @@ export interface HUDHandlers {
   onCloseOverlay: () => void;
   onSettingsChanged: (settings: GameSettings) => void;
   onLookChanged: (look: Look) => void;
-  onTimeOfDay: (hour: number) => void;
+  onTimeOfDay: (hour: number | 'live') => void;
 }
 
 export interface AttributionInfo {
@@ -37,7 +37,7 @@ export interface AttributionInfo {
   url: string;
 }
 
-/** Times offered in Settings (and cycled by N). */
+/** Preview times offered in Settings and cycled by N (live State College time is the default). */
 export const TIME_CHOICES: Array<{ hour: number; label: string }> = [
   { hour: 9, label: 'Morning · 9:00' },
   { hour: 13, label: 'Midday · 13:00' },
@@ -124,7 +124,7 @@ export class HUD {
       <div class="title-column">
         <p class="eyebrow">University Park, Pennsylvania</p>
         <h1 class="title-wordmark">Penn State<br />Simulator</h1>
-        <p class="tagline">Walk or ride across campus on a calm October afternoon.</p>
+        <p class="tagline">Walk or ride across campus in real time: the sun rises and sets with State College.</p>
         <nav class="title-menu" aria-label="Main menu">
           <button type="button" class="button primary" data-action="play">Play</button>
           <button type="button" class="button" data-action="customize">Customize</button>
@@ -195,7 +195,8 @@ export class HUD {
             <h2>Game</h2>
             <label class="setting-row">Time of day
               <select data-setting="timeOfDay">
-                ${TIME_CHOICES.map((t) => `<option value="${t.hour}">${t.label}</option>`).join('')}
+                <option value="live">Live · State College time</option>
+                ${TIME_CHOICES.map((t) => `<option value="${t.hour}">Preview · ${t.label}</option>`).join('')}
               </select>
             </label>
             <label class="setting-row">Graphics
@@ -245,7 +246,7 @@ export class HUD {
     this.hudChrome = document.createElement('div');
     this.hudChrome.className = 'hud-chrome hidden';
     this.hudChrome.innerHTML = `
-      <div class="glass chip"><kbd>M</kbd> Map <kbd>B</kbd> Bike <kbd>V</kbd> Camera <kbd>N</kbd> Time <kbd>Esc</kbd> Pause</div>
+      <div class="glass chip"><kbd>M</kbd> Map <kbd>B</kbd> Bike <kbd>V</kbd> Camera <kbd>N</kbd> Time preview <kbd>Esc</kbd> Pause</div>
     `;
 
     this.fpsLabel = document.createElement('div');
@@ -321,10 +322,14 @@ export class HUD {
     }
   }
 
-  /** Select the Settings time choice closest to `hour`. */
-  setTimeOfDay(hour: number): void {
+  /** Show live time, or the Settings preview choice closest to `hour`. */
+  setTimeOfDay(hour: number | 'live'): void {
     const select = this.settingsScreen.querySelector<HTMLSelectElement>('[data-setting="timeOfDay"]');
     if (!select) return;
+    if (hour === 'live') {
+      select.value = 'live';
+      return;
+    }
     let best = TIME_CHOICES[0]!;
     for (const t of TIME_CHOICES) if (Math.abs(t.hour - hour) < Math.abs(best.hour - hour)) best = t;
     select.value = String(best.hour);
@@ -493,7 +498,9 @@ export class HUD {
     dist?.addEventListener('input', emit);
     quality?.addEventListener('change', emit);
     fps?.addEventListener('change', emit);
-    time?.addEventListener('change', () => this.handlers.onTimeOfDay(Number(time.value)));
+    time?.addEventListener('change', () =>
+      this.handlers.onTimeOfDay(time.value === 'live' ? 'live' : Number(time.value)),
+    );
   }
 
   private syncSettingsForm(): void {

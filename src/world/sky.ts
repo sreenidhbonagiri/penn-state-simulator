@@ -77,8 +77,39 @@ export function cloudCover(x: number, y: number, z: number): number {
   return cover * Math.min(1, (y - 0.02) / 0.08) * (1 - Math.max(0, y - 0.75) * 1.4);
 }
 
-export function createSkyTexture(params: CampusSkyParams, width = 1024, height = 512): THREE.DataTexture {
-  const data = new Float32Array(width * height * 4);
+/** Cloud cover per sky texel depends only on direction, so it is computed once per size. */
+const coverCache = new Map<string, Float32Array>();
+function cloudCoverGrid(width: number, height: number): Float32Array {
+  const key = `${width}x${height}`;
+  let grid = coverCache.get(key);
+  if (grid) return grid;
+  grid = new Float32Array(width * height);
+  for (let j = 0; j < height; j++) {
+    const lat = ((j + 0.5) / height - 0.5) * Math.PI;
+    const y = Math.sin(lat);
+    if (y <= 0) continue;
+    const cl = Math.cos(lat);
+    for (let i = 0; i < width; i++) {
+      const lon = ((i + 0.5) / width - 0.5) * Math.PI * 2;
+      grid[j * width + i] = cloudCover(Math.cos(lon) * cl, y, Math.sin(lon) * cl);
+    }
+  }
+  coverCache.set(key, grid);
+  return grid;
+}
+
+/** Fill sky rows [j0, j1) of an RGBA float buffer (lets a rebuild be spread over frames). */
+export function fillSkyRows(
+  params: CampusSkyParams,
+  data: Float32Array,
+  width: number,
+  height: number,
+  j0 = 0,
+  j1 = height,
+): void {
+  const coverGrid = cloudCoverGrid(width, height);
+  const white = new THREE.Color(1, 1, 1);
+  const cloudTint = new THREE.Color();
   const pc = params.colors;
   const zenith = pc ? pc.top.clone() : lin(SKY_COLORS.zenith);
   const upper = pc ? pc.mid.clone() : lin(SKY_COLORS.upper);
@@ -96,7 +127,7 @@ export function createSkyTexture(params: CampusSkyParams, width = 1024, height =
   const haze = new THREE.Color();
   const cloud = new THREE.Color();
   const cloudBelly = new THREE.Color();
-  for (let j = 0; j < height; j++) {
+  for (let j = j0; j < Math.min(j1, height); j++) {
     const v = (j + 0.5) / height;
     const lat = (v - 0.5) * Math.PI;
     const y = Math.sin(lat);
@@ -110,7 +141,7 @@ export function createSkyTexture(params: CampusSkyParams, width = 1024, height =
       const hl = Math.hypot(x, z) || 1;
       const toSun = Math.pow(Math.max(0, (x / hl) * sunH.x + (z / hl) * sunH.y), 4);
       hor.copy(horizonC).lerp(horizonSun, toSun);
-      haze.copy(hor).lerp(new THREE.Color(1, 1, 1), 0.06 * (1 - night));
+      haze.copy(hor).lerp(white, 0.06 * (1 - night));
       if (y >= 0) {
         // Horizon haze → mid sky → deeper zenith; darker opposite the sun.
         const t1 = Math.min(1, y / 0.12);
@@ -127,13 +158,13 @@ export function createSkyTexture(params: CampusSkyParams, width = 1024, height =
         c.copy(haze).lerp(ground, Math.pow(t, 0.6));
       }
       // Clouds: sunlit tops tinted by the sun; bellies are the sky lightened.
-      const cover = y > 0 ? cloudCover(x, y, z) : 0;
+      const cover = coverGrid[j * width + i]!;
       if (cover > 0) {
         const shade = 0.78 + 0.22 * Math.min(1, cover * 1.6);
         const lightK = 0.25 + 0.8 * (1 - night);
         cloud.setRGB(shade * lightK, shade * lightK, shade * lightK);
-        cloud.multiply(new THREE.Color(1, 1, 1).lerp(sunCol, 0.35 + 0.25 * toSun));
-        cloudBelly.copy(upper).lerp(new THREE.Color(1, 1, 1), 0.35 * (1 - night)).multiplyScalar(0.9);
+        cloud.multiply(cloudTint.copy(white).lerp(sunCol, 0.35 + 0.25 * toSun));
+        cloudBelly.copy(upper).lerp(white, 0.35 * (1 - night)).multiplyScalar(0.9);
         cloud.lerp(cloudBelly, Math.max(0, 0.55 - cover) * 0.6);
         c.lerp(cloud, Math.min(1, cover * 1.25));
       }
@@ -168,6 +199,9 @@ export function createSkyTexture(params: CampusSkyParams, width = 1024, height =
       data[idx + 3] = 1;
     }
   }
+}
+
+function skyTexture(data: Float32Array, width: number, height: number): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.LinearSRGBColorSpace;
@@ -178,6 +212,34 @@ export function createSkyTexture(params: CampusSkyParams, width = 1024, height =
   return tex;
 }
 
+export function createSkyTexture(params: CampusSkyParams, width = 1024, height = 512): THREE.DataTexture {
+  const data = new Float32Array(width * height * 4);
+  fillSkyRows(params, data, width, height);
+  return skyTexture(data, width, height);
+}
+
+/** A sky rebuilt a band of rows at a time; `step` returns the texture once it is complete. */
+export class SkyBuilder {
+  private readonly data: Float32Array;
+  private row = 0;
+
+  constructor(
+    readonly params: CampusSkyParams,
+    private readonly width = 1024,
+    private readonly height = 512,
+  ) {
+    this.data = new Float32Array(width * height * 4);
+  }
+
+  step(rows: number): THREE.DataTexture | null {
+    fillSkyRows(this.params, this.data, this.width, this.height, this.row, this.row + rows);
+    this.row += rows;
+    return this.row >= this.height ? skyTexture(this.data, this.width, this.height) : null;
+  }
+}
+
+const pmremByRenderer = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+
 /**
  * Install the sky as background + PMREM environment. Returns a disposer.
  * The background copy has the sun core clipped so it does not bloom.
@@ -186,11 +248,17 @@ export function installCampusSky(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   params: CampusSkyParams,
+  prebuilt?: THREE.DataTexture,
 ): () => void {
-  const sky = createSkyTexture(params);
-  const pmrem = new THREE.PMREMGenerator(renderer);
+  const sky = prebuilt ?? createSkyTexture(params);
+  // One generator per renderer: a new one recompiles its shaders (tens of ms) on every sky change.
+  let pmrem = pmremByRenderer.get(renderer);
+  if (!pmrem) {
+    pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    pmremByRenderer.set(renderer, pmrem);
+  }
   const env = pmrem.fromEquirectangular(sky).texture;
-  pmrem.dispose();
   scene.environment = env;
   scene.background = sky;
   scene.backgroundIntensity = 1.0;
