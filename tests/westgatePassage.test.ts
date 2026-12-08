@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { validateWorldData } from '../src/data/loadWorldData';
 import worldJson from '../public/data/world.json';
@@ -13,6 +14,7 @@ const u = [(E[0] - W[0]) / L, (E[1] - W[1]) / L] as const;
 const s = [-u[1], u[0]] as const;
 const at = (t: number, w: number): [number, number] => [W[0] + u[0] * t + s[0] * w, W[1] + u[1] * t + s[1] * w];
 const tOf = (x: number, z: number) => (x - W[0]) * u[0] + (z - W[1]) * u[1];
+const wOf = (x: number, z: number) => (x - W[0]) * s[0] + (z - W[1]) * s[1];
 
 function inRing(p: [number, number], ring: number[][]): boolean {
   let hit = false;
@@ -95,5 +97,28 @@ describe('Westgate passage', () => {
     const clear = r.canopyClear ?? [];
     expect(clear.length).toBeGreaterThanOrEqual(2);
     for (let t = tA; t <= tB; t += 5) expect(clear.some((ring) => inRing(at(t, 6.5), ring) && inRing(at(t, -6.5), ring))).toBe(true);
+  });
+  it('keeps the base wall beside the west ramp where the passage has not started', () => {
+    // North of the west ramp the ground block is cut at w = -6 like the passage
+    // band (t -15.7 to -3.4), but no passage wall stands there: the cut face
+    // itself must be drawn.
+    const tris: Array<[number, number, number, number]> = []; // tMin, tMax, yMin, yMax
+    r.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const pos = mesh.geometry.getAttribute('position');
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        const pts = [0, 1, 2].map((k) => [pos.getX(i + k), pos.getY(i + k), pos.getZ(i + k)] as const);
+        if (!pts.every(([x, , z]) => Math.abs(wOf(x, z) + 6) < 0.06)) continue;
+        const ts = pts.map(([x, , z]) => tOf(x, z));
+        const ys = pts.map(([, y]) => y);
+        tris.push([Math.min(...ts), Math.max(...ts), Math.min(...ys), Math.max(...ys)]);
+      }
+    });
+    const open: string[] = [];
+    for (let t = -15; t <= -4; t += 1) {
+      for (const y of [2, 6, 10]) if (!tris.some(([a, b, c, d]) => a <= t && t <= b && c <= y && y <= d)) open.push(`${t}/${y}`);
+    }
+    expect(open).toEqual([]);
   });
 });

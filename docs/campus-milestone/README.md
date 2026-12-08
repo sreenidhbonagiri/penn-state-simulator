@@ -26,6 +26,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
   - The old stair head at t 158 is now solid wall.
   - Both lanes of N. Atherton St under the bridge are clear at street level.
   - None of the 50 tree crowns near Westgate reaches the passage band or the ribbon.
+  - Beside the west ramp (walk t −15.7 to −3.4) the north block's wall is drawn again: it had been dropped as if the passage wall replaced it, leaving a 12 m see-through gap under the ribbon ([before_west_ramp_gap.webp](./westgate/before_west_ramp_gap.webp), [after_west_ramp_north_wall.jpg](./westgate/after_west_ramp_north_wall.jpg)).
 - **ECoRE:** the walk from Westgate reaches the plaza. The façade and the entrance front block movement. The footway across the plaza is open.
 - **Oswald Tower site:** you can walk across it between Burrowes and Pond Lab.
 - **Checkpoint G routes:** central campus, Pollock Road, East Halls, Westgate (including the interior) and the athletic district to Beaver Stadium, on foot and by bike. Details in [SPATIAL.md §G](./SPATIAL.md).

@@ -232,9 +232,15 @@ export function createWestgateLandmark(ctx: LandmarkContext): LandmarkResult {
     extraCollisionLimits.push(limits);
   };
 
-  // The passage's own walls are modelled below; drop the base's cut faces.
+  // The passage's own walls are modelled below; drop the base's cut faces,
+  // but only along the covered length. Beyond it (beside the open ramps) the
+  // cut face is the building's real wall and must stay.
   const dropOnCut = (geo: THREE.BufferGeometry | null) =>
-    keepTriangles(geo, (pts) => !pts.every(([x, z]) => Math.abs(Math.abs(wOf([x, z])) - CORR_HALF) < 0.06));
+    keepTriangles(geo, (pts) => {
+      if (!pts.every(([x, z]) => Math.abs(Math.abs(wOf([x, z])) - CORR_HALF) < 0.06)) return true;
+      const tc = pts.reduce((sum, [x, z]) => sum + tOf([x, z]), 0) / pts.length;
+      return tc < tIn - 0.05 || tc > tOut + 0.05;
+    });
 
   // ---- Floors 1–2: the OSM outline, cut by Atherton and by the passage. ----
   const baseEast = clipHalfPlane(osm, (p) => sOf(p) - ROAD_HALF);
