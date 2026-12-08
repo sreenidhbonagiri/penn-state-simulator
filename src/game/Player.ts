@@ -4,6 +4,8 @@ import {
   displacementFromSpeed,
   normalizeDirection,
   coastVelocity,
+  blockByCircles,
+  type BlockingCircle,
 } from './movement';
 import type { InputSnapshot } from './InputManager';
 import {
@@ -104,6 +106,8 @@ export class Player {
   /** Rigged student; when null the procedural rig (fallback) is shown. */
   private skinned: SkinnedStudent | null = null;
   private bounds: WorldBounds | null = null;
+  /** Solid bodies near a point (the students), checked every step. */
+  private blockers: ((x: number, z: number, y: number) => readonly BlockingCircle[]) | null = null;
   private groundSampler: GroundSampler;
   private surfaceSampler: ((x: number, z: number, refY: number) => number) | null = null;
   private firstPerson = false;
@@ -379,6 +383,7 @@ export class Player {
         radius: this.config.radius,
         y: this.position.y,
       };
+      desired = this.blockByBodies(desired, this.config.radius);
       const resolved = collisionIndex
         ? moveCircleWithIndexedCollisions(body, desired, collisionIndex)
         : moveCircleWithCollisions(body, desired, footprints);
@@ -458,6 +463,17 @@ export class Player {
     if (this.skinned && this.grounded) this.skinned.groundOnSlope(this.sampleFoot);
   }
 
+  /** Students and other bodies the player cannot walk or ride through. */
+  setBlockers(fn: ((x: number, z: number, y: number) => readonly BlockingCircle[]) | null): void {
+    this.blockers = fn;
+  }
+
+  private blockByBodies(desired: { x: number; z: number }, radius: number): { x: number; z: number } {
+    if (!this.blockers || (desired.x === 0 && desired.z === 0)) return desired;
+    const near = this.blockers(this.position.x, this.position.z, this.position.y);
+    return near.length ? blockByCircles(this.position, radius, desired, near) : desired;
+  }
+
   private readonly sampleFoot = (x: number, z: number): number => this.groundAt(x, z);
 
   /** Bike handling: heading-relative controls, slope pitch, lean, IK rider. */
@@ -485,7 +501,7 @@ export class Player {
     const prevZ = this.position.z;
     const nfx = -Math.sin(state.yaw);
     const nfz = -Math.cos(state.yaw);
-    const desired = { x: nfx * state.speed * dt, z: nfz * state.speed * dt };
+    const desired = this.blockByBodies({ x: nfx * state.speed * dt, z: nfz * state.speed * dt }, BIKE_RADIUS);
     if (desired.x !== 0 || desired.z !== 0) {
       const body = { position: { x: prevX, z: prevZ }, radius: BIKE_RADIUS, y: this.position.y };
       const resolved = collisionIndex

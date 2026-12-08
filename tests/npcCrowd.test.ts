@@ -16,7 +16,7 @@ import {
 } from '../src/game/npc/walkGraph';
 import { npcLook, npcWalkSpeed, rng } from '../src/game/npc/npcLooks';
 import { busyness, lingerSpots } from '../src/game/npc/campusSpots';
-import { CORRIDOR_WINDOW, CrowdSim, DEFAULT_LIMITS, NPC_RADIUS, type CrowdEnv, type Viewer } from '../src/game/npc/crowdSim';
+import { CORRIDOR_WINDOW, CrowdSim, DEFAULT_LIMITS, NPC_RADIUS, PLAYER_BODY_RADIUS, type CrowdEnv, type Viewer } from '../src/game/npc/crowdSim';
 import { PATTEE_SHELTER_ROOF, shelterLayout } from '../src/world/campus/landmarks/PatteeBusShelter';
 import { corridorLength, corridorPos, type Corridor } from '../src/game/npc/corridor';
 
@@ -281,6 +281,26 @@ describe('crowd', () => {
     expect(closePairs / samples).toBeLessThan(0.02);
     // A stuck student is rare and recovers.
     expect(sim.stats.unstuck).toBeLessThan(sim.stats.spawned * 0.2);
+  });
+
+  it('never walks through the player standing at a busy crossing', () => {
+    const env = gridEnv();
+    const sim = new CrowdSim(env, { ...DEFAULT_LIMITS, max: 30, quiet: 30 });
+    const v = viewer(() => false);
+    const player = { x: 0, z: 0 };
+    let closest = Infinity;
+    let near = 0;
+    for (let i = 0; i < 30 * 90; i++) {
+      sim.step(1 / 30, v, player);
+      for (const n of sim.npcs) {
+        const d = Math.hypot(n.x - player.x, n.z - player.z);
+        closest = Math.min(closest, d);
+        if (d < 3) near += 1;
+      }
+    }
+    // Students did come by, and none stepped into the player.
+    expect(near).toBeGreaterThan(100);
+    expect(closest).toBeGreaterThanOrEqual(NPC_RADIUS + PLAYER_BODY_RADIUS - 1e-6);
   });
 
   it('keeps feet at walking pace: speeds stay where the walk clip plants its feet', () => {

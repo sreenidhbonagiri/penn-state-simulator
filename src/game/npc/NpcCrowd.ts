@@ -1,7 +1,8 @@
+import type { BlockingCircle } from '../movement';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { SkinnedStudent, type SkinnedStudentAssets } from '../character/SkinnedStudent';
-import { CrowdSim, DEFAULT_LIMITS, MIN_WALK, type CrowdEnv, type CrowdLimits, type Npc, type Viewer } from './crowdSim';
+import { CrowdSim, DEFAULT_LIMITS, MIN_WALK, NPC_RADIUS, type CrowdEnv, type CrowdLimits, type Npc, type Viewer } from './crowdSim';
 import { footprintAppliesAt, pointInSolid } from '../../world/Collision';
 import { footprintBounds } from '../../world/CollisionSpatialIndex';
 import { POLLOCK_CORRIDOR, lingerSpots, type LingerSpot } from './campusSpots';
@@ -123,7 +124,7 @@ export class NpcCrowd {
     this.sim.limits = { ...this.sim.limits, ...limits };
   }
 
-  update(dt: number, camera: THREE.Camera, player: { x: number; z: number }): void {
+  update(dt: number, camera: THREE.Camera, player: { x: number; z: number; y?: number }): void {
     if (!this.enabled) return;
     const t0 = performance.now();
     camera.updateMatrixWorld();
@@ -144,6 +145,20 @@ export class NpcCrowd {
     this.syncAvatars();
     for (const [npc, av] of this.bound) this.draw(npc, av, dt, viewer, cam);
     this.lastMs = performance.now() - t0;
+  }
+
+  /**
+   * Students' bodies within `range` of (x, z) and about level with `y`, as
+   * solid circles: the player walks and rides round them, not through.
+   */
+  bodiesNear(x: number, z: number, y: number, range = 3): BlockingCircle[] {
+    const out: BlockingCircle[] = [];
+    if (!this.enabled) return out;
+    for (const n of this.sim.npcs) {
+      if (Math.abs(n.x - x) > range || Math.abs(n.z - z) > range || Math.abs(n.y - y) > 1.5) continue;
+      out.push({ x: n.x, z: n.z, r: NPC_RADIUS });
+    }
+    return out;
   }
 
   /**

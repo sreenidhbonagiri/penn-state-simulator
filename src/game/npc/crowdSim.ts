@@ -1,3 +1,4 @@
+import { blockByCircles } from '../movement';
 import type { CollisionSpatialIndex } from '../../world/CollisionSpatialIndex';
 import { moveCircleWithIndexedCollisions } from '../../world/CollisionSpatialIndex';
 import { busyness, type LingerSpot } from './campusSpots';
@@ -17,6 +18,8 @@ import { corridorLength, corridorPos, type Corridor } from './corridor';
  */
 
 export const NPC_RADIUS = 0.28;
+/** The player's body as students see it (the bike's radius, the larger one). */
+export const PLAYER_BODY_RADIUS = 0.5;
 const LOOKAHEAD = 1.6;
 const KEEP_RIGHT = 0.55;
 /** Side-by-side spacing for two walking together (m). */
@@ -240,7 +243,11 @@ export class CrowdSim {
     this.lastViewer = null;
   }
 
-  step(dt: number, viewer: Viewer, player: { x: number; z: number } | null): void {
+  /** Where the player stands this step (students never step into them). */
+  private player: { x: number; z: number; y?: number } | null = null;
+
+  step(dt: number, viewer: Viewer, player: { x: number; z: number; y?: number } | null): void {
+    this.player = player;
     // First frame, or the player teleported (map travel): the scene is new
     // to the eye, so fill the area at once instead of walking people in.
     const last = this.lastViewer;
@@ -893,6 +900,13 @@ export class CrowdSim {
       const along = Math.max(0, mx * faceX + mz * faceZ);
       mx = faceX * along;
       mz = faceZ * along;
+    }
+    const pl = this.player;
+    if (pl && (pl.y === undefined || Math.abs(pl.y - n.y) < 1.5)) {
+      // The player is solid: walk up to them and slide round, never through.
+      const b = blockByCircles({ x: n.x, z: n.z }, NPC_RADIUS, { x: mx, z: mz }, [{ x: pl.x, z: pl.z, r: PLAYER_BODY_RADIUS }]);
+      mx = b.x;
+      mz = b.z;
     }
     const res = moveCircleWithIndexedCollisions({ position: { x: n.x, z: n.z }, radius: NPC_RADIUS, y: n.y }, { x: mx, z: mz }, this.env.collision);
     const px = n.x;

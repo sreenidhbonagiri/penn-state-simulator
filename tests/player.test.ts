@@ -167,3 +167,49 @@ describe('stopping', () => {
     expect(player.getPosition().z).toBeGreaterThan(zb);
   });
 });
+
+describe('students are solid', () => {
+  const student = { x: 0, z: -3, r: 0.28 };
+  const gap = (p: THREE.Vector3) => Math.hypot(p.x - student.x, p.z - student.z);
+
+  it('cannot walk or sprint through a student', () => {
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    player.setBlockers(() => [student]);
+    let closest = Infinity;
+    for (let t = 0; t < 3; t += 1 / 60) {
+      player.update(1 / 60, { ...moveInput(1, 0), sprint: true }, 0, []);
+      closest = Math.min(closest, gap(player.getPosition()));
+    }
+    expect(closest).toBeGreaterThanOrEqual(0.35 + 0.28 - 1e-6);
+    // Stopped against them, not past.
+    expect(player.getPosition().z).toBeGreaterThan(student.z);
+    player.disposeVisual();
+  });
+
+  it('slides round a student met off-centre and carries on', () => {
+    const player = new Player(new THREE.Vector3(0.25, 0, 0));
+    player.setBlockers(() => [student]);
+    let closest = Infinity;
+    for (let t = 0; t < 3; t += 1 / 60) {
+      player.update(1 / 60, moveInput(1, 0), 0, []);
+      closest = Math.min(closest, gap(player.getPosition()));
+    }
+    expect(closest).toBeGreaterThanOrEqual(0.35 + 0.28 - 1e-6);
+    expect(player.getPosition().z).toBeLessThan(student.z - 0.5);
+    player.disposeVisual();
+  });
+
+  it('cannot ride a bike through a student', () => {
+    const player = new Player(new THREE.Vector3(0, 0, 0));
+    player.setBlockers(() => [student]);
+    expect(player.toggleBike()).toBe(true);
+    let closest = Infinity;
+    for (let t = 0; t < 4; t += 1 / 60) {
+      player.update(1 / 60, { ...moveInput(1, 0), sprint: true }, 0, []);
+      closest = Math.min(closest, gap(player.getPosition()));
+    }
+    expect(closest).toBeGreaterThanOrEqual(0.5 + 0.28 - 1e-6);
+    expect(player.getPosition().z).toBeGreaterThan(student.z);
+    player.disposeVisual();
+  });
+});

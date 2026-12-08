@@ -978,7 +978,7 @@ export class Game {
         this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
         if (this.crowd) {
           const p = this.player.getPosition();
-          this.crowd.update(deltaSeconds, this.cameraRig.camera, { x: p.x, z: p.z });
+          this.crowd.update(deltaSeconds, this.cameraRig.camera, { x: p.x, y: p.y, z: p.z });
         }
         this.hud.setPointerHintVisible(!snapshot.pointerLocked);
         this.hud.setCompassYaw(this.player.getYaw());
@@ -1076,6 +1076,8 @@ export class Game {
           corridor: NPC_CORRIDOR[this.activePreset],
         });
         this.crowdBuildMs = performance.now() - t0;
+        const crowd = this.crowd;
+        this.player.setBlockers((x, z, y) => crowd.bodiesNear(x, z, y));
         this.crowd.group.visible = this.screen === 'playing';
         this.world.scene.add(this.crowd.group);
       }

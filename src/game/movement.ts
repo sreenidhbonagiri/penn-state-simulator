@@ -74,3 +74,57 @@ export function coastVelocity(vx: number, vz: number, dt: number, walkSpeed: num
   if (speed * k < COAST_STOP_SPEED) return { x: 0, z: 0 };
   return { x: vx * k, z: vz * k };
 }
+
+/** A solid round body something can bump into (a student). */
+export interface BlockingCircle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+/**
+ * Trim a step so a circle of `radius` at `pos` does not move into any of the
+ * `blockers`: it walks up to contact, then slides around them. Motion away
+ * from or past a body is kept, so a body that has stepped into the mover never
+ * traps it.
+ */
+export function blockByCircles(
+  pos: Vec2,
+  radius: number,
+  desired: Vec2,
+  blockers: readonly BlockingCircle[],
+): Vec2 {
+  let mx = desired.x;
+  let mz = desired.z;
+  if (mx === 0 && mz === 0) return { x: 0, z: 0 };
+  // Twice round: sliding off one body can push into a neighbour.
+  for (let pass = 0; pass < 2; pass++) {
+    for (const b of blockers) {
+      const minD = radius + b.r;
+      const ex = pos.x + mx - b.x;
+      const ez = pos.z + mz - b.z;
+      if (ex * ex + ez * ez >= minD * minD) continue;
+      let nx = pos.x - b.x;
+      let nz = pos.z - b.z;
+      let d = Math.hypot(nx, nz);
+      if (d < 1e-6) {
+        // Exactly on top: treat the body as straight ahead.
+        const l = Math.hypot(mx, mz);
+        nx = -mx / l;
+        nz = -mz / l;
+        d = 0;
+      } else {
+        nx /= d;
+        nz /= d;
+      }
+      const t = mx * nx + mz * nz; // < 0: moving towards the body
+      if (t >= 0) continue;
+      const gap = Math.max(0, d - minD);
+      const inward = Math.min(-t, gap);
+      // Drop the inward part, then put back only what reaches contact.
+      mx = mx - nx * t - nx * inward;
+      mz = mz - nz * t - nz * inward;
+    }
+  }
+  return { x: mx, z: mz };
+}
