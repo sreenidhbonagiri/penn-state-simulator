@@ -182,9 +182,9 @@ describe('student looks', () => {
 
   it('walk at ordinary speeds', () => {
     for (let i = 0; i < 200; i++) {
-      const l = npcLook(i);
+      const l = npcLook(i, ['m', 'f']);
       const v = npcWalkSpeed(l, rng(i));
-      expect(v).toBeGreaterThan(1.0);
+      expect(v).toBeGreaterThan(0.95);
       expect(v).toBeLessThan(1.6);
     }
   });

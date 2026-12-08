@@ -201,7 +201,9 @@ export class CrowdSim {
       if (!lead.spot && this.rand() < 0.22 && this.npcs.length + 1 < this.limits.max) {
         const f = this.makeNpc(p.x, p.z, y);
         f.leader = lead;
-        f.speed = lead.speed;
+        // A pair walks at the slower one's pace: each speed suits its own
+        // stride, so neither has to walk faster than its feet.
+        lead.speed = f.speed = Math.min(lead.speed, f.speed);
         lead.follower = f;
         this.npcs.push(f);
         this.stats.spawned += 1;
@@ -587,8 +589,8 @@ export class CrowdSim {
     }
     dx /= dist;
     dz /= dist;
-    // Catch up a little faster, never sprint.
-    let speed = Math.min(l.speed * 1.25, Math.max(0, l.moved + dist * 1.2));
+    // Catch up a little faster, within the walk clip's planted-foot range.
+    let speed = Math.min(n.speed * 1.1, Math.max(0, l.moved + dist * 1.2));
     for (const o of this.neighbours(n, player)) {
       if (o.npc === l) continue;
       const dd = Math.hypot(o.x - n.x, o.z - n.z);

@@ -14,8 +14,10 @@ work, each bone's rest orientation is the clip rig's rest orientation turned
 puts each bone where the clip rig would, whatever the rest pose of the mesh.
 
 Usage (from the repo root; needs numpy, sips and ffmpeg):
-  .venv/bin/python -I tools/avatar/build_makehuman.py <mpfb_data_dir> <system_assets_dir> \
+  .venv/bin/python -I tools/avatar/build_makehuman.py [--female] <mpfb_data_dir> <system_assets_dir> \
       public/models/student-anims.glb public/models/student-mh.glb
+
+  --female builds public/models/student-mh-f.glb: the same outfit on a female body.
 
   <mpfb_data_dir>      data/ of add-on-mpfb-v2.0.18.zip (extensions.blender.org)
   <system_assets_dir>  unzipped makehuman_system_assets_cc0.zip
@@ -49,6 +51,20 @@ TARGETS = [
     ('macrodetails/caucasian-male-young.target.gz', 1 / 3),
     ('macrodetails/african-male-young.target.gz', 1 / 3),
     ('macrodetails/asian-male-young.target.gz', 1 / 3),
+]
+# --female: the same outfit (hoodie top, jeans, sneakers) on a young adult
+# female body, with her own skin, a ponytail, finer brows and longer lashes.
+FEMALE_SKIN = 'skins/young_caucasian_female/young_caucasian_female.mhmat'
+FEMALE_SWAP = {
+    'hair/short02/short02.mhclo': 'hair/ponytail01/ponytail01.mhclo',
+    'eyebrows/eyebrow001/eyebrow001.mhclo': 'eyebrows/eyebrow010/eyebrow010.mhclo',
+    'eyelashes/eyelashes01/eyelashes01.mhclo': 'eyelashes/eyelashes02/eyelashes02.mhclo',
+}
+FEMALE_TARGETS = [
+    ('macrodetails/universal-female-young-averagemuscle-averageweight.target.gz', 1.0),
+    ('macrodetails/caucasian-female-young.target.gz', 1 / 3),
+    ('macrodetails/african-female-young.target.gz', 1 / 3),
+    ('macrodetails/asian-female-young.target.gz', 1 / 3),
 ]
 UNIT = 0.1  # MakeHuman decimetres -> metres
 # The tee's chest print is the MakeHuman logo: cover it with plain jersey
@@ -834,9 +850,16 @@ def hoodie_parts(hv, faces, hw, bones, head, fwd):
 
 
 def main():
-    if len(sys.argv) != 5:
+    global SKIN, PARTS, TARGETS
+    args = sys.argv[1:]
+    if args[:1] == ['--female']:
+        args = args[1:]
+        SKIN = FEMALE_SKIN
+        PARTS = [(FEMALE_SWAP.get(rel, rel), kind) for rel, kind in PARTS]
+        TARGETS = FEMALE_TARGETS
+    if len(args) != 4:
         sys.exit(__doc__)
-    data, assets, clip_glb, out = sys.argv[1:]
+    data, assets, clip_glb, out = args
 
     base, base_uv, base_faces = load_obj(os.path.join(data, '3dobjs/base.obj'))
     for rel, w in TARGETS:

@@ -35,8 +35,8 @@ installTwoToneLighting();
 const TIME_PRESETS = TIME_CHOICES.map((t) => t.hour);
 /** Sky rows rebuilt per frame during live drift (512 rows: about half a second). */
 const SKY_ROWS_PER_FRAME = 12;
-import { SkinnedStudent, loadSkinnedStudentAssets } from './character/SkinnedStudent';
-import { NpcCrowd, createCampusCrowd, makeNpcTemplate } from './npc/NpcCrowd';
+import { SkinnedStudent, loadSkinnedStudentAssets, useClassicBody } from './character/SkinnedStudent';
+import { NpcCrowd, createCampusCrowd, loadNpcFemaleBody, makeNpcTemplate } from './npc/NpcCrowd';
 import { DEFAULT_LIMITS } from './npc/crowdSim';
 
 /** Most NPC students alive at once, by applied preset. */
@@ -1048,10 +1048,20 @@ export class Game {
 
   private async loadStudentAvatar(): Promise<void> {
     try {
-      const assets = await loadSkinnedStudentAssets();
+      const wantNpcs = this.npcsWanted();
+      const [assets, female] = await Promise.all([
+        loadSkinnedStudentAssets(),
+        // Women in the crowd; without the model the crowd is men only.
+        wantNpcs && !useClassicBody()
+          ? loadNpcFemaleBody().catch((error: unknown) => {
+              console.warn('[Game] female NPC model unavailable', error);
+              return null;
+            })
+          : null,
+      ]);
       if (this.disposed) return;
       // The crowd copies the assets before the player's build edits them.
-      const npcTemplate = this.npcsWanted() ? makeNpcTemplate(assets) : null;
+      const npcTemplate = wantNpcs ? makeNpcTemplate(assets, female) : null;
       const student = new SkinnedStudent(assets, 1.72);
       student.setLook(this.look);
       this.student = student;

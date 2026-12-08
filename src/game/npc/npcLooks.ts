@@ -4,9 +4,9 @@
  * cast; they differ in skin and hair tone, hoodie colour and print, trousers,
  * shoes, height and build, and whether they carry a backpack (and its colour).
  *
- * `body` names the base model. Only the 'm' build exists today; women need
- * the female MakeHuman build (see docs/campus-milestone/npcs/README.md), and
- * the crowd picks from whatever bodies are loaded.
+ * `body` names the base model: 'm' (student-mh.glb, the player's) or 'f'
+ * (student-mh-f.glb: the same outfit on a female MakeHuman body). The crowd
+ * picks from whatever bodies are loaded.
  */
 
 export type NpcBody = 'm' | 'f';
@@ -73,8 +73,12 @@ export function npcLook(seed: number, bodies: readonly NpcBody[] = ['m']): NpcLo
   return { body, skin, hair, hoodie, print, pants, shoes, backpack, height, build };
 }
 
-/** Walking speed (m/s) for a look: taller people stride a little faster. */
+/**
+ * Walking speed (m/s) for a look, in proportion to height: stride length
+ * follows leg length, so the walk clip plays at the same rate on every body
+ * and the feet stay planted (women's legs are shorter for their height).
+ */
 export function npcWalkSpeed(look: NpcLook, r: () => number): number {
   const base = 1.12 + r() * 0.3;
-  return base * (look.height / 1.72) ** 0.5;
+  return base * (look.height / 1.72);
 }

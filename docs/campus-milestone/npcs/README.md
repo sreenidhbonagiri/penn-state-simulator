@@ -1,6 +1,6 @@
 # NPC students (checkpoint Q)
 
-Students now walk the campus. They reuse the player's MakeHuman (CC0) model, rig and walk/idle animations, so they look like the player's character.
+Students now walk the campus. They reuse the player's MakeHuman (CC0) model, rig and walk/idle animations, so they look like the player's character. Women use `student-mh-f.glb`: the same outfit, rig and clips on a female MakeHuman body, with a ponytail (checkpoint R).
 
 All views are 1280×720 at the High preset, from the follow camera.
 
@@ -13,6 +13,8 @@ All views are 1280×720 at the High preset, from the follow camera.
 | `cata_waiting.jpg` | Students waiting under the Pattee CATA canopy, beside the boarding edge |
 | `quiet_east.jpg` | A quiet area east of campus: only a few students |
 | `variety_closeup.jpg` | Close-up of individual looks: clothing colours, prints and backpacks |
+| `woman_front.jpg`, `woman_side.jpg` | A woman walking (checkpoint R): her own body and ponytail, the same hoodie, jeans, sneakers and backpack as the player, tinted like the men |
+| `pair_mixed.jpg` | A man and a woman walking side by side, at the slower one's pace |
 
 ## Design
 
@@ -29,7 +31,7 @@ All views are 1280×720 at the High preset, from the follow camera.
   - Each route is fitted to the paved surface (`World.onWalkway`, from the GIS walks): nodes on grass are snapped onto the walk, and every edge records how much room it has on each side.
 - **Routes:**
   - Destinations are varied, and most routes cross past the player.
-  - Each student has their own walking speed and departure time.
+  - Each student has their own walking speed (in proportion to height, since stride follows leg length) and departure time. A pair walks at the slower one's pace.
   - Students keep right, and pairs walk side by side where the walk is wide enough, otherwise one behind the other.
   - Ramps and decks are followed at their own height, so the Westgate deck is crossed on its surface, not walked off.
 - **Waiting:**
@@ -56,6 +58,13 @@ All views are 1280×720 at the High preset, from the follow camera.
 
 ## Checks
 
+**Women (checkpoint R):**
+- About half the crowd are women. The pool holds avatars of both bodies (each up to 65% of the preset limit); any shortfall is built during play.
+- Walk playback over 30 s with 31 students: women 0.66–1.48× (mean 1.31), men 0.86–1.45× (mean 1.29). None reached the 1.7× clamp, so feet stay planted. Before pairs shared one pace, a woman catching up with a faster partner reached the clamp.
+- Frame times at the Old Main mall (High, 18 visible): 12.4–13.2 ms with NPCs on, 12.0 ms off.
+
+**Men (checkpoint Q):**
+
 - **Feet:** walk playback stayed at about 1.3× stance speed, inside the clamp. No sliding was seen in close-ups.
 - **On the walk:** 0–2.8% of samples were off the paved surface, all brief steps aside while passing in a crowd.
 - **Westgate deck:** students crossed at exactly the deck height, peaking 4.2 m above the ground below, with no falls.
@@ -73,6 +82,6 @@ All views are 1280×720 at the High preset, from the follow camera.
 
 ## Limitations
 
-- **Men only.** Women need the MakeHuman CC0 female body. That means downloading the MakeHuman system assets (about 281 MB) and MPFB (about 46 MB) again, which hasn't been approved. The crowd already takes a `bodies` list, so adding `'f'` is the only change needed once the body is built.
-- **Same face and hair.** Every student has the same face and hair; only clothing colours, prints, backpacks, build and height vary.
+- **Two faces and haircuts.** Every man has the player's face and short hair, and every woman the same face and ponytail. Skin and hair colour, clothing colours, prints, backpacks, build and height vary.
+- **One outfit.** Everyone wears the hoodie, jeans and sneakers.
 - **Brief steps onto the lawn.** When several students pass each other on a narrow walk, one may step onto the lawn for a moment.

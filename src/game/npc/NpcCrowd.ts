@@ -7,7 +7,8 @@ import { footprintBounds } from '../../world/CollisionSpatialIndex';
 import { lingerSpots, type LingerSpot } from './campusSpots';
 import { ROAD_SURFACE_LIFT } from '../../world/campus/SurfaceGenerator';
 import { buildWalkGraph, fitRoute, isWalkablePath, keepMainNetwork, linkNearby, nearbyNodes, type WalkSurface, type WalkGraph } from './walkGraph';
-import { NPC_HAIR, NPC_HOODIE, NPC_PACK, NPC_PANTS, NPC_SHOES, NPC_SKIN } from './npcLooks';
+import { NPC_HAIR, NPC_HOODIE, NPC_PACK, NPC_PANTS, NPC_SHOES, NPC_SKIN, type NpcBody } from './npcLooks';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
  * Draws the crowd: each student is the player's own MakeHuman model (same
@@ -20,15 +21,27 @@ import { NPC_HAIR, NPC_HOODIE, NPC_PACK, NPC_PANTS, NPC_SHOES, NPC_SKIN } from '
  * past 20 m and shadows past 35 m.
  */
 
-/** Height the pooled avatars are built at; others scale from it. */
-const BASE_HEIGHT = 1.76;
+/** Height each body's pooled avatars are built at; others scale from it. */
+const BASE_HEIGHT: Record<NpcBody, number> = { m: 1.76, f: 1.61 };
 /** Face details: hidden past 20 m. */
 const DETAIL_PARTS = /^mh_(lash|eye|brow|cord)_/;
 /** Trim (cuffs, pockets, print): hidden past 45 m. */
 const TRIM_PARTS = /^mh_(rib|packpocket|letters)_|^mh_hoodie_pocket/;
 
 export interface NpcTemplate {
-  assets: SkinnedStudentAssets;
+  /** One asset set per loaded body ('m' always; 'f' when its model loaded). */
+  assets: Partial<Record<NpcBody, SkinnedStudentAssets>> & { m: SkinnedStudentAssets };
+}
+
+/** The bodies a template can dress. */
+export function templateBodies(t: NpcTemplate): NpcBody[] {
+  return (['m', 'f'] as const).filter((b) => t.assets[b]);
+}
+
+/** The female student model (same outfit, rig and clips), for the crowd only. */
+export async function loadNpcFemaleBody(base = '/models'): Promise<GLTF> {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  return new GLTFLoader().loadAsync(`${base}/student-mh-f.glb`);
 }
 
 /**
@@ -36,23 +49,25 @@ export interface NpcTemplate {
  * player's avatar is built: that build edits the clips (pelvis remap) and
  * moves the model, which a second build must not see twice.
  */
-export function makeNpcTemplate(assets: SkinnedStudentAssets): NpcTemplate {
-  const scene = cloneSkinned(assets.body.scene);
-  scene.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (mesh.isMesh && mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
-  });
-  return {
-    assets: {
-      body: { ...assets.body, scene: scene as THREE.Group },
+export function makeNpcTemplate(assets: SkinnedStudentAssets, female: GLTF | null = null): NpcTemplate {
+  const copy = (body: GLTF): SkinnedStudentAssets => {
+    const scene = cloneSkinned(body.scene);
+    scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
+    });
+    return {
+      body: { ...body, scene: scene as THREE.Group },
       hair: null,
       anims: { ...assets.anims, animations: assets.anims.animations.map((c) => c.clone()) },
       nativeSpeed: assets.nativeSpeed,
-    },
+    };
   };
+  return { assets: female ? { m: copy(assets.body), f: copy(female) } : { m: copy(assets.body) } };
 }
 
 interface Avatar {
+  body: NpcBody;
   student: SkinnedStudent;
   meshes: THREE.Mesh[];
   detail: THREE.Mesh[];
@@ -136,8 +151,14 @@ export class NpcCrowd {
    * called each frame before play so starting play does not stall.
    */
   warm(): boolean {
-    if (!this.enabled || this.pool.length >= this.sim.limits.max) return false;
-    this.buildAvatar();
+    if (!this.enabled) return false;
+    // Each body gets most of the limit: looks are picked at random, so a
+    // crowd is rarely split evenly. Any shortfall is built during play.
+    const bodies = templateBodies(this.template);
+    const each = bodies.length > 1 ? Math.ceil(this.sim.limits.max * 0.65) : this.sim.limits.max;
+    const body = bodies.find((b) => this.pool.filter((a) => a.body === b).length < each);
+    if (!body) return false;
+    this.buildAvatar(body);
     return true;
   }
 
@@ -153,10 +174,11 @@ export class NpcCrowd {
     let builtThisFrame = false;
     for (const npc of this.sim.npcs) {
       if (this.bound.has(npc)) continue;
-      let av = this.pool.find((a) => a.npc === null);
+      const body = this.template.assets[npc.look.body] ? npc.look.body : 'm';
+      let av = this.pool.find((a) => a.npc === null && a.body === body);
       if (!av) {
         if (builtThisFrame) continue;
-        av = this.buildAvatar();
+        av = this.buildAvatar(body);
         builtThisFrame = true;
       }
       av.npc = npc;
@@ -165,8 +187,8 @@ export class NpcCrowd {
     }
   }
 
-  private buildAvatar(): Avatar {
-    const a = this.template.assets;
+  private buildAvatar(body: NpcBody): Avatar {
+    const a = this.template.assets[body] ?? this.template.assets.m;
     const scene = cloneSkinned(a.body.scene) as THREE.Group;
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -179,7 +201,7 @@ export class NpcCrowd {
         anims: { ...a.anims, animations: a.anims.animations.map((c) => c.clone()) },
         nativeSpeed: a.nativeSpeed,
       },
-      BASE_HEIGHT,
+      BASE_HEIGHT[body],
     );
     student.root.name = 'NpcStudent';
     const meshes: THREE.Mesh[] = [];
@@ -195,7 +217,7 @@ export class NpcCrowd {
     });
     student.root.visible = false;
     this.group.add(student.root);
-    const av: Avatar = { student, meshes, detail, trim, npc: null, pending: 0, frame: 0, shadows: true, detailOn: true, trimOn: true };
+    const av: Avatar = { body, student, meshes, detail, trim, npc: null, pending: 0, frame: 0, shadows: true, detailOn: true, trimOn: true };
     this.pool.push(av);
     this.built += 1;
     return av;
@@ -212,7 +234,7 @@ export class NpcCrowd {
     });
     av.student.setPrint(l.print);
     av.student.setBackpack(l.backpack === null ? null : NPC_PACK[l.backpack]!);
-    const k = l.height / BASE_HEIGHT;
+    const k = l.height / BASE_HEIGHT[av.body];
     // Build widens the shoulders and hips only (local x); depth is the stride
     // axis and stays true so the feet do not slide.
     av.student.root.scale.set(k * l.build, k, k);
@@ -232,7 +254,7 @@ export class NpcCrowd {
     const every = d < 25 ? 1 : d < 60 ? 2 : 3;
     av.frame += 1;
     if (av.frame % every === 0) {
-      const k = npc.look.height / BASE_HEIGHT;
+      const k = npc.look.height / BASE_HEIGHT[av.body];
       // The clip rate follows the ground speed at the base height.
       const speed = npc.moved / k;
       // Below the slowest planted-foot pace, stand rather than shuffle.
@@ -337,7 +359,7 @@ export function createCampusCrowd(
       collision,
       surfaceAt: (x, z, refY) => world.sampleSurface(x, z, refY),
       spots,
-      bodies: ['m'],
+      bodies: templateBodies(template),
       prepareRoute: (ids) => fitRoute(graph, ids, surface),
       onWalk: surface.onWalk,
     },
