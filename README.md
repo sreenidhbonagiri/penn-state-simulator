@@ -21,6 +21,11 @@ npm run dev
 
 Open the app, click **Play**, and explore near Old Main. A clean clone already ships the committed `hub-creamery-pilot` dataset under `public/data/` — no geo fetch or rebake is required to run. Use `?env=sandbox` for the Phase 1 test yard, `?view=top` / press **T** for a temporary top-down debug camera, or `?style=basic` to compare Phase-4 plain extrusions against detailed architecture.
 
+## Sound and icon credits
+
+- **Campus ambience** (birdsong and breeze): original, synthesised in the browser with Web Audio at run time by `src/audio/` — no recordings, samples or third-party audio. Volume and mute are under **Settings → Sound** and are remembered. Details and listening samples: [docs/campus-milestone/ambience/](./docs/campus-milestone/ambience/README.md).
+- **Favicon** (navy "PSU" block letters): original pixel artwork drawn by `tools/favicon/make_favicon.py` (no fonts or logos). Not an official Penn State mark; this is an unofficial fan project.
+
 ## Geographic pipeline
 
 The committed app dataset in `public/data/` is **`hub-creamery-pilot`** (Old Main → HUB → Berkey Creamery). The pipeline’s `defaultRegionId` remains **`old-main-block`** for comparison: a bake without `--region` targets that smaller box and **overwrites** `public/data/`.

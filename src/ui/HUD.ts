@@ -216,6 +216,13 @@ export class HUD {
             <label class="setting-row toggle-row">
               <input data-setting="showFps" type="checkbox" /> Show frame rate
             </label>
+            <h2>Sound</h2>
+            <label class="setting-row">Ambience volume
+              <input data-setting="ambienceVolume" type="range" min="0" max="1" step="0.05" aria-label="Ambience volume (birdsong and breeze)" />
+            </label>
+            <label class="setting-row toggle-row">
+              <input data-setting="ambienceMuted" type="checkbox" /> Mute ambience
+            </label>
           </div>
           <div>
             <h2>Controls</h2>
@@ -484,12 +491,16 @@ export class HUD {
     const quality = this.field<HTMLSelectElement>('graphicsQuality');
     const fps = this.field<HTMLInputElement>('showFps');
     const time = this.field<HTMLSelectElement>('timeOfDay');
+    const vol = this.field<HTMLInputElement>('ambienceVolume');
+    const mute = this.field<HTMLInputElement>('ambienceMuted');
     const emit = (): void => {
       this.settings = {
         mouseSensitivity: Number(sens?.value ?? this.settings.mouseSensitivity),
         cameraDistance: Number(dist?.value ?? this.settings.cameraDistance),
         graphicsQuality: (quality?.value as GraphicsQuality) ?? 'auto',
         showFps: Boolean(fps?.checked),
+        ambienceVolume: Number(vol?.value ?? this.settings.ambienceVolume),
+        ambienceMuted: Boolean(mute?.checked),
       };
       this.showFps = this.settings.showFps;
       this.handlers.onSettingsChanged(this.settings);
@@ -498,6 +509,8 @@ export class HUD {
     dist?.addEventListener('input', emit);
     quality?.addEventListener('change', emit);
     fps?.addEventListener('change', emit);
+    vol?.addEventListener('input', emit);
+    mute?.addEventListener('change', emit);
     time?.addEventListener('change', () =>
       this.handlers.onTimeOfDay(time.value === 'live' ? 'live' : Number(time.value)),
     );
@@ -512,5 +525,9 @@ export class HUD {
     if (dist) dist.value = String(this.settings.cameraDistance);
     if (quality) quality.value = this.settings.graphicsQuality;
     if (fps) fps.checked = this.settings.showFps;
+    const vol = this.field<HTMLInputElement>('ambienceVolume');
+    const mute = this.field<HTMLInputElement>('ambienceMuted');
+    if (vol) vol.value = String(this.settings.ambienceVolume);
+    if (mute) mute.checked = this.settings.ambienceMuted;
   }
 }

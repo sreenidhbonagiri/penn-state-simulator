@@ -6,6 +6,9 @@ export interface GameSettings {
   cameraDistance: number;
   graphicsQuality: GraphicsQuality;
   showFps: boolean;
+  /** Birdsong and breeze, 0..1. */
+  ambienceVolume: number;
+  ambienceMuted: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = {
@@ -13,6 +16,8 @@ export const DEFAULT_SETTINGS: Readonly<GameSettings> = {
   cameraDistance: 5.4,
   graphicsQuality: 'auto',
   showFps: false,
+  ambienceVolume: 0.5,
+  ambienceMuted: false,
 };
 
 /** Pre-polish default follow distance still present in many v1 payloads. */
@@ -59,6 +64,8 @@ export function normalizeSettings(
         ? parsed.graphicsQuality
         : DEFAULT_SETTINGS.graphicsQuality,
     showFps: Boolean(parsed.showFps ?? DEFAULT_SETTINGS.showFps),
+    ambienceVolume: clamp(Number(parsed.ambienceVolume ?? DEFAULT_SETTINGS.ambienceVolume), 0, 1),
+    ambienceMuted: Boolean(parsed.ambienceMuted ?? DEFAULT_SETTINGS.ambienceMuted),
   };
 }
 

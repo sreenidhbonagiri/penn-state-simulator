@@ -38,6 +38,7 @@ const SKY_ROWS_PER_FRAME = 12;
 import { SkinnedStudent, loadSkinnedStudentAssets, useClassicBody } from './character/SkinnedStudent';
 import { NpcCrowd, createCampusCrowd, loadNpcFemaleBody, makeNpcTemplate } from './npc/NpcCrowd';
 import { DEFAULT_LIMITS } from './npc/crowdSim';
+import { CampusAmbience, renderAmbienceWav } from '../audio/CampusAmbience';
 
 /** Most NPC students alive at once, by applied preset. */
 const NPC_MAX = { low: 14, medium: 26, high: 36 } as const;
@@ -122,6 +123,8 @@ export class Game {
 
   private screen: GameScreen = 'title';
   private previousScreen: GameScreen = 'title';
+  /** Birdsong and breeze: starts on the first Play, audible while playing. */
+  private readonly ambience = new CampusAmbience();
   private animationFrame = 0;
   private lastTimeMs: number | null = null;
   private disposed = false;
@@ -242,6 +245,7 @@ export class Game {
   constructor(options: GameOptions) {
     this.canvas = options.canvas;
     this.settings = loadSettings();
+    this.ambience.setVolume(this.settings.ambienceVolume, this.settings.ambienceMuted);
     this.renderer = createRenderer(this.canvas);
     this.renderer.shadowMap.enabled = true;
     // three r0.187 removed PCFSoftShadowMap; PCFShadowMap now filters softly
@@ -441,6 +445,10 @@ export class Game {
         stats: () => (this.crowd ? { ...this.crowd.stats(), buildMs: this.crowdBuildMs } : null),
         setEnabled: (on: boolean) => this.crowd?.setEnabled(on),
         crowd: () => this.crowd,
+      },
+      ambience: {
+        stats: () => this.ambience.stats(),
+        renderWav: (seconds: number, sunElevationDeg: number, seed?: number) => renderAmbienceWav(seconds, sunElevationDeg, seed),
       },
       getRenderStats: () => ({
         fps: this.hud.getShownFps(),
@@ -745,6 +753,7 @@ export class Game {
     this.cameraRig.setMouseSensitivity(settings.mouseSensitivity);
     this.cameraRig.setDistance(settings.cameraDistance);
     this.applyGraphicsQuality(settings.graphicsQuality);
+    this.ambience.setVolume(settings.ambienceVolume, settings.ambienceMuted);
     this.hud.setSettings(settings);
   }
 
@@ -850,6 +859,8 @@ export class Game {
   }
 
   private startPlaying(): void {
+    // Inside the Play click, so the browser lets the audio start.
+    this.ambience.start();
     this.screen = 'playing';
     this.hud.setScreen('playing');
     this.player.reset();
@@ -1036,8 +1047,20 @@ export class Game {
       if (this.screen !== 'playing') this.crowd.warm();
     }
     this.updateWorldAround(camera, timeMs / 1000);
+    this.tickAmbience();
     this.renderer.render(this.world.scene, camera);
     this.animationFrame = requestAnimationFrame(this.tick);
+  }
+
+  /**
+   * Ambience is heard while playing (and in Settings opened from play, so
+   * volume changes can be heard); paused, title and customise are silent.
+   */
+  private tickAmbience(): void {
+    const s = this.screen;
+    this.ambience.setActive(s === 'playing' || (s === 'settings' && this.previousScreen === 'playing'));
+    this.ambience.setSunElevation(this.lastLighting?.elevationDeg ?? 30);
+    this.ambience.update();
   }
 
   /** NPC students (off with ?npcs=0, or from the debug API). */
