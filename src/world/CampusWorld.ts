@@ -9,7 +9,9 @@ import { splitGroupByGrid } from './chunk/splitByGrid';
 import { buildContactShade } from './campus/ContactShade';
 import { updateTerrainLod } from './terrain/TerrainGenerator';
 import { generateVegetation } from './campus/VegetationGenerator';
-import { BuildingClearance } from './campus/BuildingClearance';
+import { BuildingClearance, collectTriangles } from './campus/BuildingClearance';
+import { buildBodyCollision } from './campus/bodyCollision';
+import { WalkDeckIndex } from './walkDecks';
 import { GrassField } from './campus/GrassField';
 import { generateStreetFurniture } from './campus/StreetFurniture';
 import { createHorizon } from './horizon';
@@ -293,6 +295,8 @@ export function createCampusWorld(
     piece.userData.detailRole = 'surface';
     piece.userData.surfaceRange = SURFACE_RANGE[piece.name] ?? 1500;
   }
+  // The rendered building triangles: tree crowns and body collision read them.
+  const buildingTris = collectTriangles(buildings.group);
   const vegetation = generateVegetation(
     data,
     materials,
@@ -301,7 +305,7 @@ export function createCampusWorld(
     pathRoadSolids(data),
     buildings.canopyClearFootprints,
     // Crowns are checked against the built walls, roofs and overhangs.
-    BuildingClearance.fromObject(buildings.group),
+    new BuildingClearance(buildingTris),
   );
 
   root.add(surfaces.group);
@@ -371,7 +375,25 @@ export function createCampusWorld(
 
   // The player's broad phase: buildings plus props, trunks, site walls and
   // recreation equipment. (The follow camera keeps testing building solids only.)
+  // Steps, cheek blocks, seat walls, tables, boulders and other landmark
+  // geometry without a solid of its own: treads become decks, the rest solid.
+  const deckIndex = new WalkDeckIndex(buildings.walkDecks);
+  // Applied to the Pattee and Paterno libraries (front steps, cheek blocks,
+  // terrace walls, entrance piers); add other landmarks here as they are checked.
+  const BODY_COLLISION_LANDMARKS = /^Landmark(Pattee|Paterno)$/;
+  const landmarkMeshes = new THREE.Group();
+  for (const child of [...buildings.group.children]) {
+    if (BODY_COLLISION_LANDMARKS.test(child.name)) landmarkMeshes.children.push(child);
+  }
+  const body = buildBodyCollision(collectTriangles(landmarkMeshes), {
+    solids: buildingIndex,
+    decks: deckIndex,
+    ground: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
+    roughGround: (x, z) => terrainSampler.sample(x, z),
+  });
+  root.userData.bodyCollision = body.stats;
   const propColliders = [
+    ...body.colliders,
     ...furniture.colliders,
     ...vegetation.trunkColliders,
     ...siteWalls.colliders,
@@ -470,7 +492,7 @@ export function createCampusWorld(
       : { text: 'Elevation: USGS 3DEP', url: 'https://www.usgs.gov/3d-elevation-program' },
     terrainSampler,
     sampleGround: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
-    walkDecks: buildings.walkDecks,
+    walkDecks: deckIndex.decks,
     setChunkDebugVisible: (visible: boolean) => {
       chunkDebug.visible = visible;
     },

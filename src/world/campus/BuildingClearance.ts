@@ -47,38 +47,7 @@ export class BuildingClearance {
 
   /** Triangles of every non-instanced mesh under `root` (world space). */
   static fromObject(root: THREE.Object3D, cell = 8): BuildingClearance {
-    root.updateMatrixWorld(true);
-    const parts: Float32Array[] = [];
-    let total = 0;
-    const v = new THREE.Vector3();
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) return;
-      const geo = mesh.geometry;
-      const pos = geo.getAttribute('position');
-      if (!pos) return;
-      const index = geo.index;
-      const n = index ? index.count : pos.count;
-      const out = new Float32Array(Math.floor(n / 3) * 9);
-      for (let k = 0; k + 2 < n; k += 3) {
-        for (let c = 0; c < 3; c++) {
-          const vi = index ? index.getX(k + c) : k + c;
-          v.fromBufferAttribute(pos, vi).applyMatrix4(mesh.matrixWorld);
-          out[(k / 3) * 9 + c * 3] = v.x;
-          out[(k / 3) * 9 + c * 3 + 1] = v.y;
-          out[(k / 3) * 9 + c * 3 + 2] = v.z;
-        }
-      }
-      parts.push(out);
-      total += out.length;
-    });
-    const all = new Float32Array(total);
-    let at = 0;
-    for (const p of parts) {
-      all.set(p, at);
-      at += p.length;
-    }
-    return new BuildingClearance(all, cell);
+    return new BuildingClearance(collectTriangles(root), cell);
   }
 
   /**
@@ -137,6 +106,42 @@ export class BuildingClearance {
     }
     return best <= maxR ? best : Infinity;
   }
+}
+
+/** World-space triangles (9 floats each) of every plain mesh under `root`. */
+export function collectTriangles(root: THREE.Object3D): Float32Array {
+  root.updateMatrixWorld(true);
+  const parts: Float32Array[] = [];
+  let total = 0;
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) return;
+    const geo = mesh.geometry;
+    const pos = geo.getAttribute('position');
+    if (!pos) return;
+    const index = geo.index;
+    const n = index ? index.count : pos.count;
+    const out = new Float32Array(Math.floor(n / 3) * 9);
+    for (let k = 0; k + 2 < n; k += 3) {
+      for (let c = 0; c < 3; c++) {
+        const vi = index ? index.getX(k + c) : k + c;
+        v.fromBufferAttribute(pos, vi).applyMatrix4(mesh.matrixWorld);
+        out[(k / 3) * 9 + c * 3] = v.x;
+        out[(k / 3) * 9 + c * 3 + 1] = v.y;
+        out[(k / 3) * 9 + c * 3 + 2] = v.z;
+      }
+    }
+    parts.push(out);
+    total += out.length;
+  });
+  const all = new Float32Array(total);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return all;
 }
 
 function key(i: number, j: number): number {

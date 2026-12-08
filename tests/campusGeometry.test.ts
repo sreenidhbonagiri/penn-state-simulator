@@ -20,6 +20,8 @@ import {
 import { createCampusWorld, findSafeSpawn } from '../src/world/CampusWorld';
 import { loadPublicTerrain } from './helpers/loadTerrain';
 import { TerrainSampler } from '../src/world/terrain/TerrainSampler';
+import { moveCircleWithIndexedCollisions } from '../src/world/CollisionSpatialIndex';
+import { WalkDeckIndex } from '../src/world/walkDecks';
 
 describe('ringPolygonToShape', () => {
   it('supports concave footprints and courtyard holes', () => {
@@ -188,4 +190,57 @@ describe('collision integration with campus footprints', () => {
     expect(resolved.collided).toBe(true);
     expect(pointInSolid(resolved.position, footprint)).toBe(false);
   });
+});
+
+describe('Pattee front steps', () => {
+  it('climbs the real front steps and stops at the cheek blocks', () => {
+    const world = validateWorldData(worldJson);
+    const campus = createCampusWorld(world, loadPublicTerrain());
+    const decks = new WalkDeckIndex(campus.walkDecks);
+    // Pattee's hand frame, as the landmark builds it (rotation and offset
+    // read from LandmarkPattee): u along the front, v toward the road.
+    const pattee = campus.group.getObjectByName('LandmarkPattee')!;
+    const th = pattee.rotation.y;
+    const c = Math.cos(th);
+    const sn = Math.sin(th);
+    const toWorld = (u: number, v: number) => ({ x: u * c + v * sn + pattee.position.x, z: -u * sn + v * c + pattee.position.z });
+    const toHand = (x: number, z: number) => {
+      const dx = x - pattee.position.x;
+      const dz = z - pattee.position.z;
+      return { u: dx * c - dz * sn, v: dx * sn + dz * c };
+    };
+    // Walk as the player does: collide at the feet, then stand on the surface.
+    const walk = (u: number, v: number, du: number, dv: number, metres: number, y0?: number) => {
+      let pos = toWorld(u, v);
+      const d = { x: du * c + dv * sn, z: -du * sn + dv * c };
+      let y = y0 ?? campus.sampleGround(pos.x, pos.z);
+      for (let t = 0; t < metres / 0.05; t++) {
+        pos = moveCircleWithIndexedCollisions({ position: pos, radius: 0.35, y }, { x: d.x * 0.05, z: d.z * 0.05 }, campus.collisionIndex).position;
+        y = decks.surfaceAt(pos.x, pos.z, y, campus.sampleGround(pos.x, pos.z));
+      }
+      return { ...toHand(pos.x, pos.z), y };
+    };
+    // Up both flights, between the columns and down the middle, to the top
+    // step at the library's front (v -277.3).
+    let top = 0;
+    for (const u of [-95.4, -91, -86.7]) {
+      const up = walk(u, -262, 0, -1, 16);
+      expect(up.v).toBeLessThan(-276.6);
+      top = up.y;
+    }
+    expect(top).toBeGreaterThan(campus.sampleGround(toWorld(-91, -262).x, toWorld(-91, -262).z) + 2.5);
+    // Down again.
+    expect(walk(-91, -276.8, 0, 1, 16, top).v).toBeGreaterThan(-263);
+    // Across the upper flight into each cheek block (faces at u -98 and -84.1).
+    const midY = decks.surfaceAt(toWorld(-91, -275.6).x, toWorld(-91, -275.6).z, top, 0);
+    const east = walk(-91, -275.6, 1, 0, 10, midY);
+    expect(east.u).toBeGreaterThan(-84.1 - 0.35 - 0.35);
+    expect(east.u).toBeLessThan(-84.1 - 0.3);
+    const west = walk(-91, -275.6, -1, 0, 10, midY);
+    expect(west.u).toBeLessThan(-98 + 0.35 + 0.35);
+    expect(west.u).toBeGreaterThan(-98 + 0.3);
+    // The landing beside the upper flight, up to the cheek block (v -274).
+    expect(walk(-101, -266, 0, -1, 10).v).toBeLessThan(-273);
+    campus.dispose();
+  }, 120000);
 });
