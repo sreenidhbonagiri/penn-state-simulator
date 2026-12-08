@@ -485,6 +485,9 @@ export function generateBuildings(
           (x, z) => terrain.sample(x, z),
         );
         group.add(hub.group);
+        hub.extraCollision.forEach((ring, i) => {
+          collisionFootprints.push({ id: `${building.id}:extra${i}`, vertices: ringToVec2(ring), holes: [] });
+        });
         windowSpecs.push(...hub.windowSpecs);
         triangleEstimate += hub.triangleEstimate;
         renderedCount += 1;

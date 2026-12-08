@@ -18,6 +18,7 @@ import {
   type PolygonFootprint,
 } from '../src/world/Collision';
 import { createCampusWorld, findSafeSpawn } from '../src/world/CampusWorld';
+import { openHubPorch } from '../src/data/campusCorrections';
 import { loadPublicTerrain } from './helpers/loadTerrain';
 import { TerrainSampler } from '../src/world/terrain/TerrainSampler';
 import { moveCircleWithIndexedCollisions } from '../src/world/CollisionSpatialIndex';
@@ -288,6 +289,38 @@ describe('CATA stops on Curtin Road (Pattee and Fisher Plaza)', () => {
       expect(walk(col, -1.5, 0, 1, 3).n).toBeCloseTo(0.55 - 0.275 - 0.35, 1);
       expect(walk(col, mid, 0, 1, 3).n).toBeCloseTo(L.depth - 0.55 - 0.275 - 0.35, 1);
     }
+    campus.dispose();
+  }, 120000);
+});
+
+describe('HUB Pollock Road portico', () => {
+  it('opens the porch to the entrance doors; the piers and columns block', () => {
+    const world = validateWorldData(worldJson);
+    expect(openHubPorch(world)).toBe(3);
+    const campus = createCampusWorld(world, loadPublicTerrain());
+    // HUB frame (landmarks/Hub.ts): a along the building, c toward the lawn.
+    const h = Math.hypot(0.681, 0.733);
+    const UX = 0.681 / h;
+    const UZ = -0.733 / h;
+    const toWorld = (a: number, c: number) => ({ x: a * UX - c * UZ, z: a * UZ + c * UX });
+    const toAC = (x: number, z: number) => ({ a: x * UX + z * UZ, c: -x * UZ + z * UX });
+    const walk = (a: number, c: number, da: number, dc: number, metres: number) => {
+      let pos = toWorld(a, c);
+      const d = { x: UX * da - UZ * dc, z: UZ * da + UX * dc };
+      for (let t = 0; t < metres / 0.05; t++) {
+        const y = campus.sampleGround(pos.x, pos.z);
+        pos = moveCircleWithIndexedCollisions({ position: pos, radius: 0.35, y }, { x: d.x * 0.05, z: d.z * 0.05 }, campus.collisionIndex).position;
+      }
+      return toAC(pos.x, pos.z);
+    };
+    // Through the gaps either side of the steel columns, up to the glazed entrance wall (c -55.35).
+    for (const a of [212.6, 213.8, 214.95]) expect(walk(a, -72, 0, 1, 20).c).toBeCloseTo(-55.35 - 0.35, 0);
+    // A front pier stops a body at its face (c -66.68); so does the 0.8 m slot between paired piers.
+    expect(walk(216.25, -72, 0, 1, 10).c).toBeCloseTo(-66.68 - 0.35, 1);
+    expect(walk(210.3, -72, 0, 1, 10).c).toBeLessThan(-66.5);
+    // Across the porch under the vault, and the HUB wall beside it still blocks.
+    expect(walk(211, -60, 1, 0, 12).a).toBeGreaterThan(222);
+    expect(walk(205, -60, 0, 1, 10).c).toBeLessThan(-54.4);
     campus.dispose();
   }, 120000);
 });

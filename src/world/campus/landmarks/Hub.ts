@@ -20,6 +20,8 @@ export interface HubBuildResult {
   group: THREE.Group;
   windowSpecs: FacadeWindowSpec[];
   triangleEstimate: number;
+  /** Solids standing outside the outline (world XZ rings): the portico's piers and columns. */
+  extraCollision: number[][][];
 }
 
 /*
@@ -46,7 +48,9 @@ export interface HubBuildResult {
  * In that frame the OSM outline is almost rectilinear, so stepped volumes are
  * the outline clipped to boxes. Walls use the shared façade shader (windows on
  * every storey), so the HUB costs two façade draw calls plus a few trims.
- * Collision stays on the OSM outline (BuildingGenerator).
+ * Collision stays on the OSM outline (BuildingGenerator), with the Pollock
+ * portico's open porch trimmed off it (campusCorrections.ts); the portico's
+ * piers and steel columns get their own colliders.
  */
 
 type AC = [number, number];
@@ -817,6 +821,11 @@ export function createHubLandmark(
     frame.box(ex, ez, [UX, UZ], 7.5, 2.6, g + 3.5, g + 3.75);
   }
 
+  // Porch solids, as world XZ rings (a0..a1 along the front, c0..c1 across).
+  const extraCollision: number[][][] = [];
+  const solidAC = (a0: number, a1: number, c0: number, c1: number) =>
+    extraCollision.push([toXZ(a0, c0), toXZ(a1, c0), toXZ(a1, c1), toXZ(a0, c1)]);
+
   // ------------------------------------------------ Pollock Road portico
   {
     const y0 = poll;
@@ -828,10 +837,14 @@ export function createHubLandmark(
       const [px, pz] = toXZ((a0 + a1) / 2, cF + 0.65);
       brick.box(px, pz, [UX, UZ], a1 - a0, 1.3, y0 - 0.5, pierTop, brickSpec);
       trim.boxAC(a0 - 0.08, a1 + 0.08, cF - 0.08, cF + 1.38, y0 - 0.5, y0 + 0.55);
+      solidAC(a0 - 0.08, a1 + 0.08, cF - 0.08, cF + 1.38);
       trim.boxAC(a0 - 0.1, a1 + 0.1, cF - 0.1, cF + 1.4, pierTop, pierTop + 0.3);
       // Rear piers against the entrance wall.
       const [rx, rz] = toXZ((a0 + a1) / 2, cB - 0.5);
-      if (a0 < 210 || a0 > 217) brick.box(rx, rz, [UX, UZ], a1 - a0, 1.0, y0 - 0.5, pierTop, brickSpec);
+      if (a0 < 210 || a0 > 217) {
+        brick.box(rx, rz, [UX, UZ], a1 - a0, 1.0, y0 - 0.5, pierTop, brickSpec);
+        solidAC(a0, a1, cB - 1.0, cB);
+      }
     }
     // Stone band (the "HUB-Robeson Center" sign beam) and side beams.
     trim.boxAC(208.4, 219.2, cF - 0.05, cF + 0.75, y0 + 4.3, y0 + 5.1);
@@ -842,6 +855,7 @@ export function createHubLandmark(
     for (const a of [213.3, 214.3]) {
       const [x, z] = toXZ(a, cF + 0.6);
       frame.box(x, z, [UX, UZ], 0.3, 0.3, y0, pierTop + 0.3, false);
+      solidAC(a - 0.15, a + 0.15, cF + 0.45, cF + 0.75);
     }
     // Barrel vault: axis front-to-back, arch across the front.
     const aL = 207.9;
@@ -937,5 +951,5 @@ export function createHubLandmark(
     greenMat.dispose();
   };
 
-  return { group, windowSpecs: [], triangleEstimate: merged.triangleEstimate };
+  return { group, windowSpecs: [], triangleEstimate: merged.triangleEstimate, extraCollision };
 }

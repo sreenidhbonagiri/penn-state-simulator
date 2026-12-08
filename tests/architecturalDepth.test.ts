@@ -5,6 +5,8 @@ import {
   ADDED_BUILDINGS,
   applyBuildingCorrections,
   fillPavingUnder,
+  HUB_PORCH_PAVING,
+  openHubPorch,
   isParkingDeck,
   removeDemolished,
 } from '../src/data/campusCorrections';
@@ -98,6 +100,29 @@ describe('building corrections at the spring 2025 reference date', () => {
     } as unknown as WorldData;
     expect(fillPavingUnder(d)).toBe(1);
     expect(d.gisSurfaces!.polygons[0]!.h).toEqual([other]);
+  });
+
+  it('trims the HUB porch off its outline and paves the notch once', () => {
+    const h = Math.hypot(0.681, 0.733);
+    const xz = (a: number, c: number) => [(a * 0.681) / h + (c * 0.733) / h, (-a * 0.733) / h + (c * 0.681) / h];
+    // Entrance wall at c -55.35 between a 208.5 and 219; the porch out to c -66.
+    const outer = [xz(200, -54.5), xz(208.5, -54.5), xz(208.5, -55.35), xz(208.5, -66), xz(213, -66), xz(219, -66), xz(219, -55.35), xz(219, -54.5), xz(230, -54.5), xz(230, -20), xz(200, -20)];
+    const d = { buildings: [b('w431712457', { footprint: { outer, holes: [] } })], gisSurfaces: { polygons: [] } } as unknown as WorldData;
+    expect(openHubPorch(d)).toBe(3);
+    expect(d.buildings[0]!.footprint.outer).toHaveLength(8);
+    expect(d.gisSurfaces!.polygons).toHaveLength(1);
+    expect(d.gisSurfaces!.polygons[0]).toMatchObject({ c: 'brick', o: HUB_PORCH_PAVING });
+    expect(openHubPorch(d)).toBe(0);
+    expect(d.gisSurfaces!.polygons).toHaveLength(1);
+  });
+
+  it('paves the HUB porch notch exactly where the baked brick plaza leaves it', async () => {
+    const { readFileSync } = await import('node:fs');
+    const gis = JSON.parse(readFileSync('public/data/gis-surfaces.json', 'utf8')) as { polygons: Array<{ c: string; o: number[][] }> };
+    // The patch's notch edge (all but its last two points, on the entrance wall) is a run of one brick polygon's ring.
+    const edge = HUB_PORCH_PAVING.slice(0, -2);
+    const hit = gis.polygons.filter((p) => p.c === 'brick' && edge.every((q) => p.o.some((v) => Math.hypot(v[0]! - q[0]!, v[1]! - q[1]!) < 0.01)));
+    expect(hit).toHaveLength(1);
   });
 
   it('places the deck against the Elliott Building, about 41 m by 23.5 m', () => {

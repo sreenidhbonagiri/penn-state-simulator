@@ -135,6 +135,50 @@ export function fillPavingUnder(data: WorldData): number {
   return n;
 }
 
+/**
+ * The HUB's Pollock Road portico (w431712457). OSM draws the building outline
+ * round the open porch out to the front piers, so the porch stood solid and
+ * the OPP paving, cut round that outline when baked, left a notch there with
+ * bare ground under the vault. The outline is trimmed back to the glazed
+ * entrance wall, and the notch is paved with the plaza's brick again.
+ *
+ * HUB frame (landmarks/Hub.ts): a along the building, c across it toward the
+ * lawn. The porch spans a 208.3-219.3, from the entrance wall (c -55.35) out
+ * to the piers (c -66.6). The patch is the notch's own edge in the brick
+ * polygon, closed along the entrance wall, so it meets the brick exactly.
+ */
+const HUB_ID = 'w431712457';
+const HUB_U: [number, number] = [0.681 / Math.hypot(0.681, 0.733), -0.733 / Math.hypot(0.681, 0.733)];
+const hubAC = (x: number, z: number): [number, number] => [x * HUB_U[0] + z * HUB_U[1], -x * HUB_U[1] + z * HUB_U[0]];
+export const HUB_PORCH_PAVING: number[][] = [
+  [100.65, -191.04],
+  [93.66, -197.54],
+  [93.98, -197.91],
+  [93.83, -198.05],
+  [96.22, -200.86],
+  [100.97, -205.7],
+  [108.05, -199.13],
+  [108.8, -198.43],
+  [101.34, -190.4],
+];
+
+/** Trim the HUB porch off its outline and pave the notch. Returns how many outline points went. */
+export function openHubPorch(data: WorldData): number {
+  const hub = data.buildings.find((b) => b.id === HUB_ID);
+  if (!hub) return 0;
+  const before = hub.footprint.outer.length;
+  hub.footprint.outer = hub.footprint.outer.filter((p) => {
+    const [a, c] = hubAC(p[0]!, p[1]!);
+    return !(a > 208.3 && a < 219.3 && c < -55.6);
+  });
+  const removed = before - hub.footprint.outer.length;
+  const polys = data.gisSurfaces?.polygons;
+  if (removed > 0 && polys && !polys.some((p) => p.s === 'hub-porch')) {
+    polys.push({ c: 'brick', o: HUB_PORCH_PAVING.map((p) => [...p]), h: [], s: 'hub-porch' });
+  }
+  return removed;
+}
+
 /** Add missing buildings and apply reference overrides in place. Returns how many changed. */
 export function applyBuildingCorrections(data: WorldData): number {
   let n = 0;
@@ -154,6 +198,7 @@ export function applyBuildingCorrections(data: WorldData): number {
     n += 1;
   }
   fillPavingUnder(data);
+  openHubPorch(data);
   return n;
 }
 
