@@ -242,6 +242,35 @@ function pointOnRoadOrPath(
   return blocked.some((fp) => pointInSolid({ x, z }, fp));
 }
 
+/** Rough crown radius of a tree spec (surveyed where known). */
+function crownRadius(spec: { kind: CanopyKind; height: number; crown?: number }): number {
+  return spec.crown ?? Math.max(1.1, spec.height * SHAPE[spec.kind].radius);
+}
+
+/** Does a tree's crown disc reach into any overhead ring (cantilever, covered walk)? */
+export function crownHitsOverhang(
+  spec: { x: number; z: number; kind: CanopyKind; height: number; crown?: number },
+  rings: readonly PolygonFootprint[],
+): boolean {
+  const r = crownRadius(spec);
+  for (const fp of rings) {
+    const v = fp.vertices;
+    let inside = false;
+    let near = Infinity;
+    for (let i = 0, j = v.length - 1; i < v.length; j = i++) {
+      const a = v[j]!;
+      const b = v[i]!;
+      if (a.z > spec.z !== b.z > spec.z && spec.x < ((b.x - a.x) * (spec.z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((spec.x - a.x) * dx + (spec.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      near = Math.min(near, Math.hypot(a.x + dx * t - spec.x, a.z + dz * t - spec.z));
+    }
+    if (inside || near < r) return true;
+  }
+  return false;
+}
+
 /**
  * Instanced procedural trees with layered canopy variants, OSM positions first,
  * optional extras inside wood polygons.
@@ -252,6 +281,7 @@ export function generateVegetation(
   buildingSolids: readonly PolygonFootprint[],
   terrain: TerrainSampler,
   pathRoadSolids: readonly PolygonFootprint[] = [],
+  canopyClear: readonly PolygonFootprint[] = [],
 ): VegetationGenerationResult {
   const group = new THREE.Group();
   group.name = 'CampusVegetation';
@@ -498,6 +528,10 @@ export function generateVegetation(
   // Bucket by geographic chunk + canopy variant so frustum culling works.
   const buckets = new Map<string, TreeSpec[]>();
   for (const spec of specs) {
+    if (canopyClear.length && crownHitsOverhang(spec, canopyClear)) {
+      skipped.push({ id: spec.id, reason: 'crown under a landmark overhang' });
+      continue;
+    }
     const ck = chunkKey(worldToChunk(spec.x, spec.z, DEFAULT_CHUNK_SIZE_METERS));
     const key = TREE_BATCH ? `${ck}|all` : `${ck}|${spec.kind}`;
     const list = buckets.get(key) ?? [];

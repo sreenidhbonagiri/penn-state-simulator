@@ -50,6 +50,8 @@ export interface LandmarkResult {
   extraCollisionLimits?: Array<{ maxY?: number; minY?: number; overhead?: boolean } | undefined>;
   /** Paved or planted ground rings in world XZ (keeps grass tufts off). */
   paved?: number[][][];
+  /** Overhead structure (cantilevers, covered walks) in world XZ: no tree crown may reach into it. */
+  canopyClear?: number[][][];
   /** Raised walking surfaces in world XZ / absolute Y. */
   walkDecks?: WalkDeck[];
 }

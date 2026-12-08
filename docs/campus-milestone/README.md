@@ -15,11 +15,17 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | F. Architectural depth and atmosphere | `d94bbe5` | [architecture/](./architecture/): Calder Way deck (street, roof), HUB deck, Jeffrey Field (ground, overhead), flat roofs, Grange roof equipment, contact shading. Reference-based vs procedural buildings: [SPATIAL.md §F](./SPATIAL.md) |
 | G. Integration and performance | `8eb069c` | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
 | H. Leftovers from G | `65ea391` | [performance/](./performance/): tree batching before/after (Pattee, East Halls, Old Main, overhead). Draw calls, LiDAR cost, open items and fullscreen: [SPATIAL.md §H](./SPATIAL.md) |
+| I. Westgate enclosure | (this commit) | [westgate/](./westgate/) `before_westgate1–5.png` (reported views) and the `after*` shots at 1:00 PM preview: the passage is walled end to end, the invented lower hall, café and stair are gone, and no tree crowns reach into the passage |
 
 ## Gameplay checks (bounded browser runs)
 
 - **Millennium:** both footways under the cantilever are open. The enclosed ground-floor walls, fins and pavilions block movement. The camera stays under the soffit.
-- **Westgate:** the east-to-west run goes from outside the south front, up the entrance steps, across the hall, up the grand stair (5.67 → 8.93 m) and over the bridge to the west ramp, with no stuck events. The west-to-east run returns to the hall door. The café counter, the stair balustrades (from the floor), the deck-edge glass, the glazed front and both bridge sides block movement. A walk along N. Atherton St under the bridge is clear.
+- **Westgate (checkpoint I):**
+  - Both directions walk from the ground at one end to the ground at the other. The route goes up the ramp, through the passage at deck level (8.93 m) and over the bridge, with no stuck events.
+  - Pushing into either side at 14 points along the passage stops at the wall (|w| = 5.6 m) or at a brick pier, and never drops off the deck.
+  - The old stair head at t 158 is now solid wall.
+  - Both lanes of N. Atherton St under the bridge are clear at street level.
+  - None of the 50 tree crowns near Westgate reaches the passage band or the ribbon.
 - **ECoRE:** the walk from Westgate reaches the plaza. The façade and the entrance front block movement. The footway across the plaza is open.
 - **Oswald Tower site:** you can walk across it between Burrowes and Pond Lab.
 - **Checkpoint G routes:** central campus, Pollock Road, East Halls, Westgate (including the interior) and the athletic district to Beaver Stadium, on foot and by bike. Details in [SPATIAL.md §G](./SPATIAL.md).
@@ -39,7 +45,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 - The passage crosses N. Atherton Street as a glazed bridge.
 - One side of the bridge has raked glazing with a skylight slot; the other side is a vertical curtain wall.
 - White panel ceiling with downlights and a light polished floor.
-- A straight wide stair with solid white balustrades runs beside tall glazing, with café tables at its foot.
+- (Removed in checkpoint I: the interior photos of a stair hall and café were placed at walk t 150–178 without a plan source. That lower hall, its stair, café and entrance front are gone, and the south block is whole there.)
 
 **ECoRE** (Payette, Dezeen, Architectural Record, and the College of Engineering master plan):
 - Identity and position: north of Earth and Engineering Sciences, with EDIB to the west of center and Leonhard to the south.
@@ -55,15 +61,15 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 
 **Millennium:** storey and soffit heights, chamfer geometry, fin spacing and colours.
 
-**Westgate interior:** the Penn State IST self-guided tour PDF could not be read (HTTP 403, and a third-party mirror was blocked), so these are all photo-based estimates:
-- The atrium extent (walk t 150–178).
-- The stair position and width.
-- The café layout.
-- Ceiling skylight strips.
-- Entrance position.
+**Westgate interior:** the Penn State IST self-guided tour PDF could not be read (HTTP 403, and a third-party mirror was blocked), so these are photo-based estimates:
 - Glazing module sizes.
+- The pier rhythm along the passage.
 
-Only the hall, stair, café and passage along the modelled route are interior. Classrooms, the Chaiken Center and upper floors are not modelled.
+The covered passage runs as far as the outline stands over any part of the walk (walk t −0.6 to 215, including the east lobe over the ramp head).
+- Where the ground-floor outline steps back from one side (north at t 175–215, south at t 0–25), the passage is closed with the same glazing, and the floor above spans it. These walls are closed simply rather than inventing what lies behind them.
+- Brick returns narrow each end to the ramp width.
+
+Only the passage is interior. Classrooms, the Chaiken Center and upper floors are not modelled.
 
 **ECoRE:**
 - Floor heights (5.4 m ground, 4.25 m above).

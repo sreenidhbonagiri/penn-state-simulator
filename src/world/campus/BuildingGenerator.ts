@@ -78,6 +78,8 @@ export interface BuildingGenerationResult {
   entranceCount: number;
   /** Landmark plazas and gardens: no grass tufts grow through them. */
   pavedFootprints: PolygonFootprint[];
+  /** Landmark overhangs: trees whose crowns would reach into them are not planted. */
+  canopyClearFootprints: PolygonFootprint[];
   /** Parking deck roofs (outline and roof slab height): stall paint goes here. */
   roofDecks: Array<{ ring: number[][]; y: number }>;
   /** OPP rooftop items placed on ordinary flat roofs. */
@@ -160,6 +162,7 @@ export function generateBuildings(
   const roofDecks: Array<{ ring: number[][]; y: number }> = [];
   let roofGearCount = 0;
   const pavedFootprints: PolygonFootprint[] = [];
+  const canopyClearFootprints: PolygonFootprint[] = [];
 
   const archMats: ArchitectureMaterials | null = detailed
     ? createArchitectureMaterials()
@@ -371,6 +374,9 @@ export function generateBuildings(
       walkDecks.push(...(result.walkDecks ?? []));
       (result.paved ?? []).forEach((ring, i) => {
         pavedFootprints.push({ id: `${id}:paved${i}`, vertices: ringToVec2(ring), holes: [] });
+      });
+      (result.canopyClear ?? []).forEach((ring, i) => {
+        canopyClearFootprints.push({ id: `${id}:canopy${i}`, vertices: ringToVec2(ring), holes: [] });
       });
     }
   }
@@ -737,6 +743,7 @@ export function generateBuildings(
     walkDecks,
     entranceCount,
     pavedFootprints,
+    canopyClearFootprints,
     roofDecks,
     roofGearCount,
     disposeExtras: () => {

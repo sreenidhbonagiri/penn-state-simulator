@@ -298,6 +298,7 @@ export function createCampusWorld(
     groundSolids,
     terrainSampler,
     pathRoadSolids(data),
+    buildings.canopyClearFootprints,
   );
 
   root.add(surfaces.group);
