@@ -179,6 +179,39 @@ export function openHubPorch(data: WorldData): number {
   return removed;
 }
 
+/**
+ * Trees taken out by hand. The LiDAR tree-top survey predates the
+ * Engineering Collaborative Research and Education Building (ECoRE), and
+ * five of its trees stood in a tight diagonal line just off ECoRE's east
+ * glass corner, their thick trunks and low crowns blocking the end of the
+ * walled walk there. Removed at the user's request (world XZ of each LiDAR
+ * tree top).
+ */
+export const REMOVED_TREES: ReadonlyArray<{ x: number; z: number; why: string }> = [
+  { x: -606.5, z: 405.5, why: 'ECoRE east corner' },
+  { x: -611.0, z: 401.0, why: 'ECoRE east corner' },
+  { x: -615.5, z: 396.5, why: 'ECoRE east corner' },
+  { x: -617.0, z: 393.5, why: 'ECoRE east corner' },
+  { x: -620.4, z: 390.4, why: 'ECoRE east corner' },
+];
+
+/** Drop the trees in REMOVED_TREES (LiDAR tree tops and OSM trees within 0.5 m). Returns how many went. */
+export function removeListedTrees(data: WorldData): number {
+  const listed = (x: number, z: number) => REMOVED_TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 0.5);
+  let n = 0;
+  if (data.lidar) {
+    const before = data.lidar.treetops.length;
+    data.lidar.treetops = data.lidar.treetops.filter((t) => !listed(t[0], t[1]));
+    n += before - data.lidar.treetops.length;
+  }
+  if (data.trees) {
+    const before = data.trees.length;
+    data.trees = data.trees.filter((t) => !listed(t.x, t.z));
+    n += before - data.trees.length;
+  }
+  return n;
+}
+
 /** Add missing buildings and apply reference overrides in place. Returns how many changed. */
 export function applyBuildingCorrections(data: WorldData): number {
   let n = 0;
@@ -199,6 +232,7 @@ export function applyBuildingCorrections(data: WorldData): number {
   }
   fillPavingUnder(data);
   openHubPorch(data);
+  removeListedTrees(data);
   return n;
 }
 

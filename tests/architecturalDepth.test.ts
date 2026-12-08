@@ -7,6 +7,8 @@ import {
   fillPavingUnder,
   HUB_PORCH_PAVING,
   openHubPorch,
+  REMOVED_TREES,
+  removeListedTrees,
   isParkingDeck,
   removeDemolished,
 } from '../src/data/campusCorrections';
@@ -123,6 +125,24 @@ describe('building corrections at the spring 2025 reference date', () => {
     const edge = HUB_PORCH_PAVING.slice(0, -2);
     const hit = gis.polygons.filter((p) => p.c === 'brick' && edge.every((q) => p.o.some((v) => Math.hypot(v[0]! - q[0]!, v[1]! - q[1]!) < 0.01)));
     expect(hit).toHaveLength(1);
+  });
+
+  it('takes out the line of LiDAR trees at the ECoRE east corner, and nothing else', async () => {
+    const { readFileSync } = await import('node:fs');
+    const lidar = JSON.parse(readFileSync('public/data/lidar-heights.json', 'utf8')) as { treetops: Array<[number, number, number, number]> };
+    // Every listed tree is a real tree top in the survey (so a re-run that moves them shows up here).
+    for (const t of REMOVED_TREES) expect(lidar.treetops.some((v) => Math.hypot(v[0] - t.x, v[1] - t.z) < 0.01)).toBe(true);
+    const d = {
+      buildings: [],
+      trees: [{ x: -611.2, z: 401.1 }, { x: -600, z: 380 }],
+      lidar: { treetops: lidar.treetops.map((v) => [...v]) },
+    } as unknown as WorldData;
+    expect(removeListedTrees(d)).toBe(REMOVED_TREES.length + 1);
+    expect(d.lidar!.treetops).toHaveLength(lidar.treetops.length - REMOVED_TREES.length);
+    expect(d.trees).toEqual([{ x: -600, z: 380 }]);
+    // The nearest survey tree left is well clear of the corner.
+    const nearest = Math.min(...d.lidar!.treetops.map((v) => Math.hypot(v[0] + 615, v[1] - 396)));
+    expect(nearest).toBeGreaterThan(10);
   });
 
   it('places the deck against the Elliott Building, about 41 m by 23.5 m', () => {
