@@ -41,6 +41,8 @@ import { DEFAULT_LIMITS } from './npc/crowdSim';
 
 /** Most NPC students alive at once, by applied preset. */
 const NPC_MAX = { low: 14, medium: 26, high: 36 } as const;
+/** Walkers kept on the Pollock Road sidewalks around the player, on top. */
+const NPC_CORRIDOR = { low: 18, medium: 36, high: 56 } as const;
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -767,7 +769,7 @@ export class Game {
   private applyPreset(preset: Preset, scale: number): void {
     const sun = this.world.getSun();
     this.activePreset = preset;
-    this.crowd?.setLimits({ max: NPC_MAX[preset] });
+    this.crowd?.setLimits({ max: NPC_MAX[preset], corridor: NPC_CORRIDOR[preset] });
     const cfg = {
       low: { dpr: 1, maxPixels: 1.0e6, shadow: 0, extent: 120, far: 280 },
       medium: { dpr: 1.5, maxPixels: 2.3e6, shadow: 1024, extent: 180, far: 400 },
@@ -1071,6 +1073,7 @@ export class Game {
         this.crowd = createCampusCrowd(npcTemplate, this.world, this.worldData.paths, {
           ...DEFAULT_LIMITS,
           max: NPC_MAX[this.activePreset],
+          corridor: NPC_CORRIDOR[this.activePreset],
         });
         this.crowdBuildMs = performance.now() - t0;
         this.crowd.group.visible = this.screen === 'playing';

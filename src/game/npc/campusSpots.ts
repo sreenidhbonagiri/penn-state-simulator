@@ -1,3 +1,4 @@
+import { corridorPos, type Corridor } from './corridor';
 import { FISHER_SHELTER_ROOF, PATTEE_SHELTER_ROOF, shelterLayout } from '../../world/campus/landmarks/PatteeBusShelter';
 
 /**
@@ -33,6 +34,36 @@ export const HOTSPOTS: readonly Hotspot[] = [
   { name: 'Pattee-Paterno Library', x: -260, z: -150, radius: 170 },
   { name: 'Westgate passage', x: -470, z: 300, radius: 160 },
 ];
+
+/**
+ * Pollock Road's brick sidewalks, the campus's main walking street: from
+ * Westgate's north-east corner past Davey Lab, Old Main's north side and the
+ * HUB, on to its east end. The line is the road's centreline (OSM "Pollock
+ * Road" ways, chained through its one-way pairs); the sidewalks run 3.6-11 m
+ * either side of it.
+ */
+export const POLLOCK_CORRIDOR: Corridor = {
+  name: 'Pollock Road sidewalks',
+  line: [
+    [-327.75, 189.52],
+    [-281.66, 145.21],
+    [-238.85, 105.19],
+    [-190.07, 60.32],
+    [-132.85, 7.33],
+    [-114.84, -9.22],
+    [-39.54, -79.03],
+    [37.22, -156.48],
+    [82.28, -206.05],
+    [120.15, -249.75],
+    [165.29, -304.92],
+    [206.5, -355.83],
+    [222.62, -376.18],
+    [293.35, -463.08],
+    [439.13, -654.54],
+  ],
+  inner: 3.6,
+  band: 11,
+};
 
 /** Yaw that faces from (x, z) toward (tx, tz). */
 export function yawToward(x: number, z: number, tx: number, tz: number): number {
@@ -86,12 +117,18 @@ export function lingerSpots(): LingerSpot[] {
   return spots;
 }
 
-/** 0..1: how busy a point is (nearest hotspot, falling off with distance). */
+/**
+ * 0..1: how busy a point is (nearest hotspot, falling off with distance).
+ * Pollock Road's sidewalks are the busiest walk of all: 1 on them, falling
+ * off over 45 m to either side.
+ */
 export function busyness(x: number, z: number): number {
   let best = 0;
   for (const h of HOTSPOTS) {
     const d = Math.hypot(h.x - x, h.z - z);
     best = Math.max(best, Math.max(0, 1 - d / h.radius));
   }
+  const q = corridorPos(POLLOCK_CORRIDOR, x, z);
+  if (!q.off) best = Math.max(best, Math.max(0, 1 - Math.max(0, Math.abs(q.d) - POLLOCK_CORRIDOR.band) / 45));
   return best;
 }

@@ -4,7 +4,7 @@ import { SkinnedStudent, type SkinnedStudentAssets } from '../character/SkinnedS
 import { CrowdSim, DEFAULT_LIMITS, MIN_WALK, type CrowdEnv, type CrowdLimits, type Npc, type Viewer } from './crowdSim';
 import { footprintAppliesAt, pointInSolid } from '../../world/Collision';
 import { footprintBounds } from '../../world/CollisionSpatialIndex';
-import { lingerSpots, type LingerSpot } from './campusSpots';
+import { POLLOCK_CORRIDOR, lingerSpots, type LingerSpot } from './campusSpots';
 import { ROAD_SURFACE_LIFT } from '../../world/campus/SurfaceGenerator';
 import { buildWalkGraph, fitRoute, isWalkablePath, keepMainNetwork, linkNearby, nearbyNodes, type WalkSurface, type WalkGraph } from './walkGraph';
 import { NPC_HAIR, NPC_HOODIE, NPC_PACK, NPC_PANTS, NPC_SHOES, NPC_SKIN, type NpcBody } from './npcLooks';
@@ -155,7 +155,10 @@ export class NpcCrowd {
     // Each body gets most of the limit: looks are picked at random, so a
     // crowd is rarely split evenly. Any shortfall is built during play.
     const bodies = templateBodies(this.template);
-    const each = bodies.length > 1 ? Math.ceil(this.sim.limits.max * 0.65) : this.sim.limits.max;
+    // Most of the crowd and corridor limits (looks are random, so a crowd is
+    // rarely split evenly between bodies); any shortfall is built in play.
+    const all = this.sim.limits.max + this.sim.limits.corridor;
+    const each = bodies.length > 1 ? Math.ceil(all * 0.55) : all;
     const body = bodies.find((b) => this.pool.filter((a) => a.body === b).length < each);
     if (!body) return false;
     this.buildAvatar(body);
@@ -360,6 +363,7 @@ export function createCampusCrowd(
       surfaceAt: (x, z, refY) => world.sampleSurface(x, z, refY),
       spots,
       bodies: templateBodies(template),
+      corridor: POLLOCK_CORRIDOR,
       prepareRoute: (ids) => fitRoute(graph, ids, surface),
       onWalk: surface.onWalk,
     },

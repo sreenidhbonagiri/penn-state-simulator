@@ -6,7 +6,7 @@ All views are 1280×720 at the High preset, from the follow camera.
 
 | Image | What it shows |
 | --- | --- |
-| `before_oldmain_mall.jpg` / `after_oldmain_mall.jpg` | The Old Main mall, the busiest area. The same camera without and with students |
+| `before_oldmain_mall.jpg` / `after_oldmain_mall.jpg` | The Old Main mall, the busiest area away from Pollock Road ([corridor/](../corridor/)). The same camera without and with students |
 | `before_hub_street.jpg` / `after_hub_street.jpg` | Pollock Road at the HUB, the same camera |
 | `group_pass_1.jpg`, `group_pass_2.jpg` | A pair walking side by side passes the player on the mall |
 | `ramp_approach.jpg`, `ramp_climb.jpg` | Students climb the Westgate ramp and cross the walk deck |

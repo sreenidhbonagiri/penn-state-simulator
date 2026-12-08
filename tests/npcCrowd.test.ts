@@ -16,8 +16,9 @@ import {
 } from '../src/game/npc/walkGraph';
 import { npcLook, npcWalkSpeed, rng } from '../src/game/npc/npcLooks';
 import { busyness, lingerSpots } from '../src/game/npc/campusSpots';
-import { CrowdSim, DEFAULT_LIMITS, NPC_RADIUS, type CrowdEnv, type Viewer } from '../src/game/npc/crowdSim';
+import { CORRIDOR_WINDOW, CrowdSim, DEFAULT_LIMITS, NPC_RADIUS, type CrowdEnv, type Viewer } from '../src/game/npc/crowdSim';
 import { PATTEE_SHELTER_ROOF, shelterLayout } from '../src/world/campus/landmarks/PatteeBusShelter';
+import { corridorLength, corridorPos, type Corridor } from '../src/game/npc/corridor';
 
 const path = (id: string, line: number[][], extra: Partial<WorldPathLike> = {}): WorldPathLike => ({
   id,
@@ -316,6 +317,34 @@ describe('crowd', () => {
     expect(b.x).toBeLessThan(-90);
   });
 
+  it('two students whose ways cross at a junction do not walk through each other', () => {
+    const env = gridEnv();
+    const sim = new CrowdSim(env, { ...DEFAULT_LIMITS, max: 0, quiet: 0, despawn: 1e6, corridor: 0 });
+    const g = env.graph;
+    const setRoute = (sim as unknown as { setRoute: (n: unknown, f: number, t: number, s: null) => boolean }).setRoute.bind(sim);
+    // One walks east along z = 0, the other north along x = 0: both reach the
+    // crossing at (0, 0) at the same moment.
+    const west = nearestNode(g, -25, 0, 1);
+    const east = nearestNode(g, 50, 0, 1);
+    const south = nearestNode(g, 0, 25, 1);
+    const north = nearestNode(g, 0, -50, 1);
+    const a = sim.spawnAt(west)!;
+    const b = sim.spawnAt(south)!;
+    setRoute(a, west, east, null);
+    setRoute(b, south, north, null);
+    a.speed = b.speed = 1.3;
+    a.lane = b.lane = 0;
+    const v = viewer(() => false);
+    let closest = Infinity;
+    for (let i = 0; i < 30 * 90 && (a.x < 45 || b.z > -45); i++) {
+      sim.step(1 / 30, v, null);
+      closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
+    }
+    expect(closest).toBeGreaterThan(2 * NPC_RADIUS);
+    expect(a.x).toBeGreaterThan(45);
+    expect(b.z).toBeLessThan(-45);
+  });
+
   it('removes far students only when out of view', () => {
     const env = gridEnv();
     // 106 m out: past the despawn distance, inside the hard limit (1.6x).
@@ -370,5 +399,107 @@ describe('crowd', () => {
     }
     expect(pairs).toBeGreaterThan(20);
     expect(beside / pairs).toBeGreaterThan(0.7);
+  });
+});
+
+describe('main corridor', () => {
+  // A 900 m street along x (z = 0) with sidewalks at z = -6 and z = +6,
+  // crossings every 150 m and side paths leaving every 150 m.
+  const street: Corridor = { name: 'test street', line: [[-450, 0], [450, 0]], inner: 3.6, band: 11 };
+  function streetEnv(): CrowdEnv {
+    const xs = Array.from({ length: 46 }, (_, i) => -450 + i * 20);
+    const paths: WorldPathLike[] = [path('north', xs.map((x) => [x, -6])), path('south', xs.map((x) => [x, 6]))];
+    for (const x of [-400, -260, -100, 60, 220, 380]) {
+      paths.push(path(`cross${x}`, [[x, -6], [x, 6]]));
+      paths.push(path(`sideN${x}`, [[x, -6], [x, -40], [x, -80]]));
+      paths.push(path(`sideS${x}`, [[x, 6], [x, 40], [x, 80]]));
+    }
+    return {
+      graph: buildWalkGraph(paths, [], { blocked: open }),
+      collision: new CollisionSpatialIndex([]),
+      surfaceAt: () => 0,
+      spots: [],
+      bodies: ['m', 'f'],
+      seed: 11,
+      corridor: street,
+    };
+  }
+
+  it('measures distance along the line and the side of it', () => {
+    expect(corridorLength(street)).toBe(900);
+    const a = corridorPos(street, 0, 6);
+    expect(a.s).toBeCloseTo(450);
+    expect(Math.abs(a.d)).toBeCloseTo(6);
+    expect(Math.sign(corridorPos(street, 0, -6).d)).toBe(-Math.sign(a.d));
+    expect(corridorPos(street, -500, 0).off).toBe(true);
+  });
+
+  it('keeps a steady two-way flow on the sidewalks past a player standing still, spawning out of view', () => {
+    const env = streetEnv();
+    const limits = { ...DEFAULT_LIMITS, max: 0, quiet: 0, corridor: 40 };
+    const sim = new CrowdSim(env, limits);
+    // Standing on the south sidewalk looking east, 240 m of view.
+    const v: Viewer = { x: 0, z: 6, canSee: (x, _y, z) => x > 0 && Math.hypot(x, z - 6) < 240 && Math.abs(z - 6) < x };
+    const target = sim.corridorTarget(0, 6);
+    expect(target).toBe(40);
+    sim.step(1 / 30, v, null);
+    const known = new Set(sim.npcs);
+    // Some of the first fill come in from side paths.
+    let joined = sim.npcs.filter((n) => Math.abs(n.z) > 11).length;
+    let bornInView = 0;
+    let born = 0;
+    let onSidewalk = 0;
+    let samples = 0;
+    const near: number[] = [];
+    const dirs = new Set<number>();
+    for (let i = 1; i <= 30 * 90; i++) {
+      sim.step(1 / 30, v, null);
+      for (const n of sim.npcs) {
+        if (known.has(n)) continue;
+        known.add(n);
+        born += 1;
+        if (v.canSee(n.x, 0, n.z)) bornInView += 1;
+        if (Math.abs(n.z) > 11) joined += 1;
+      }
+      if (i % 15 === 0) {
+        let c = 0;
+        for (const n of sim.npcs) {
+          if (!n.corridor) continue;
+          dirs.add(n.corridor);
+          samples += 1;
+          const q = corridorPos(street, n.x, n.z);
+          // On a sidewalk, a crossing or a side path (joining or leaving).
+          if ((Math.abs(q.d) > 3.6 && Math.abs(q.d) < 11) || Math.abs(Math.abs(n.z) - 6) < 1.5) onSidewalk += 1;
+          else if (env.graph.nodes.some((p) => Math.abs(p.x - n.x) < 2 && Math.abs(n.z) > 6)) onSidewalk += 1;
+          if (Math.hypot(n.x - v.x, n.z - v.z) < 70) c += 1;
+        }
+        if (i > 30 * 30) near.push(c);
+      }
+    }
+    // Each walker takes ~400 s to cross the window: a few new ones a minute.
+    expect(born).toBeGreaterThan(4);
+    expect(bornInView).toBe(0);
+    expect(dirs).toEqual(new Set([1, -1]));
+    expect(joined).toBeGreaterThan(0);
+    expect(onSidewalk / samples).toBeGreaterThan(0.97);
+    // Busy the whole time the player stands there (40 over 600 m of street,
+    // both ways: about 9 within 70 m on average), on both sides of them.
+    // Ahead, in view, as many as behind: oncoming walkers start past the
+    // edge of view.
+    const ahead = sim.npcs.filter((n) => n.corridor && n.x > 0 && n.x < 300).length;
+    const behind = sim.npcs.filter((n) => n.corridor && n.x <= 0 && n.x > -300).length;
+    expect(ahead / behind).toBeGreaterThan(0.6);
+    expect(sim.npcs.filter((n) => n.corridor === -1 && n.x > 30 && n.x < 240).length).toBeGreaterThan(3);
+    expect(Math.min(...near)).toBeGreaterThan(3);
+    expect(near.reduce((a, b) => a + b, 0) / near.length).toBeGreaterThan(6);
+  });
+
+  it('fades out away from the street and near its ends keeps the same density', () => {
+    const sim = new CrowdSim(streetEnv(), { ...DEFAULT_LIMITS, corridor: 40 });
+    expect(sim.corridorTarget(0, 150)).toBe(0);
+    expect(sim.corridorTarget(0, 60)).toBeGreaterThan(0);
+    expect(sim.corridorTarget(0, 60)).toBeLessThan(40);
+    // 50 m from the west end: 50 + W of the 2W window is street.
+    expect(sim.corridorTarget(-400, 6)).toBe(Math.round((40 * (50 + CORRIDOR_WINDOW)) / (2 * CORRIDOR_WINDOW)));
   });
 });
