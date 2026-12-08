@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { applyLidarHeights, inLidarCoverage, parseLidarHeights } from '../src/data/lidarHeights';
 import type { WorldBuilding, WorldData } from '../src/data/WorldData';
 import { isHandBuiltLandmark } from '../src/world/CampusWorld';
-import type { PolygonFootprint } from '../src/world/Collision';
+import { pointInSolid, type PolygonFootprint } from '../src/world/Collision';
 import { TerrainSampler } from '../src/world/terrain/TerrainSampler';
 import { loadPublicTerrain } from './helpers/loadTerrain';
 
@@ -83,7 +83,7 @@ describe('lidar heights', () => {
 describe('lidar trees', () => {
   const terrain = new TerrainSampler(loadPublicTerrain());
 
-  it('plants surveyed crowns (not on roofs or paths), drops woods filler inside the survey and meets the measured top', async () => {
+  it('plants surveyed crowns (not on roofs, trunks off paths), drops woods filler inside the survey and meets the measured top', async () => {
     const { generateVegetation } = await import('../src/world/campus/VegetationGenerator');
     const { createCampusMaterials } = await import('../src/world/materials');
     const square = (x: number, z: number, s: number) => [[x, z], [x + s, z], [x + s, z + s], [x, z + s]];
@@ -106,9 +106,17 @@ describe('lidar trees', () => {
       },
     } as never;
     const r = generateVegetation(data, createCampusMaterials(), [roof], terrain, [path]);
-    // Only the two clear crowns; the OPP wood inside the survey gets no filler.
-    expect(r.treeCount).toBe(2);
-    expect(r.trunkColliders).toHaveLength(2);
+    // The roof crown is dropped; the crown over the 4 m path keeps its tree,
+    // with the trunk found on the verge beside it (treeSiting.ts); the OPP
+    // wood inside the survey gets no filler.
+    expect(r.treeCount).toBe(3);
+    expect(r.trunkColliders).toHaveLength(3);
+    for (const c of r.trunkColliders) {
+      const cx = c.vertices.reduce((a, v) => a + v.x, 0) / c.vertices.length;
+      const cz = c.vertices.reduce((a, v) => a + v.z, 0) / c.vertices.length;
+      expect(pointInSolid({ x: cx, z: cz }, path)).toBe(false);
+      expect(pointInSolid({ x: cx, z: cz }, roof)).toBe(false);
+    }
     // Each tree's crown top sits at the measured height above the ground.
     const tops: number[] = [];
     // Crowns are one BatchedMesh per chunk (every canopy kind in it), or an
@@ -140,8 +148,9 @@ describe('lidar trees', () => {
       expect(bottom.y - g).toBeGreaterThan(Math.min(3, 0.3 * (top.y - g)) - 0.15);
     }
     tops.sort((a, b) => a - b);
-    expect(tops).toHaveLength(2);
+    expect(tops).toHaveLength(3);
     expect(tops[0]).toBeCloseTo(8.1, 0);
-    expect(tops[1]).toBeCloseTo(22.4, 0);
+    expect(tops[1]).toBeCloseTo(12, 0);
+    expect(tops[2]).toBeCloseTo(22.4, 0);
   });
 });

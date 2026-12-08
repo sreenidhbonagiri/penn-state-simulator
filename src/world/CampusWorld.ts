@@ -9,6 +9,7 @@ import { splitGroupByGrid } from './chunk/splitByGrid';
 import { buildContactShade } from './campus/ContactShade';
 import { updateTerrainLod } from './terrain/TerrainGenerator';
 import { generateVegetation } from './campus/VegetationGenerator';
+import { BuildingClearance } from './campus/BuildingClearance';
 import { GrassField } from './campus/GrassField';
 import { generateStreetFurniture } from './campus/StreetFurniture';
 import { createHorizon } from './horizon';
@@ -299,6 +300,8 @@ export function createCampusWorld(
     terrainSampler,
     pathRoadSolids(data),
     buildings.canopyClearFootprints,
+    // Crowns are checked against the built walls, roofs and overhangs.
+    BuildingClearance.fromObject(buildings.group),
   );
 
   root.add(surfaces.group);

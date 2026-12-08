@@ -16,6 +16,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | G. Integration and performance | `8eb069c` | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
 | H. Leftovers from G | `65ea391` | [performance/](./performance/): tree batching before/after (Pattee, East Halls, Old Main, overhead). Draw calls, LiDAR cost, open items and fullscreen: [SPATIAL.md §H](./SPATIAL.md) |
 | I. Westgate enclosure | `fa92d8f` | [westgate/](./westgate/) `before_westgate1–5.png` (reported views) and the `after*` shots at 1:00 PM preview: the passage is walled end to end, the invented lower hall, café and stair are gone, and no tree crowns reach into the passage |
+| J. Tree placement | `TBD` | [trees/](./trees/): Westgate, ECoRE, Millennium and two ordinary blocks at player height, plus three views from above. Crowns are checked against the real building geometry at their own height, and trunks against buildings, roads and walks. 536 trimmed, 650 moved, 780 removed (counts and rules in [trees/README.md](./trees/README.md)) |
 
 ## Gameplay checks (bounded browser runs)
 
@@ -27,6 +28,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
   - Both lanes of N. Atherton St under the bridge are clear at street level.
   - None of the 50 tree crowns near Westgate reaches the passage band or the ribbon.
   - Beside the west ramp (walk t −15.7 to −3.4) the north block's wall is drawn again: it had been dropped as if the passage wall replaced it, leaving a 12 m see-through gap under the ribbon ([before_west_ramp_gap.webp](./westgate/before_west_ramp_gap.webp), [after_west_ramp_north_wall.jpg](./westgate/after_west_ramp_north_wall.jpg)).
+- **Trees (checkpoint J):** the Westgate, central and Pollock Road routes were walked with no stuck events caused by trees. The one stall, at (26, −203) on the central route, has no trunk within 5 m.
 - **ECoRE:** the walk from Westgate reaches the plaza. The façade and the entrance front block movement. The footway across the plaza is open.
 - **Oswald Tower site:** you can walk across it between Burrowes and Pond Lab.
 - **Checkpoint G routes:** central campus, Pollock Road, East Halls, Westgate (including the interior) and the athletic district to Beaver Stadium, on foot and by bike. Details in [SPATIAL.md §G](./SPATIAL.md).
