@@ -16,7 +16,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | G. Integration and performance | `8eb069c` | [integration/](./integration/): wall openings at East Halls and Johnston Commons (overhead and at the path). Route runs, stuck-point review and performance table: [SPATIAL.md §G](./SPATIAL.md) |
 | H. Leftovers from G | `65ea391` | [performance/](./performance/): tree batching before/after (Pattee, East Halls, Old Main, overhead). Draw calls, LiDAR cost, open items and fullscreen: [SPATIAL.md §H](./SPATIAL.md) |
 | I. Westgate enclosure | `fa92d8f` | [westgate/](./westgate/) `before_westgate1–5.png` (reported views) and the `after*` shots at 1:00 PM preview: the passage is walled end to end, the invented lower hall, café and stair are gone, and no tree crowns reach into the passage |
-| J. Tree placement | `TBD` | [trees/](./trees/): Westgate, ECoRE, Millennium and two ordinary blocks at player height, plus three views from above. Crowns are checked against the real building geometry at their own height, and trunks against buildings, roads and walks. 536 trimmed, 650 moved, 780 removed (counts and rules in [trees/README.md](./trees/README.md)) |
+| J. Tree placement | `e0ab0a6` | [trees/](./trees/): Westgate, ECoRE, Millennium and two ordinary blocks at player height, plus three views from above. Crowns are checked against the real building geometry at their own height, and trunks against buildings, roads and walks. 536 trimmed, 650 moved, 780 removed (counts and rules in [trees/README.md](./trees/README.md)) |
 
 ## Gameplay checks (bounded browser runs)
 
