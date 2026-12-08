@@ -19,6 +19,7 @@ view. Raw 2560×1440 captures are not committed (`raw/` is ignored).
 | J. Tree placement | `e0ab0a6` | [trees/](./trees/): Westgate, ECoRE, Millennium and two ordinary blocks at player height, plus three views from above. Crowns are checked against the real building geometry at their own height, and trunks against buildings, roads and walks. 536 trimmed, 650 moved, 780 removed (counts and rules in [trees/README.md](./trees/README.md)) |
 | K. Library steps and stonework | `1093695` | [collision/](./collision/): Pattee's front steps are climbable, and its cheek blocks, terrace walls and Paterno's entrance piers block movement. Collision is built from the landmarks' own triangles (rules and walks in [collision/README.md](./collision/README.md)) |
 | L. CATA stop at Pattee | `e8d8784` | [cata/](./cata/): the 10 m gray block over the Curtin Road curb is now the low, open canopy. It has a flat roof with a green-gray fascia, a light underside, 10 red brick columns and brick paving underneath, on OPP's 28.35 × 3.0 m outline. The columns block movement; the curb and the space under the roof are walkable ([cata/README.md](./cata/README.md)) |
+| M. CATA stop at Fisher Plaza | (this commit) | [cata/](./cata/) `*_fisher_*.jpg`: the twin stop across Curtin Road was also drawn as a block (four storeys of brick). It is now the same open canopy on OPP's 28.5 × 2.9 m outline, with the same walks checked |
 
 ## Gameplay checks (bounded browser runs)
 

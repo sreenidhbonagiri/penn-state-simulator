@@ -9,7 +9,7 @@ import { createPatteeLandmark, createPaternoLandmark } from './PatteePaterno';
 import { createEisenhowerLandmark } from './Eisenhower';
 import { createMillenniumLandmark } from './MillenniumScience';
 import { createECoRELandmark } from './ECoRE';
-import { createPatteeBusShelter } from './PatteeBusShelter';
+import { createFisherBusShelter, createPatteeBusShelter } from './PatteeBusShelter';
 
 /**
  * Hand-built landmarks keyed by OSM id. Each builder owns its own file.
@@ -67,4 +67,5 @@ export const LANDMARK_BUILDERS: Record<string, { name: string; build: LandmarkBu
   r5760727: { name: 'Millennium Science Complex', build: createMillenniumLandmark },
   w1204345414: { name: 'Engineering Collaborative Research and Education Building', build: createECoRELandmark },
   w1106942135: { name: 'CATA stop, Pattee Library (Curtin Road)', build: createPatteeBusShelter },
+  w1106942136: { name: 'CATA stop, Fisher Plaza (Curtin Road)', build: createFisherBusShelter },
 };

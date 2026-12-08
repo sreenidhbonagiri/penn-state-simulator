@@ -18,6 +18,11 @@ import { Batch } from './meshBatch';
  *
  * Only the columns are solid. The roof is an overhead collider (it caps the
  * camera, never a walker), so players walk under it and along the curb.
+ *
+ * Its twin across Curtin Road (OSM w1106942136, OPP 0909029, "Bus Shelter
+ * Fisher Plaza (Curtin Road)") is the same stop for the other direction:
+ * 28.5 m by 2.9 m, on the north side of the road, its back to the lawn.
+ * OSM had no height for it either; it is drawn the same way.
  */
 
 /** OPP 0909030 in world XZ: street-side edge first (west end, east end), then the library side. */
@@ -26,6 +31,14 @@ export const PATTEE_SHELTER_ROOF: ReadonlyArray<[number, number]> = [
   [-317.61, -166.41],
   [-315.58, -164.22],
   [-336.39, -144.98],
+];
+
+/** OPP 0909029 (Fisher Plaza, north side of Curtin Road), in the same order: street edge, then the back. */
+export const FISHER_SHELTER_ROOF: ReadonlyArray<[number, number]> = [
+  [-410.34, -102.05],
+  [-389.46, -121.42],
+  [-391.45, -123.56],
+  [-412.33, -104.19],
 ];
 
 /** Clear height under the roof, above the boarding area. */
@@ -79,8 +92,16 @@ function columnRing(c: [number, number], L: ShelterLayout, size = COLUMN): numbe
 }
 
 export function createPatteeBusShelter(ctx: LandmarkContext): LandmarkResult {
-  const L = shelterLayout();
-  const roof = PATTEE_SHELTER_ROOF.map((p) => [p[0], p[1]]);
+  return createCurtinShelter(ctx, PATTEE_SHELTER_ROOF, 'LandmarkPatteeBusShelter');
+}
+
+export function createFisherBusShelter(ctx: LandmarkContext): LandmarkResult {
+  return createCurtinShelter(ctx, FISHER_SHELTER_ROOF, 'LandmarkFisherBusShelter');
+}
+
+function createCurtinShelter(ctx: LandmarkContext, outline: ReadonlyArray<[number, number]>, name: string): LandmarkResult {
+  const L = shelterLayout(outline);
+  const roof = outline.map((p) => [p[0], p[1]]);
   // The boarding area falls along the curb; keep the roof level and give the
   // full clear height over its highest point.
   let groundTop = -Infinity;
@@ -119,7 +140,7 @@ export function createPatteeBusShelter(ctx: LandmarkContext): LandmarkResult {
   }
 
   const group = new THREE.Group();
-  group.name = 'LandmarkPatteeBusShelter';
+  group.name = name;
   const own: THREE.Material[] = [];
   const geos: THREE.BufferGeometry[] = [];
   let triangleEstimate = 0;

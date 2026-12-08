@@ -63,9 +63,26 @@ The outline's collision is replaced.
 - **`tests/architecturalDepth.test.ts`** checks that `fillPavingUnder` fills
   only this outline's hole.
 
+## Fisher Plaza stop (checkpoint M)
+
+The twin stop for the other direction stands across Curtin Road on its north
+side, at Fisher Plaza. It is OSM w1106942136 and OPP 0909029, "Bus Shelter
+Fisher Plaza (Curtin Road)", with an outline of 28.5 m by 2.9 m. OSM had no
+height for it either, so it was drawn as a four-storey brick block over the
+sidewalk (`before_fisher_*.jpg`).
+
+It now uses the same canopy builder (`createFisherBusShelter`) and gets the
+same paving fill.
+
+- Its street edge faces south, onto the road, and its back faces the lawn.
+- The ground falls 0.47 m along the stop, so the level roof is 2.9 m clear at
+  the high end and about 3.4 m at the low end.
+- The after shots `after_fisher_curb.jpg` and `after_fisher_across.jpg` use
+  the same camera positions relative to the stop as the Pattee pair.
+
+The same four walks gave the same results here. The campus test now runs them
+for both stops.
+
 ## Not changed
 
-- A second stop of the same kind, w1106942136 at about (−403, −112) further
-  west on Curtin Road, still has the 10 m default.
-- About 30 other small untagged outlines also still have the 10 m or 14 m
-  defaults.
+About 30 other small untagged outlines still have the 10 m or 14 m defaults.

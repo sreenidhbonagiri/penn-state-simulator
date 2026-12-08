@@ -108,10 +108,11 @@ export const ADDED_BUILDINGS: readonly WorldBuilding[] = [
  *
  * w1106942135: the CATA stop on Curtin Road outside Pattee Library, drawn
  * as an open canopy (landmarks/PatteeBusShelter.ts) over the brick boarding
- * area.
+ * area. w1106942136: its twin across the road at Fisher Plaza.
  */
 export const PAVED_UNDER: Readonly<Record<string, string>> = {
   w1106942135: 'CATA canopy over the brick boarding area',
+  w1106942136: 'CATA canopy at Fisher Plaza, across Curtin Road',
 };
 
 /** Drop paving holes cut for the outlines in PAVED_UNDER. Returns how many went. */
