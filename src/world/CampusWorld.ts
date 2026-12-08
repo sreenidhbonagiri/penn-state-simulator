@@ -328,12 +328,24 @@ export function createCampusWorld(
   });
   root.add(grass.mesh);
 
+  // Ramps, bridges and passages people walk on. Built here so street
+  // furniture can keep out from under them.
+  const deckIndex = new WalkDeckIndex(buildings.walkDecks);
+  // A lamp, bench or bin standing on the ground where a deck passes less
+  // than a lamp's height overhead would come up through the deck: a lamp
+  // set along the footpath under the low end of the Westgate ramp did. One
+  // well under a bridge stays.
+  const UNDER_DECK_CLEAR = 5;
+  const underDeck = (x: number, z: number) => {
+    const g = terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z);
+    return deckIndex.anyHeightIn(x, z, g + 0.15, g + UNDER_DECK_CLEAR);
+  };
   const located = [...(data.gisSurfaces?.points ?? []), ...(data.props ?? [])]
-    .filter((p) => !insideBuilding(p.x, p.z))
+    .filter((p) => !insideBuilding(p.x, p.z) && !underDeck(p.x, p.z))
     .map((p) => ({ kind: p.k, x: p.x, z: p.z, yaw: yawTowardNearestPath(data, p.x, p.z) }));
   const furniture = generateStreetFurniture(data, {
     groundAt: (x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z),
-    blocked: insideBuilding,
+    blocked: (x, z) => insideBuilding(x, z) || underDeck(x, z),
     onPavement: (x, z) => surfaces.pavementOffsetAt(x, z) > 0,
     located,
   });
@@ -377,7 +389,6 @@ export function createCampusWorld(
   // recreation equipment. (The follow camera keeps testing building solids only.)
   // Steps, cheek blocks, seat walls, tables, boulders and other landmark
   // geometry without a solid of its own: treads become decks, the rest solid.
-  const deckIndex = new WalkDeckIndex(buildings.walkDecks);
   // Applied to the Pattee and Paterno libraries (front steps, cheek blocks,
   // terrace walls, entrance piers); add other landmarks here as they are checked.
   const BODY_COLLISION_LANDMARKS = /^Landmark(Pattee|Paterno)$/;

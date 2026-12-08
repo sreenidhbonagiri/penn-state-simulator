@@ -1,7 +1,8 @@
 import { LANDMARK_BUILDERS } from '../src/world/campus/landmarks/LandmarkRegistry';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { validateWorldData } from '../src/data/loadWorldData';
+import { attachProps, validateWorldData } from '../src/data/loadWorldData';
+import { readFileSync } from 'node:fs';
 import worldJson from '../public/data/world.json';
 import { createCampusMaterials } from '../src/world/materials';
 import { generateBuildings } from '../src/world/campus/BuildingGenerator';
@@ -321,6 +322,32 @@ describe('HUB Pollock Road portico', () => {
     // Across the porch under the vault, and the HUB wall beside it still blocks.
     expect(walk(211, -60, 1, 0, 12).a).toBeGreaterThan(222);
     expect(walk(205, -60, 0, 1, 10).c).toBeLessThan(-54.4);
+    campus.dispose();
+  }, 120000);
+});
+
+describe('street furniture and walk decks', () => {
+  it('keeps lamps, benches and bins out from under the Westgate ramp and other decks', () => {
+    const world = validateWorldData(worldJson);
+    attachProps(world, JSON.parse(readFileSync('public/data/osm-props.json', 'utf8')));
+    const campus = createCampusWorld(world, loadPublicTerrain());
+    const decks = new WalkDeckIndex(campus.walkDecks);
+    const props = campus.collisionIndex.footprints.filter((f) => /^prop:/.test(f.id ?? ''));
+    expect(props.length).toBeGreaterThan(1000);
+    const centre = (f: (typeof props)[number]) => ({
+      x: f.vertices.reduce((s, v) => s + v.x, 0) / f.vertices.length,
+      z: f.vertices.reduce((s, v) => s + v.z, 0) / f.vertices.length,
+    });
+    const pierced = props.filter((f) => {
+      const c = centre(f);
+      const g = campus.sampleGround(c.x, c.z);
+      return decks.anyHeightIn(c.x, c.z, g + 0.15, g + 5);
+    });
+    expect(pierced.map((f) => f.id)).toEqual([]);
+    // The path lamp that came up through the ramp to Westgate is gone.
+    expect(props.some((f) => /lamp/.test(f.id!) && Math.hypot(centre(f).x + 360.7, centre(f).z - 220.67) < 0.5)).toBe(false);
+    // A lamp well under the Westgate bridge (5 m clear) stays.
+    expect(props.some((f) => /lamp/.test(f.id!) && Math.hypot(centre(f).x + 465.43, centre(f).z - 299.66) < 0.5)).toBe(true);
     campus.dispose();
   }, 120000);
 });
