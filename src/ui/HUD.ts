@@ -96,6 +96,10 @@ export class HUD {
   private readonly hintLabel: HTMLElement;
   private readonly compassLabel: HTMLElement;
   private readonly hudChrome: HTMLElement;
+  private readonly areaBanner: HTMLElement;
+  private areaBannerTimer: number | null = null;
+  private readonly playingWidgets: Array<{ setVisible(visible: boolean): void }> = [];
+  private compassHidden = false;
   private readonly attributionLabel: HTMLAnchorElement;
   private readonly titleFade: HTMLElement;
   private settings: GameSettings = { ...DEFAULT_SETTINGS };
@@ -256,6 +260,16 @@ export class HUD {
     this.compassLabel.className = 'glass compass-label hidden';
     this.compassLabel.innerHTML = '<span>N</span>';
 
+    this.areaBanner = document.createElement('div');
+    this.areaBanner.className = 'area-banner';
+    this.areaBanner.setAttribute('role', 'status');
+    this.areaBanner.innerHTML = `
+      <div class="area-banner-eyebrow">Now entering</div>
+      <div class="area-banner-title"></div>
+      <div class="area-banner-rule"></div>
+      <div class="area-banner-sub"></div>
+    `;
+
     this.attributionLabel = document.createElement('a');
     this.attributionLabel.className = 'attribution-label hidden';
     this.attributionLabel.target = '_blank';
@@ -273,6 +287,7 @@ export class HUD {
       this.fpsLabel,
       this.hintLabel,
       this.compassLabel,
+      this.areaBanner,
       this.attributionLabel,
     );
 
@@ -353,7 +368,9 @@ export class HUD {
     this.settingsScreen.classList.toggle('hidden', screen !== 'settings');
     this.errorScreen.classList.toggle('hidden', screen !== 'error');
     this.hudChrome.classList.toggle('hidden', !playing);
-    this.compassLabel.classList.toggle('hidden', !playing);
+    this.compassLabel.classList.toggle('hidden', !playing || this.compassHidden);
+    for (const w of this.playingWidgets) w.setVisible(playing);
+    if (!playing) this.hideAreaTitle();
     this.hintLabel.classList.toggle('hidden', !playing);
     this.fpsLabel.classList.toggle('hidden', !playing || !this.showFps);
     this.root.dataset.screen = screen;
@@ -369,6 +386,36 @@ export class HUD {
 
   setPointerHintVisible(visible: boolean): void {
     this.hintLabel.classList.toggle('hidden', !visible);
+  }
+
+  /** Widgets (minimap, clock) shown only while playing. Hides the corner compass: the minimap has its own N. */
+  addPlayingWidget(widget: { setVisible(visible: boolean): void }, replacesCompass = false): void {
+    this.playingWidgets.push(widget);
+    if (replacesCompass) {
+      this.compassHidden = true;
+      this.compassLabel.classList.add('hidden');
+    }
+    widget.setVisible(this.root.dataset.screen === 'playing');
+  }
+
+  /** Title at the top when the player walks into a named place; fades after a few seconds. */
+  showAreaTitle(title: string, subtitle: string): void {
+    const t = this.areaBanner.querySelector('.area-banner-title');
+    const sub = this.areaBanner.querySelector('.area-banner-sub');
+    if (t) t.textContent = title;
+    if (sub) sub.textContent = subtitle;
+    this.areaBanner.classList.remove('show');
+    // Restart the entrance transition.
+    void this.areaBanner.offsetWidth;
+    this.areaBanner.classList.add('show');
+    if (this.areaBannerTimer !== null) window.clearTimeout(this.areaBannerTimer);
+    this.areaBannerTimer = window.setTimeout(() => this.hideAreaTitle(), 3800);
+  }
+
+  hideAreaTitle(): void {
+    this.areaBanner.classList.remove('show');
+    if (this.areaBannerTimer !== null) window.clearTimeout(this.areaBannerTimer);
+    this.areaBannerTimer = null;
   }
 
   setCompassYaw(yaw: number): void {

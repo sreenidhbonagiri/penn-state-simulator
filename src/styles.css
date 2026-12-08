@@ -435,7 +435,7 @@ input[type='range'] {
 
 .fps-label {
   position: fixed;
-  top: 0.8rem;
+  bottom: 0.8rem;
   left: 0.8rem;
   z-index: 2;
   font-variant-numeric: tabular-nums;
@@ -480,6 +480,165 @@ input[type='range'] {
   text-decoration: underline;
 }
 
+/* ---- Minimap (top left) ---- */
+.minimap {
+  position: fixed;
+  top: 0.9rem;
+  left: 0.9rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  pointer-events: none;
+}
+
+.minimap.hidden {
+  display: none;
+}
+
+.minimap-dial {
+  position: relative;
+  width: clamp(128px, 11.5vw, 172px);
+  aspect-ratio: 1;
+}
+
+.minimap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 252, 244, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 30, 68, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
+  background: #c3da9b;
+}
+
+.minimap-north {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--navy);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  border: 2px solid rgba(255, 252, 244, 0.95);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.minimap-place {
+  max-width: 13rem;
+  padding: 0.22rem 0.7rem;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.minimap-place:empty {
+  display: none;
+}
+
+/* ---- Eastern clock (top centre) ---- */
+.campus-clock {
+  position: fixed;
+  top: 0.8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 0.35rem 1.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line);
+  text-align: center;
+  pointer-events: none;
+}
+
+.campus-clock.hidden {
+  display: none;
+}
+
+.campus-clock-time {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+}
+
+.campus-clock-sub {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* ---- Area title (under the clock) ---- */
+.area-banner {
+  position: fixed;
+  top: 4.6rem;
+  left: 50%;
+  z-index: 2;
+  transform: translate(-50%, -0.6rem);
+  opacity: 0;
+  text-align: center;
+  pointer-events: none;
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.area-banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.area-banner-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.area-banner-title {
+  margin-top: 0.15rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.7rem, 3.2vw, 2.6rem);
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.area-banner-rule {
+  width: 4.5rem;
+  height: 2px;
+  margin: 0.45rem auto 0.35rem;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.area-banner-sub {
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  opacity: 0.92;
+}
+
 /* ---- Campus map ---- */
 .campus-map-root {
   position: fixed;
@@ -501,9 +660,77 @@ input[type='range'] {
   height: auto;
   max-height: calc(100vh - 2rem);
   border-radius: var(--radius);
-  border: 1px solid var(--line);
+  border: 3px solid rgba(255, 252, 244, 0.95);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
-  background: #0a1624;
+  background: #c3da9b;
+  aspect-ratio: 960 / 700;
+  cursor: grab;
+}
+
+.campus-map-canvas:active {
+  cursor: grabbing;
+}
+
+.campus-map-title {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.9rem;
+  z-index: 2;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(255, 252, 244, 0.94);
+  color: #16305f;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+.campus-map-title span {
+  font-weight: 800;
+}
+
+.campus-map-tools {
+  position: absolute;
+  right: 0.8rem;
+  bottom: 0.8rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.campus-map-tools button {
+  width: 2.2rem;
+  height: 2.2rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: rgba(255, 252, 244, 0.96);
+  color: #16305f;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+
+.campus-map-tools button:hover {
+  background: #fff;
+}
+
+.campus-map-help {
+  position: absolute;
+  left: 0.9rem;
+  bottom: 0.8rem;
+  z-index: 2;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(255, 252, 244, 0.9);
+  color: #4d5b6e;
+  font-size: 0.72rem;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .campus-map-close {
@@ -525,4 +752,18 @@ input[type='range'] {
 
 .campus-map-close:hover {
   background: rgba(20, 40, 64, 0.85);
+}
+
+.campus-map-close kbd {
+  margin-left: 0.35em;
+  font-size: 0.8em;
+}
+
+/* Narrow windows: the centred clock needs the top edge, so the key hints drop below the minimap side. */
+@media (max-width: 1100px) {
+  .hud-chrome {
+    top: auto;
+    bottom: 3.6rem;
+    right: 0.8rem;
+  }
 }

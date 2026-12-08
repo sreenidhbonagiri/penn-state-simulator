@@ -11,7 +11,12 @@ import { applyLook, loadLook, saveLook, type Look } from './character/appearance
 import { loadWorldData } from '../data/loadWorldData';
 import type { WorldData } from '../data/WorldData';
 import { loadTerrainGrid, type TerrainGrid } from '../world/terrain/TerrainData';
-import { CampusMap } from '../ui/CampusMap';
+import { CampusMap, mapLandmarkLabel } from '../ui/CampusMap';
+import { MiniMap } from '../ui/MiniMap';
+import { CampusClock } from '../ui/CampusClock';
+import { MapRenderer } from '../ui/map/MapRenderer';
+import { AreaTracker } from './AreaTracker';
+import { CAMPUS_FALLBACK_PLACE } from '../data/campusAreas';
 import {
   loadSettings,
   saveSettings,
@@ -100,6 +105,9 @@ export class Game {
   private readonly input: InputManager;
   private readonly hud: HUD;
   private readonly campusMap: CampusMap | null;
+  private readonly miniMap: MiniMap | null = null;
+  private readonly campusClock: CampusClock | null = null;
+  private readonly areaTracker: AreaTracker | null = null;
   private settings: GameSettings;
 
   private screen: GameScreen = 'title';
@@ -308,14 +316,28 @@ export class Game {
     this.hud.setTimeOfDay(this.timeOfDay);
     applyLook(this.player.rig, this.look);
     // Create map after HUD so uiRoot.innerHTML wipe does not remove the canvas.
+    const mapRenderer =
+      environment === 'campus' && this.worldData
+        ? new MapRenderer(this.worldData, (id, name) => mapLandmarkLabel({ id, name }))
+        : null;
     this.campusMap =
       environment === 'campus' && this.worldData
         ? new CampusMap(this.worldData, options.uiRoot, {
             onClose: () => {
               if (this.mapOpen) this.toggleMap();
             },
-          })
+          }, mapRenderer ?? undefined)
         : null;
+    if (environment === 'campus' && this.worldData && mapRenderer) {
+      this.miniMap = new MiniMap(mapRenderer, options.uiRoot);
+      this.hud.addPlayingWidget(this.miniMap, true);
+      this.campusClock = new CampusClock(options.uiRoot);
+      this.hud.addPlayingWidget(this.campusClock);
+      this.areaTracker = new AreaTracker(this.worldData);
+      const start = this.player.getPosition();
+      this.areaTracker.reset(start.x, start.z);
+      this.miniMap.setPlace(this.areaTracker.getCurrent()?.title ?? CAMPUS_FALLBACK_PLACE);
+    }
     this.hud.setSettings(this.settings);
     this.applyGraphicsQuality(this.settings.graphicsQuality);
     this.hud.setEnvironmentCopy(environment);
@@ -753,9 +775,20 @@ export class Game {
     this.topDownCamera.lookAt(pos.x, ground, pos.z);
   }
 
+  /** Minimap, area tracking and area titles (campus only, while walking or riding). */
+  private updateCampusHud(deltaSeconds: number): void {
+    if (!this.areaTracker || !this.miniMap) return;
+    const p = this.player.getPosition();
+    const entered = this.areaTracker.update(p.x, p.z, deltaSeconds);
+    if (entered) this.hud.showAreaTitle(entered.title, entered.subtitle);
+    this.miniMap.setPlace(this.areaTracker.getCurrent()?.title ?? CAMPUS_FALLBACK_PLACE);
+    this.miniMap.update({ x: p.x, z: p.z, yaw: this.player.getYaw() }, this.cameraRig.getYaw());
+  }
+
   private toggleMap(): void {
     if (!this.campusMap) return;
     this.mapOpen = this.campusMap.toggle();
+    this.miniMap?.setVisible(!this.mapOpen && this.screen === 'playing');
     if (this.mapOpen) {
       this.input.setEnabled(false);
       document.exitPointerLock?.();
@@ -896,6 +929,7 @@ export class Game {
         this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
         this.hud.setPointerHintVisible(!snapshot.pointerLocked);
         this.hud.setCompassYaw(this.player.getYaw());
+        this.updateCampusHud(deltaSeconds);
         this.hud.updateFps(deltaSeconds);
         this.detailTick += 1;
         if (this.detailTick % 15 === 0) {
@@ -1050,6 +1084,8 @@ export class Game {
     this.canvas.removeEventListener('click', this.onCanvasClick);
     window.removeEventListener('keydown', this.onKeyDown);
     this.campusMap?.dispose();
+    this.miniMap?.dispose();
+    this.campusClock?.dispose();
     this.input.dispose();
     this.player.disposeVisual();
     this.skyDispose?.();
