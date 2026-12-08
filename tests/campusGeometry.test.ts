@@ -22,6 +22,7 @@ import { loadPublicTerrain } from './helpers/loadTerrain';
 import { TerrainSampler } from '../src/world/terrain/TerrainSampler';
 import { moveCircleWithIndexedCollisions } from '../src/world/CollisionSpatialIndex';
 import { WalkDeckIndex } from '../src/world/walkDecks';
+import { PATTEE_SHELTER_ROOF, SHELTER_CLEAR, shelterLayout } from '../src/world/campus/landmarks/PatteeBusShelter';
 
 describe('ringPolygonToShape', () => {
   it('supports concave footprints and courtyard holes', () => {
@@ -241,6 +242,45 @@ describe('Pattee front steps', () => {
     expect(west.u).toBeGreaterThan(-98 + 0.3);
     // The landing beside the upper flight, up to the cheek block (v -274).
     expect(walk(-101, -266, 0, -1, 10).v).toBeLessThan(-273);
+    campus.dispose();
+  }, 120000);
+});
+
+describe('CATA stop outside Pattee', () => {
+  it('is a low open canopy: walk under it and along the curb, columns block', () => {
+    const world = validateWorldData(worldJson);
+    const campus = createCampusWorld(world, loadPublicTerrain());
+    const shelter = campus.group.getObjectByName('LandmarkPatteeBusShelter')!;
+    expect(shelter).toBeDefined();
+    const { soffit, groundTop } = shelter.userData.shelter as { soffit: number; groundTop: number };
+    expect(soffit - groundTop).toBeCloseTo(SHELTER_CLEAR, 5);
+    // The old 10 m block's outline collider is gone; only the canopy's own remain.
+    const ids = campus.collisionIndex.footprints.map((f) => f.id);
+    expect(ids).not.toContain('w1106942135');
+    expect(ids.filter((id) => id?.startsWith('w1106942135:'))).toHaveLength(11);
+    // Shelter frame: s along the curb from the roof's west street corner, n toward the library.
+    const L = shelterLayout();
+    const [ax, az] = PATTEE_SHELTER_ROOF[0]!;
+    const toWorld = (s: number, n: number) => ({ x: ax + L.u[0] * s + L.n[0] * n, z: az + L.u[1] * s + L.n[1] * n });
+    const toFrame = (x: number, z: number) => ({ s: (x - ax) * L.u[0] + (z - az) * L.u[1], n: (x - ax) * L.n[0] + (z - az) * L.n[1] });
+    const walk = (s: number, n: number, ds: number, dn: number, metres: number) => {
+      let pos = toWorld(s, n);
+      const d = { x: L.u[0] * ds + L.n[0] * dn, z: L.u[1] * ds + L.n[1] * dn };
+      for (let t = 0; t < metres / 0.05; t++) {
+        const y = campus.sampleGround(pos.x, pos.z);
+        pos = moveCircleWithIndexedCollisions({ position: pos, radius: 0.35, y }, { x: d.x * 0.05, z: d.z * 0.05 }, campus.collisionIndex).position;
+      }
+      return toFrame(pos.x, pos.z);
+    };
+    // Under the roof, between the two rows of columns, end to end both ways.
+    expect(walk(-3, 1.5, 1, 0, 35).s).toBeGreaterThan(31);
+    expect(walk(31, 1.5, -1, 0, 35).s).toBeLessThan(-2.5);
+    // Along the curb, outside the street row.
+    expect(walk(-3, -0.3, 1, 0, 35).s).toBeGreaterThan(31);
+    // Into a column from either side: held off its face by the body radius.
+    const col = 1.1 + (L.length - 2.2) / 4; // second column
+    expect(walk(col, -1.5, 0, 1, 3).n).toBeCloseTo(0.55 - 0.275 - 0.35, 1);
+    expect(walk(col, 1.5, 0, 1, 3).n).toBeCloseTo(L.depth - 0.55 - 0.275 - 0.35, 1);
     campus.dispose();
   }, 120000);
 });

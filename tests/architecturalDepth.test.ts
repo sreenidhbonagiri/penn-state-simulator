@@ -4,6 +4,7 @@ import type { WorldBuilding, WorldData } from '../src/data/WorldData';
 import {
   ADDED_BUILDINGS,
   applyBuildingCorrections,
+  fillPavingUnder,
   isParkingDeck,
   removeDemolished,
 } from '../src/data/campusCorrections';
@@ -86,6 +87,17 @@ describe('building corrections at the spring 2025 reference date', () => {
     expect(kiosk.height).toBe(4.5);
     expect(kiosk.levels).toBe(1);
     expect(kiosk.heightSource).toBe('explicit');
+  });
+
+  it('fills the paving hole under the open CATA canopy at Pattee, and no other', () => {
+    const ring = [[0, 0], [28, 0], [28, 2], [0, 2]];
+    const other = [[50, 0], [52, 0], [52, 2], [50, 2]];
+    const d = {
+      buildings: [b('w1106942135', { footprint: { outer: ring, holes: [] } }), b('w2', { footprint: { outer: other, holes: [] } })],
+      gisSurfaces: { polygons: [{ c: 'brick', o: [[-5, -5], [60, -5], [60, 8], [-5, 8]], h: [[...ring, ring[0]!].map((p) => [p[0]! + 0.02, p[1]!]), other] }] },
+    } as unknown as WorldData;
+    expect(fillPavingUnder(d)).toBe(1);
+    expect(d.gisSurfaces!.polygons[0]!.h).toEqual([other]);
   });
 
   it('places the deck against the Elliott Building, about 41 m by 23.5 m', () => {

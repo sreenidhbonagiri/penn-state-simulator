@@ -101,6 +101,39 @@ export const ADDED_BUILDINGS: readonly WorldBuilding[] = [
   },
 ];
 
+/**
+ * Outlines replaced by an open structure that stands on the paving around
+ * it. The OPP ground layers were cut around every OSM outline when baked, so
+ * the paving under these has a hole the outline's shape; it is filled again.
+ *
+ * w1106942135: the CATA stop on Curtin Road outside Pattee Library, drawn
+ * as an open canopy (landmarks/PatteeBusShelter.ts) over the brick boarding
+ * area.
+ */
+export const PAVED_UNDER: Readonly<Record<string, string>> = {
+  w1106942135: 'CATA canopy over the brick boarding area',
+};
+
+/** Drop paving holes cut for the outlines in PAVED_UNDER. Returns how many went. */
+export function fillPavingUnder(data: WorldData): number {
+  const polys = data.gisSurfaces?.polygons;
+  if (!polys) return 0;
+  const outlines = data.buildings.filter((b) => b.id in PAVED_UNDER).map((b) => b.footprint.outer);
+  if (outlines.length === 0) return 0;
+  const same = (hole: number[][], outer: number[][]) => {
+    const pts = hole.length > 1 && hole[0]![0] === hole[hole.length - 1]![0] && hole[0]![1] === hole[hole.length - 1]![1] ? hole.slice(0, -1) : hole;
+    return pts.length === outer.length && pts.every((p) => outer.some((q) => Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!) < 0.1));
+  };
+  let n = 0;
+  for (const p of polys) {
+    if (!p.h?.length) continue;
+    const keep = p.h.filter((h) => !outlines.some((o) => same(h, o)));
+    n += p.h.length - keep.length;
+    p.h = keep;
+  }
+  return n;
+}
+
 /** Add missing buildings and apply reference overrides in place. Returns how many changed. */
 export function applyBuildingCorrections(data: WorldData): number {
   let n = 0;
@@ -119,6 +152,7 @@ export function applyBuildingCorrections(data: WorldData): number {
     if (o.tags) b.tags = { ...b.tags, ...o.tags };
     n += 1;
   }
+  fillPavingUnder(data);
   return n;
 }
 
