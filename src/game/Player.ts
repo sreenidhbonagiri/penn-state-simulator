@@ -538,6 +538,47 @@ export class Player {
     // Pitch with the slope (nose up uphill), lean into the turn.
     this.body.rotation.set(Math.atan(grade), 0, -state.lean);
     this.syncTransform();
+    this.poseRider(dt, state);
+  }
+
+  /**
+   * Scripted ride (trailer mode): put the bike at x, z heading `yaw` at
+   * `speed` m/s with `lean`, ignoring input and collisions, and pose the bike
+   * and rider as a real ride would (wheels roll, pedals turn).
+   */
+  scriptRide(dt: number, x: number, z: number, yaw: number, speed: number, lean: number): void {
+    if (!this.bikeState && !this.toggleBike()) return;
+    const cfg = DEFAULT_BIKE_CONFIG;
+    const half = cfg.wheelbase / 2;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const grade = (this.groundAt(x + fx * half, z + fz * half) - this.groundAt(x - fx * half, z - fz * half)) / cfg.wheelbase;
+    const roll = (Math.max(0, speed) * Math.max(0, dt)) / cfg.wheelRadius;
+    const prev = this.bikeState!;
+    const state: BikeState = {
+      ...prev,
+      speed,
+      yaw,
+      lean,
+      steer: 0,
+      pedalling: speed > 0.2,
+      wheelAngle: (prev.wheelAngle + roll) % (Math.PI * 2),
+      crankAngle: (prev.crankAngle + roll * cfg.crankRatio) % (Math.PI * 2),
+    };
+    this.bikeState = state;
+    this.yaw = yaw;
+    this.position.set(x, this.groundAt(x, z), z);
+    this.velocityY = 0;
+    this.grounded = true;
+    this.horizontalSpeed = speed;
+    this.moving = speed > 0.05;
+    this.body.rotation.set(Math.atan(grade), 0, -lean);
+    this.syncTransform();
+    this.poseRider(dt, state);
+  }
+
+  /** Bike wheels and cranks, then the rider's hands, feet and pelvis on it. */
+  private poseRider(dt: number, state: BikeState): void {
     this.bike!.update(state);
     this.object.updateMatrixWorld(true);
 

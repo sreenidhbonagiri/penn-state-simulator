@@ -23,6 +23,14 @@ import {
   type GameSettings,
 } from '../ui/Settings';
 import { DETAIL_BY_QUALITY } from '../world/chunk/ChunkGrid';
+import {
+  Trailer,
+  trailerRequested,
+  trailerViewport,
+  DATE as TRAILER_DATE,
+  CROWD as TRAILER_CROWD,
+  RENDER as TRAILER_RENDER,
+} from '../trailer/trailer';
 import { installCampusSky, SkyBuilder } from '../world/sky';
 import { installTwoToneLighting } from '../world/lightingUniforms';
 import { parseHour } from '../world/timeOfDay';
@@ -140,8 +148,14 @@ export class Game {
   private detailTick = 0;
 
   private readonly onResize = (): void => {
-    const width = Math.max(window.innerWidth, 1);
-    const height = Math.max(window.innerHeight, 1);
+    let width = Math.max(window.innerWidth, 1);
+    let height = Math.max(window.innerHeight, 1);
+    if (this.trailer) {
+      // Trailer: a centred 16:9 frame at the window's size (CSS letterboxes it).
+      ({ width, height } = trailerViewport(width, height));
+      this.canvas.style.width = `${width}px`;
+      this.canvas.style.height = `${height}px`;
+    }
     this.renderer.setSize(width, height, false);
     this.cameraRig.setAspect(width / height);
     this.topDownCamera.aspect = width / Math.max(height, 1);
@@ -149,7 +163,8 @@ export class Game {
     this.titleCamera.aspect = width / Math.max(height, 1);
     this.titleCamera.updateProjectionMatrix();
     // The pixel cap depends on the window size.
-    if (this.world) this.applyGraphicsQuality(this.settings.graphicsQuality);
+    if (this.trailer) this.applyTrailerQuality();
+    else if (this.world) this.applyGraphicsQuality(this.settings.graphicsQuality);
   };
 
   private readonly onCanvasClick = (): void => {
@@ -426,6 +441,7 @@ export class Game {
     this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
     if (this.topDown) this.syncTopDownCamera();
 
+    if (trailerRequested()) this.startTrailer();
     this.onResize();
     window.addEventListener('resize', this.onResize);
     this.canvas.addEventListener('click', this.onCanvasClick);
@@ -1066,6 +1082,14 @@ export class Game {
         : Math.min(0.05, Math.max(0, (timeMs - this.lastTimeMs) / 1000));
     this.lastTimeMs = timeMs;
 
+    if (this.trailer) {
+      // Trailer mode runs its own script; none of the game's screens tick.
+      this.worldClock = timeMs / 1000;
+      this.trailer.frame(performance.now(), deltaSeconds);
+      this.animationFrame = requestAnimationFrame(this.tick);
+      return;
+    }
+
     if (this.screen === 'playing' && !this.mapOpen) {
       const snapshot = this.input.beginFrame();
       if (snapshot.escapePressed) {
@@ -1245,6 +1269,98 @@ export class Game {
       }
     } catch (error) {
       console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
+    } finally {
+      this.avatarSettled = true;
+    }
+  }
+
+  // ── Trailer mode (?trailer=1; all scripting lives in src/trailer/) ─────────
+  private trailer: Trailer | null = null;
+  private trailerSkies: Array<{ hour: number; env: THREE.Texture | null; bg: THREE.Scene['background']; dispose: () => void }> = [];
+  private avatarSettled = false;
+  private worldClock = 0;
+
+  private startTrailer(): void {
+    this.input.setEnabled(false);
+    if (new URLSearchParams(window.location.search).get('avatar') === 'stylized') this.avatarSettled = true;
+    if (TRAILER_DATE) {
+      const [y, m, d] = TRAILER_DATE.split('-').map(Number);
+      this.clockOverride = new Date(y!, (m ?? 1) - 1, d ?? 1, 12);
+    }
+    this.player.reset();
+    this.trailer = new Trailer({
+      ready: () => this.avatarSettled,
+      ground: (x, z) => this.world.sampleGround(x, z),
+      bakeSkies: (hours) => {
+        for (const sky of this.trailerSkies) sky.dispose();
+        this.trailerSkies = [];
+        for (const hour of hours) {
+          this.campusTime.setPreview(hour);
+          this.lastLightApply = -Infinity;
+          this.applyCampusTime(true);
+          const scene = this.world.scene;
+          this.trailerSkies.push({ hour, env: scene.environment, bg: scene.background, dispose: this.skyDispose ?? (() => {}) });
+          // The baked domes belong to the trailer now, not the live sky.
+          this.skyDispose = null;
+        }
+        // No live sky rebuilds during the take (they hitch); only baked swaps.
+        this.lastSkyApply = Infinity;
+      },
+      setHour: (hour) => {
+        this.campusTime.setPreview(hour);
+        this.lastLightApply = -Infinity;
+        this.applyCampusTime(false);
+        let best = this.trailerSkies[0];
+        for (const sky of this.trailerSkies) if (Math.abs(sky.hour - hour) < Math.abs(best!.hour - hour)) best = sky;
+        if (best) {
+          this.world.scene.environment = best.env;
+          this.world.scene.background = best.bg;
+        }
+      },
+      ride: (dt, x, z, yaw, speed, lean) => this.player.scriptRide(dt, x, z, yaw, speed, lean),
+      stepWorld: (dt, camera, detailAt, crowd) => {
+        if (this.crowd) {
+          this.crowd.group.visible = crowd && this.crowd.isEnabled();
+          if (crowd && dt > 0) {
+            const p = this.player.getPosition();
+            this.crowd.update(dt, camera, { x: p.x, y: p.y, z: p.z });
+          }
+        }
+        if (++this.detailTick % 6 === 0) this.world.applyDetailDistances(DETAIL_BY_QUALITY.high, detailAt);
+        this.followSunFor(camera);
+        this.stepSkyBuild();
+        this.updateWorldAround(camera, this.worldClock);
+      },
+      warmCrowd: (at, seconds) => {
+        const crowd = this.crowd;
+        if (!crowd) return;
+        crowd.setLimits(TRAILER_CROWD);
+        while (crowd.warm()) {
+          /* build the pooled students up front */
+        }
+        // A camera looking straight up sees nothing, so students may spawn anywhere.
+        const blind = new THREE.PerspectiveCamera(10, 1, 0.5, 2);
+        blind.position.set(at.x, this.world.sampleGround(at.x, at.z) + 2, at.z);
+        blind.lookAt(at.x, blind.position.y + 10, at.z);
+        blind.updateMatrixWorld(true);
+        const y = this.world.sampleGround(at.x, at.z);
+        for (let t = 0; t < seconds; t += 0.1) crowd.update(0.1, blind, { x: at.x, y, z: at.z });
+      },
+      render: (camera) => this.renderer.render(this.world.scene, camera),
+    });
+  }
+
+  /** Trailer: High preset, full device resolution and a sharper sun shadow. */
+  private applyTrailerQuality(): void {
+    this.applyPreset('high', 1);
+    this.crowd?.setLimits(TRAILER_CROWD);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TRAILER_RENDER.maxPixelRatio));
+    const sun = this.world.getSun();
+    const size = TRAILER_RENDER.shadowMapSize;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
     }
   }
 
@@ -1390,6 +1506,8 @@ export class Game {
   }
 
   dispose(): void {
+    this.trailer?.dispose();
+    for (const sky of this.trailerSkies) sky.dispose();
     this.disposed = true;
     cancelAnimationFrame(this.animationFrame);
     window.removeEventListener('resize', this.onResize);

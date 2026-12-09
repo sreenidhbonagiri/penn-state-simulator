@@ -1251,3 +1251,34 @@ input[type='range'] {
     border-top: 1px solid var(--line);
   }
 }
+
+/* Trailer mode (?trailer=1): a bare 16:9 frame for screen recording. */
+html.trailer-mode,
+html.trailer-mode body {
+  background: #000;
+}
+html.trailer-mode,
+html.trailer-mode * {
+  cursor: none !important;
+}
+html.trailer-mode #ui-root {
+  display: none !important;
+}
+html.trailer-mode #game-canvas {
+  position: fixed;
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#trailer-curtain {
+  position: fixed;
+  inset: 0;
+  /* Under the loading screen, over the canvas. */
+  z-index: 5;
+  background: #000;
+  pointer-events: none;
+}
+#trailer-curtain.open {
+  display: none;
+}
