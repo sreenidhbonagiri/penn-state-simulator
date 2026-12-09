@@ -496,11 +496,15 @@ export function createConformedPolygonGeometry(
       const z = o.z + q[1] * s;
       return [x, sampler.sample(x, z) + yOffset, z] as const;
     });
+    // One normal per corner: the fan reuses corners, and the normal depends only on x, z.
+    const corner = world.map((v) => sampler.sampleMeshNormal(v[0], v[2]));
     // CCW in grid space; fan reversed like conformToTerrainGrid (faces +Y).
     for (let i = 1; i + 1 < world.length; i++) {
-      for (const v of [world[0]!, world[i + 1]!, world[i]!]) {
+      for (const j of [0, i + 1, i]) {
+        const v = world[j]!;
+        const n = corner[j]!;
         out.push(v[0], v[1], v[2]);
-        normals.push(...sampler.sampleMeshNormal(v[0], v[2]));
+        normals.push(n[0], n[1], n[2]);
       }
     }
   };

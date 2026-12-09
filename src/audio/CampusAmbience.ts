@@ -228,6 +228,13 @@ export class CampusAmbience {
   constructor() {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => this.sync());
+      // Some browsers (iOS Safari) only let a context resume inside a tap: on
+      // the first touch or click after coming back, try again.
+      const unlock = (): void => {
+        if (this.ctx && this.active && !document.hidden && this.ctx.state !== 'running') this.sync();
+      };
+      document.addEventListener('pointerdown', unlock, { passive: true });
+      document.addEventListener('touchend', unlock, { passive: true });
     }
   }
 
@@ -297,7 +304,8 @@ export class CampusAmbience {
       this.suspendTimer = null;
     }
     if (audible) {
-      if (ctx.state === 'suspended') void ctx.resume();
+      // iOS reports 'interrupted' after a call or a trip to the home screen.
+      if (ctx.state !== 'running') void ctx.resume();
       graph.master.gain.cancelScheduledValues(ctx.currentTime);
       graph.master.gain.setTargetAtTime(target, ctx.currentTime, 0.35);
     } else {

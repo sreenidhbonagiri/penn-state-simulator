@@ -39,6 +39,7 @@ import { SkinnedStudent, loadSkinnedStudentAssets, useClassicBody } from './char
 import { NpcCrowd, createCampusCrowd, loadNpcFemaleBody, makeNpcTemplate } from './npc/NpcCrowd';
 import { DEFAULT_LIMITS } from './npc/crowdSim';
 import { CampusAmbience, renderAmbienceWav } from '../audio/CampusAmbience';
+import { TouchControls, prefersTouch } from '../ui/TouchControls';
 
 /** Most NPC students alive at once, by applied preset. */
 const NPC_MAX = { low: 14, medium: 26, high: 36 } as const;
@@ -152,9 +153,40 @@ export class Game {
   };
 
   private readonly onCanvasClick = (): void => {
-    if (this.screen !== 'playing' || this.topDown || this.mapOpen) return;
-    void this.input.requestPointerLock();
+    if (this.touchMode || this.screen !== 'playing' || this.topDown || this.mapOpen) return;
+    this.lockPointer();
   };
+
+  /** Mouse look needs pointer lock; touch play never asks for it. */
+  private lockPointer(): void {
+    if (!this.touchMode) void this.input.requestPointerLock();
+  }
+
+  /** Phones and tablets (or ?touch=1): on-screen stick, look drags and buttons. */
+  private touchMode = prefersTouch();
+  private touch: TouchControls | null = null;
+  private touchHintShown = false;
+
+  /** A finger on a touchscreen laptop turns the touch controls on too (unless ?touch=0). */
+  private readonly onFirstTouch = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch' || this.touchMode) return;
+    if (new URLSearchParams(window.location.search).get('touch') === '0') return;
+    this.setTouchMode(true);
+  };
+
+  private setTouchMode(on: boolean): void {
+    this.touchMode = on;
+    document.documentElement.classList.toggle('touch-ui', on);
+    this.hud.setTouchMode(on);
+    if (on) this.input.releasePointerLock();
+  }
+
+  /** V or the View button: first or third person. */
+  private toggleCameraMode(): void {
+    const mode = this.cameraRig.toggleMode();
+    this.player.setFirstPersonVisible(mode === 'first');
+    this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+  }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.code === 'KeyM' && (this.screen === 'playing' || this.mapOpen)) {
@@ -171,9 +203,7 @@ export class Game {
       }
     }
     if (event.code === 'KeyV') {
-      const mode = this.cameraRig.toggleMode();
-      this.player.setFirstPersonVisible(mode === 'first');
-      this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+      this.toggleCameraMode();
     }
     if (event.code === 'KeyB' && !this.topDown) {
       this.toggleBike();
@@ -198,7 +228,7 @@ export class Game {
       } else {
         this.input.setEnabled(true);
         this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
-        void this.input.requestPointerLock();
+        this.lockPointer();
       }
     }
   };
@@ -211,6 +241,7 @@ export class Game {
       let worldData = options.worldData;
       let terrainGrid = options.terrainGrid;
       if (environment === 'campus') {
+        performance.mark('psu:fetch-start');
         boot?.setProgress(0.12, 'Downloading the campus map and terrain…');
         const [world, terrain] = await Promise.all([
           worldData ? Promise.resolve(worldData) : loadWorldData('/data/world.json'),
@@ -220,6 +251,7 @@ export class Game {
         ]);
         worldData = world;
         terrainGrid = terrain;
+        performance.mark('psu:data-ready');
         boot?.setProgress(
           0.55,
           `Raising ${world.buildings.length.toLocaleString()} buildings, paths and trees…`,
@@ -280,6 +312,7 @@ export class Game {
     }
     this.worldData = options.worldData ?? null;
     const buildMs = performance.now() - buildStarted;
+    performance.mark('psu:world-built');
     this.worldBuildMs = buildMs;
     console.info(
       `[Game] world build ${buildMs.toFixed(0)} ms (${environment}, style=${detailedBuildings ? 'detailed' : 'basic'})`,
@@ -362,6 +395,21 @@ export class Game {
       this.areaTracker.reset(start.x, start.z);
       this.miniMap.setPlace(this.areaTracker.getCurrent()?.title ?? CAMPUS_FALLBACK_PLACE);
     }
+    this.touch = new TouchControls(options.uiRoot, this.input, {
+      onBike: () => {
+        if (this.screen === 'playing' && !this.topDown && !this.mapOpen) this.toggleBike();
+      },
+      onMap: () => {
+        if (this.screen === 'playing') this.toggleMap();
+      },
+      onPause: () => this.pause(),
+      onCamera: () => {
+        if (this.screen === 'playing' && !this.topDown && !this.mapOpen) this.toggleCameraMode();
+      },
+      lookSensitivity: () => this.settings.mouseSensitivity,
+    });
+    this.setTouchMode(this.touchMode);
+    window.addEventListener('pointerdown', this.onFirstTouch, { capture: true, passive: true });
     this.hud.setSettings(this.settings);
     this.applyGraphicsQuality(this.settings.graphicsQuality);
     this.hud.setEnvironmentCopy(environment);
@@ -449,6 +497,37 @@ export class Game {
       ambience: {
         stats: () => this.ambience.stats(),
         renderWav: (seconds: number, sunElevationDeg: number, seed?: number) => renderAmbienceWav(seconds, sunElevationDeg, seed),
+      },
+      /** Load milestones (ms since navigation start) from performance marks. */
+      loadTimeline: () =>
+        Object.fromEntries(
+          performance
+            .getEntriesByType('mark')
+            .filter((m) => m.name.startsWith('psu:'))
+            .map((m) => [m.name.slice(4), Math.round(m.startTime)]),
+        ),
+      /** Record real frames: start(), walk or wait, then stop() for the stats. */
+      frameStats: {
+        start: () => {
+          this.frameLog = { cpu: [], interval: [], last: null };
+        },
+        stop: () => {
+          const log = this.frameLog;
+          this.frameLog = null;
+          if (!log || log.interval.length === 0) return null;
+          const stat = (v: number[]) => {
+            const a = [...v].sort((x, y) => x - y);
+            const q = (f: number) => Number(a[Math.min(a.length - 1, Math.floor(a.length * f))]!.toFixed(2));
+            return { median: q(0.5), p95: q(0.95), p99: q(0.99), max: Number(a[a.length - 1]!.toFixed(2)) };
+          };
+          return {
+            frames: log.interval.length,
+            interval: stat(log.interval),
+            cpu: stat(log.cpu),
+            over33ms: log.interval.filter((x) => x > 33.4).length,
+            over50ms: log.interval.filter((x) => x > 50).length,
+          };
+        },
       },
       getRenderStats: () => ({
         fps: this.hud.getShownFps(),
@@ -589,6 +668,11 @@ export class Game {
         this.campusClock?.refresh();
       },
       toggleBike: () => this.toggleBike(),
+      touch: {
+        mode: () => this.touchMode,
+        visible: () => this.touch?.isVisible() ?? false,
+        setMode: (on: boolean) => this.setTouchMode(on),
+      },
       getBike: () => ({ riding: this.player.isRiding(), speed: this.player.getBikeSpeed() }),
       setGraphicsQuality: (q: GameSettings['graphicsQuality']) => {
         this.applySettings({ ...this.settings, graphicsQuality: q });
@@ -715,9 +799,16 @@ export class Game {
     const rz = Math.sin(yaw);
     this.titleCamera.fov = 34;
     this.titleCamera.updateProjectionMatrix();
-    this.titleCamera.position.set(p.x + fx * 4.4 - rx * 0.1, p.y + 1.35, p.z + fz * 4.4 - rz * 0.1);
     this.titleCamera.up.set(0, 1, 0);
-    this.titleCamera.lookAt(p.x + rx * 0.8, p.y + 0.9, p.z + rz * 0.8);
+    if (this.titleCamera.aspect < 0.9) {
+      // Portrait phone: the panel is the bottom half, so the student stands
+      // centred in the top half (a little further back to fit head to toe).
+      this.titleCamera.position.set(p.x + fx * 7.2, p.y + 1.35, p.z + fz * 7.2);
+      this.titleCamera.lookAt(p.x, p.y - 0.25, p.z);
+    } else {
+      this.titleCamera.position.set(p.x + fx * 4.4 - rx * 0.1, p.y + 1.35, p.z + fz * 4.4 - rz * 0.1);
+      this.titleCamera.lookAt(p.x + rx * 0.8, p.y + 0.9, p.z + rz * 0.8);
+    }
     this.titleCamera.updateMatrixWorld(true);
     this.player.object.rotation.y = yaw + Math.sin(this.titleTime * 0.6) * 0.55;
     this.player.object.visible = true;
@@ -854,11 +945,13 @@ export class Game {
       this.campusMap.setPlayer({ x: p.x, z: p.z, yaw: this.player.getYaw() });
     } else if (this.screen === 'playing' && !this.topDown) {
       this.input.setEnabled(true);
-      void this.input.requestPointerLock();
+      this.lockPointer();
     }
   }
 
   private startPlaying(): void {
+    performance.mark('psu:play');
+    this.awaitingControl = true;
     // Inside the Play click, so the browser lets the audio start.
     this.ambience.start();
     this.screen = 'playing';
@@ -873,9 +966,14 @@ export class Game {
     } else {
       this.input.setEnabled(true);
       this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
-      void this.input.requestPointerLock();
+      this.lockPointer();
     }
     this.lastTimeMs = null;
+    if (this.touchMode && !this.touchHintShown) {
+      this.touchHintShown = true;
+      this.syncTouchControls();
+      this.touch?.showHint();
+    }
   }
 
   private pause(): void {
@@ -897,7 +995,7 @@ export class Game {
       this.syncTopDownCamera();
     } else {
       this.input.setEnabled(true);
-      void this.input.requestPointerLock();
+      this.lockPointer();
     }
   }
 
@@ -949,12 +1047,18 @@ export class Game {
     this.lastTimeMs = null;
     if (!this.mapOpen && !this.topDown) {
       this.input.setEnabled(true);
-      void this.input.requestPointerLock();
+      this.lockPointer();
     }
   }
 
+  /** Frame timing for checks (debug API frameStats). */
+  private frameLog: { cpu: number[]; interval: number[]; last: number | null } | null = null;
+  private firstFrameMarked = false;
+  private awaitingControl = false;
+
   private tick(timeMs: number): void {
     if (this.disposed) return;
+    const tickStart = performance.now();
 
     const deltaSeconds =
       this.lastTimeMs === null
@@ -970,6 +1074,9 @@ export class Game {
         if (snapshot.pointerLocked) {
           this.cameraRig.applyMouseDelta(snapshot.mouseDeltaX, snapshot.mouseDeltaY);
         }
+        const touchYaw = snapshot.touchLookYaw ?? 0;
+        const touchPitch = snapshot.touchLookPitch ?? 0;
+        if (touchYaw !== 0 || touchPitch !== 0) this.cameraRig.applyLookRadians(touchYaw, touchPitch);
         if (snapshot.wheelDelta !== 0 && this.cameraRig.getMode() === 'third') {
           this.cameraRig.adjustDistance(snapshot.wheelDelta * 0.01);
           this.settings.cameraDistance = this.cameraRig.getDistance();
@@ -984,14 +1091,16 @@ export class Game {
         );
         this.followBikeWithCamera(
           deltaSeconds,
-          snapshot.pointerLocked ? Math.abs(snapshot.mouseDeltaX) : 0,
+          (snapshot.pointerLocked ? Math.abs(snapshot.mouseDeltaX) : 0) +
+            // A touch drag holds off the swing-behind like a mouse turn does.
+            Math.abs(touchYaw) / Math.max(1e-6, this.settings.mouseSensitivity),
         );
         this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
         if (this.crowd) {
           const p = this.player.getPosition();
           this.crowd.update(deltaSeconds, this.cameraRig.camera, { x: p.x, y: p.y, z: p.z });
         }
-        this.hud.setPointerHintVisible(!snapshot.pointerLocked);
+        this.hud.setPointerHintVisible(!snapshot.pointerLocked && !this.touchMode);
         this.hud.setCompassYaw(this.player.getYaw());
         this.updateCampusHud(deltaSeconds);
         this.applyCampusTime();
@@ -1033,6 +1142,7 @@ export class Game {
         : this.topDown
           ? this.topDownCamera
           : this.cameraRig.camera;
+    this.syncTouchControls();
     this.followSunFor(camera);
     if (camera === this.titleCamera && ++this.detailTick % 30 === 0) {
       // Flyover: draw detail around the landmark being shown, not the player.
@@ -1049,7 +1159,34 @@ export class Game {
     this.updateWorldAround(camera, timeMs / 1000);
     this.tickAmbience();
     this.renderer.render(this.world.scene, camera);
+    if (!this.firstFrameMarked) {
+      this.firstFrameMarked = true;
+      performance.mark('psu:first-frame');
+    }
+    if (this.awaitingControl && this.screen === 'playing') {
+      this.awaitingControl = false;
+      performance.mark('psu:first-controllable');
+    }
+    if (this.frameLog) {
+      const log = this.frameLog;
+      log.cpu.push(performance.now() - tickStart);
+      if (log.last !== null) log.interval.push(timeMs - log.last);
+      log.last = timeMs;
+    }
     this.animationFrame = requestAnimationFrame(this.tick);
+  }
+
+  private touchRiding = false;
+
+  /** Touch controls show only while walking or riding in touch mode. */
+  private syncTouchControls(): void {
+    if (!this.touch) return;
+    this.touch.setVisible(this.touchMode && this.screen === 'playing' && !this.mapOpen && !this.topDown);
+    const riding = this.player.isRiding();
+    if (riding !== this.touchRiding) {
+      this.touchRiding = riding;
+      this.touch.setRiding(riding);
+    }
   }
 
   /**
@@ -1091,6 +1228,7 @@ export class Game {
       student.setLook(this.look);
       this.student = student;
       this.player.attachSkinnedAvatar(student);
+      performance.mark('psu:avatar-ready');
       if (npcTemplate && this.worldData && student.modelled) {
         const t0 = performance.now();
         this.crowd = createCampusCrowd(npcTemplate, this.world, this.worldData.paths, {
@@ -1103,6 +1241,7 @@ export class Game {
         this.player.setBlockers((x, z, y) => crowd.bodiesNear(x, z, y));
         this.crowd.group.visible = this.screen === 'playing';
         this.world.scene.add(this.crowd.group);
+        performance.mark('psu:crowd-ready');
       }
     } catch (error) {
       console.warn('[Game] student avatar unavailable; keeping fallback rig', error);
@@ -1155,6 +1294,8 @@ export class Game {
   private skyBuild: SkyBuilder | null = null;
 
   private readonly onVisibility = (): void => {
+    // A phone sent to the home screen comes back paused, not walking.
+    if (document.hidden && this.touchMode && this.screen === 'playing' && !this.mapOpen) this.pause();
     // Back from a background tab: catch up at once.
     if (document.visibilityState === 'visible') this.applyCampusTime(true);
   };
@@ -1254,7 +1395,9 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     this.canvas.removeEventListener('click', this.onCanvasClick);
     window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerdown', this.onFirstTouch, { capture: true });
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.touch?.dispose();
     this.campusMap?.dispose();
     this.miniMap?.dispose();
     this.campusClock?.dispose();

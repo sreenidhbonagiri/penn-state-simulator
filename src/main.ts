@@ -30,7 +30,12 @@ async function main(): Promise<void> {
     const game = await Game.create({ canvas, uiRoot, boot });
     (window as Window & { __pennStateGame?: Game }).__pennStateGame = game;
     // Fade the boot screen once the first title frame is on screen.
-    requestAnimationFrame(() => requestAnimationFrame(() => boot.done()));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        performance.mark('psu:title-shown');
+        boot.done();
+      }),
+    );
   } catch (error) {
     // Game.create already reported data failures on the boot screen.
     const message = error instanceof Error ? error.message : 'Unknown error.';

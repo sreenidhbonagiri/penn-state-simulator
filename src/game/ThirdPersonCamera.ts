@@ -143,6 +143,13 @@ export class ThirdPersonCamera {
     );
   }
 
+  /** Turn by angles in radians (touch look: its own sensitivity, already applied). */
+  applyLookRadians(yaw: number, pitch: number): void {
+    this.yaw -= yaw;
+    this.pitch -= pitch;
+    this.pitch = THREE.MathUtils.clamp(this.pitch, this.config.minPitch, this.config.maxPitch);
+  }
+
   /** Hard-reset follow state, used when returning to title / spawn. */
   snapToPlayer(player: Player, footprints: readonly PolygonFootprint[] = []): void {
     this.hasSnap = false;
