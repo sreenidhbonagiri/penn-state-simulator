@@ -1,6 +1,11 @@
 import './styles.css';
+import { inject } from '@vercel/analytics';
 import { Game } from './game/Game';
 import { BootScreen, hasWebGL2 } from './ui/BootScreen';
+
+// Vercel Web Analytics: cookieless visitor and page-view counts on the
+// deployed site (a no-op elsewhere; in dev it only logs to the console).
+inject();
 
 async function main(): Promise<void> {
   const boot = new BootScreen();
