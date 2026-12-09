@@ -27,10 +27,8 @@ This is the 1200×630 image that link previews show (Open Graph and Twitter/X ca
 
 ## Absolute URLs
 
-Most link-preview crawlers need absolute URLs, so `index.html` writes the share tags as `__SITE_URL__/…`. `vite.config.ts` replaces that with `SITE_URL` at build time:
+Most link-preview crawlers need absolute URLs, so `index.html` writes the share tags as `__SITE_URL__/…`, and `vite.config.ts` fills that in at build time:
 
-```bash
-SITE_URL=https://your-site.example npm run build
-```
-
-If `SITE_URL` is unset, the URLs stay relative (`/og-image.jpg`). That's fine for local previews, but some crawlers will then skip the image.
+- **On Vercel:** nothing to set up. Vercel provides `VERCEL_PROJECT_PRODUCTION_URL` (here `penn-state-simulator.vercel.app`) on every build, and the tags become `https://penn-state-simulator.vercel.app/og-image.jpg`. Preview deployments point at the production image too.
+- **Custom domain or another host:** set `SITE_URL=https://your-domain` in the build environment. It takes priority over Vercel's variable.
+- **Local builds:** with neither set, the URLs stay relative (`/og-image.jpg`).

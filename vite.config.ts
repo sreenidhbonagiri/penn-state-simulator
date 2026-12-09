@@ -2,10 +2,14 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * Link previews need absolute URLs: set SITE_URL (e.g. https://example.org)
- * when building for deployment. Unset, the share tags stay site-relative.
+ * Link previews need absolute URLs. On Vercel the production domain comes
+ * from VERCEL_PROJECT_PRODUCTION_URL (set on every build, previews included,
+ * so their cards point at the live site); SITE_URL overrides it, e.g. for a
+ * custom domain or another host. Neither set (local builds), the share tags
+ * stay site-relative.
  */
-const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
+const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const siteUrl = (process.env.SITE_URL ?? (vercelHost ? `https://${vercelHost}` : '')).replace(/\/+$/, '');
 
 export default defineConfig({
   plugins: [
