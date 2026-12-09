@@ -8,6 +8,23 @@
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#041e42" />
+    <!-- Link previews. __SITE_URL__ is the deployed origin (SITE_URL at build
+         time, see vite.config.ts); empty, the URLs stay site-relative. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Penn State Simulator" />
+    <meta property="og:title" content="Penn State Simulator" />
+    <meta property="og:description" content="Walk or ride across Penn State's University Park campus in real time, free in your browser. An unofficial fan project." />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:image" content="__SITE_URL__/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Old Main's bell tower at golden hour over autumn trees, with the title Penn State Simulator" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Penn State Simulator" />
+    <meta name="twitter:description" content="Walk or ride across Penn State's University Park campus in real time, free in your browser." />
+    <meta name="twitter:image" content="__SITE_URL__/og-image.jpg" />
+    <meta name="twitter:image:alt" content="Old Main's bell tower at golden hour over autumn trees, with the title Penn State Simulator" />
     <meta name="description" content="An unofficial, free walk (and bike ride) around Penn State's University Park campus." />
     <style>
       /* Boot screen: inline so it paints before any script loads. */

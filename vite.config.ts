@@ -1,7 +1,19 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vitest/config';
 
+/**
+ * Link previews need absolute URLs: set SITE_URL (e.g. https://example.org)
+ * when building for deployment. Unset, the share tags stay site-relative.
+ */
+const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
+
 export default defineConfig({
+  plugins: [
+    {
+      name: 'site-url',
+      transformIndexHtml: (html) => html.replaceAll('__SITE_URL__', siteUrl),
+    },
+  ],
   test: {
     globals: false,
     environment: 'node',

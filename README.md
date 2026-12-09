@@ -25,6 +25,7 @@ Open the app, click **Play**, and explore near Old Main. A clean clone already s
 
 - **Campus ambience** (birdsong and breeze): original, synthesised in the browser with Web Audio at run time by `src/audio/` — no recordings, samples or third-party audio. Volume and mute are under **Settings → Sound** and are remembered. Details and listening samples: [docs/campus-milestone/ambience/](./docs/campus-milestone/ambience/README.md).
 - **Favicon** (navy "PSU" block letters): original pixel artwork drawn by `tools/favicon/make_favicon.py` (no fonts or logos). Not an official Penn State mark; this is an unofficial fan project.
+- **Link preview image** (`public/og-image.jpg`): an in-game render of Old Main at golden hour with the title, made from the simulator itself ([tools/og/README.md](./tools/og/README.md)). Build with `SITE_URL=https://… npm run build` so link previews get absolute image URLs.
 
 ## Geographic pipeline
 
