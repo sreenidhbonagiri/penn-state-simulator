@@ -19,7 +19,8 @@ export function splitMeshByGrid(mesh: THREE.Mesh, cellSize: number): THREE.Objec
   const index = src.getIndex();
   const triCount = (index ? index.count : pos.count) / 3;
   const vertexOf = (t: number, k: number) => (index ? index.getX(t * 3 + k) : t * 3 + k);
-  const cells = new Map<string, number[]>();
+  // Numeric cell keys (insertion order, and so the pieces, are unchanged).
+  const cells = new Map<number, number[]>();
   for (let t = 0; t < triCount; t++) {
     let cx = 0;
     let cz = 0;
@@ -28,7 +29,7 @@ export function splitMeshByGrid(mesh: THREE.Mesh, cellSize: number): THREE.Objec
       cx += pos.getX(v);
       cz += pos.getZ(v);
     }
-    const key = `${Math.floor(cx / 3 / cellSize)},${Math.floor(cz / 3 / cellSize)}`;
+    const key = (Math.floor(cx / 3 / cellSize) + 0x8000) * 0x10000 + (Math.floor(cz / 3 / cellSize) + 0x8000);
     let list = cells.get(key);
     if (!list) cells.set(key, (list = []));
     list.push(t);
@@ -37,24 +38,31 @@ export function splitMeshByGrid(mesh: THREE.Mesh, cellSize: number): THREE.Objec
 
   const names = Object.keys(src.attributes);
   const out: THREE.Mesh[] = [];
+  // Vertex remap shared by all cells: `stamp` marks which cell wrote `remap`.
+  const stamp = new Int32Array(pos.count).fill(-1);
+  const remap = new Int32Array(pos.count);
+  let cellNo = 0;
   for (const tris of cells.values()) {
     // Compact the vertices this cell uses and re-index them.
-    const remap = new Map<number, number>();
     const order: number[] = [];
     const idx = new Uint32Array(tris.length * 3);
     let c = 0;
     for (const t of tris) {
       for (let k = 0; k < 3; k++) {
         const v = vertexOf(t, k);
-        let n = remap.get(v);
-        if (n === undefined) {
+        let n: number;
+        if (stamp[v] === cellNo) {
+          n = remap[v]!;
+        } else {
           n = order.length;
-          remap.set(v, n);
+          stamp[v] = cellNo;
+          remap[v] = n;
           order.push(v);
         }
         idx[c++] = n;
       }
     }
+    cellNo += 1;
     const geo = new THREE.BufferGeometry();
     for (const name of names) {
       const a = src.getAttribute(name) as THREE.BufferAttribute;

@@ -99,6 +99,21 @@ export function validateWorldData(input: unknown): WorldData {
 }
 
 export async function loadWorldData(url = '/data/world.json'): Promise<WorldData> {
+  const search = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+  // `?lidar=0` keeps the estimated heights; `?roofgear=0` leaves flat roofs
+  // bare (both for side-by-side checks).
+  const lidarOff = search?.get('lidar') === '0';
+  const roofOff = search?.get('roofgear') === '0';
+  // Ask for every file at once (they used to download one after another);
+  // they are still applied in the same order below. A failed optional
+  // fetch resolves to null, so it never rejects unobserved.
+  const sibling = (name: string): Promise<Response | null> =>
+    fetch(url.replace(/world\.json$/, name)).catch(() => null);
+  const gisReq = sibling('gis-surfaces.json');
+  const propsReq = sibling('osm-props.json');
+  const lidarReq = lidarOff ? null : sibling('lidar-heights.json');
+  const roofReq = roofOff ? null : sibling('roof-details.json');
+  const fillsReq = sibling('pavement-fills.json');
   const response = await fetch(url);
   if (!response.ok) {
     throw new WorldDataValidationError(
@@ -112,40 +127,34 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   // same height and demolition passes as the rest.
   let gisJson: unknown = null;
   try {
-    const gis = await fetch(url.replace(/world\.json$/, 'gis-surfaces.json'));
-    if (gis.ok) gisJson = await gis.json();
+    const gis = await gisReq;
+    if (gis?.ok) gisJson = await gis.json();
   } catch {
     // Without it the OSM ribbons draw the ground as before.
   }
   if (gisJson) attachGisSurfaces(data, gisJson);
   // `?facilities=0` leaves out the recreation details, the outdoor pool and
   // the lots rebuilt from stall stripes (for side-by-side checks).
-  if (data.gisSurfaces && typeof location !== 'undefined' && new URLSearchParams(location.search).get('facilities') === '0') {
+  if (data.gisSurfaces && search?.get('facilities') === '0') {
     delete data.gisSurfaces.facilities;
     data.gisSurfaces.polygons = data.gisSurfaces.polygons.filter((p) => p.c !== 'pool' && p.s !== 'stripes');
   }
   try {
-    const props = await fetch(url.replace(/world\.json$/, 'osm-props.json'));
-    if (props.ok) attachProps(data, await props.json());
+    const props = await propsReq;
+    if (props?.ok) attachProps(data, await props.json());
   } catch {
     // Optional: located bollards and bike racks.
   }
-  // `?lidar=0` keeps the estimated heights (for side-by-side checks).
-  const lidarOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('lidar') === '0';
   try {
-    if (lidarOff) throw new Error('lidar off');
-    const lidar = await fetch(url.replace(/world\.json$/, 'lidar-heights.json'));
-    const parsed = lidar.ok ? parseLidarHeights(await lidar.json()) : null;
+    const lidar = await lidarReq;
+    const parsed = lidar?.ok ? parseLidarHeights(await lidar.json()) : null;
     if (parsed) data.lidar = parsed;
   } catch {
     // Optional: measured heights (applied when the campus is built).
   }
-  // `?roofgear=0` leaves flat roofs bare (for side-by-side checks).
-  const roofOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('roofgear') === '0';
   try {
-    if (roofOff) throw new Error('roof gear off');
-    const roof = await fetch(url.replace(/world\.json$/, 'roof-details.json'));
-    const parsed = roof.ok ? ((await roof.json()) as { buildings?: WorldData['roofDetails'] }) : null;
+    const roof = await roofReq;
+    const parsed = roof?.ok ? ((await roof.json()) as { buildings?: WorldData['roofDetails'] }) : null;
     if (parsed?.buildings && typeof parsed.buildings === 'object') data.roofDetails = parsed.buildings;
   } catch {
     // Optional: OPP rooftop equipment.
@@ -156,8 +165,8 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   applyRealisticHeights(data);
   restoreCoveredRoads(data);
   try {
-    const fills = await fetch(url.replace(/world\.json$/, 'pavement-fills.json'));
-    if (fills.ok) attachPavementFills(data, await fills.json());
+    const fills = await fillsReq;
+    if (fills?.ok) attachPavementFills(data, await fills.json());
   } catch {
     // Optional derived data: the map still works without it.
   }

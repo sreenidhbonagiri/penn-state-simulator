@@ -77,9 +77,8 @@ export class CampusMap {
   private zoom = 1;
   private panX = 0;
   private panZ = 0;
-  private dragging = false;
-  private lastMx = 0;
-  private lastMy = 0;
+  /** Fingers or the mouse on the map: one pans, two pinch-zoom about their midpoint. */
+  private readonly pointers = new Map<number, { x: number; y: number }>();
   private player: MapPlayerPose = { x: 0, z: 0, yaw: 0 };
   private readonly onClose: (() => void) | null;
   private lastDraw = 0;
@@ -99,7 +98,7 @@ export class CampusMap {
         <button type="button" data-action="zoom-out" aria-label="Zoom out">&minus;</button>
         <button type="button" data-action="recenter" aria-label="Center on player">&#x2316;</button>
       </div>
-      <div class="campus-map-help">Scroll to zoom · drag to pan</div>
+      <div class="campus-map-help"><span class="help-mouse">Scroll to zoom · drag to pan</span><span class="help-touch">Pinch to zoom · drag to pan</span></div>
     `;
 
     this.canvas = document.createElement('canvas');
@@ -126,6 +125,7 @@ export class CampusMap {
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('pointermove', this.onPointerMove);
   }
 
@@ -217,6 +217,8 @@ export class CampusMap {
   }
 
   draw(): void {
+    // Rotation or a resized window while open: match the canvas to its new box.
+    if (this.open) this.resize();
     this.lastDraw = performance.now();
     this.renderer.draw(this.ctx, this.view(), { labels: 'all', dpr: this.dpr(), player: this.player });
     // North arrow, top left of the canvas.
@@ -240,6 +242,7 @@ export class CampusMap {
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
     window.removeEventListener('pointermove', this.onPointerMove);
     this.root.remove();
   }
@@ -263,25 +266,52 @@ export class CampusMap {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (!this.open) return;
-    this.dragging = true;
-    this.lastMx = event.clientX;
-    this.lastMy = event.clientY;
+    event.preventDefault();
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   };
 
-  private readonly onPointerUp = (): void => {
-    this.dragging = false;
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    this.pointers.delete(event.pointerId);
   };
+
+  /** Zoom by `factor` keeping the map point under canvas pixel (sx, sy) fixed. */
+  private zoomAbout(factor: number, sx: number, sy: number): void {
+    const before = screenToWorld(this.view(), sx, sy);
+    this.zoom = Math.min(14, Math.max(0.6, this.zoom * factor));
+    const after = screenToWorld(this.view(), sx, sy);
+    this.panX += before.x - after.x;
+    this.panZ += before.z - after.z;
+  }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    if (!this.dragging || !this.open) return;
+    const prev = this.pointers.get(event.pointerId);
+    if (!prev || !this.open) return;
+    const others = [...this.pointers.entries()].filter(([id]) => id !== event.pointerId);
     const d = this.dpr();
-    const dx = (event.clientX - this.lastMx) * d;
-    const dy = (event.clientY - this.lastMy) * d;
-    this.lastMx = event.clientX;
-    this.lastMy = event.clientY;
-    const scale = this.view().scale;
-    this.panX -= dx / scale;
-    this.panZ -= dy / scale;
+    if (others.length === 0) {
+      const dx = (event.clientX - prev.x) * d;
+      const dy = (event.clientY - prev.y) * d;
+      const scale = this.view().scale;
+      this.panX -= dx / scale;
+      this.panZ -= dy / scale;
+    } else {
+      // Pinch with the first other finger: zoom by the change in spread,
+      // pan by the midpoint's travel.
+      const o = others[0]![1];
+      const before = Math.hypot(prev.x - o.x, prev.y - o.y);
+      const after = Math.hypot(event.clientX - o.x, event.clientY - o.y);
+      const rect = this.canvas.getBoundingClientRect();
+      const mx0 = ((prev.x + o.x) / 2 - rect.left) * d;
+      const my0 = ((prev.y + o.y) / 2 - rect.top) * d;
+      const mx1 = ((event.clientX + o.x) / 2 - rect.left) * d;
+      const my1 = ((event.clientY + o.y) / 2 - rect.top) * d;
+      if (before > 4 && after > 4) this.zoomAbout(after / before, mx0, my0);
+      const scale = this.view().scale;
+      this.panX -= (mx1 - mx0) / scale;
+      this.panZ -= (my1 - my0) / scale;
+    }
+    prev.x = event.clientX;
+    prev.y = event.clientY;
     this.draw();
   };
 }

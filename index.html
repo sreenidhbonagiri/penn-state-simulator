@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Penn State Simulator</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
@@ -28,7 +31,7 @@
     <meta name="description" content="An unofficial, free walk (and bike ride) around Penn State's University Park campus." />
     <style>
       /* Boot screen: inline so it paints before any script loads. */
-      html, body { margin: 0; height: 100%; background: #0a1528; }
+      html, body { margin: 0; height: 100%; background: #0a1528; overscroll-behavior: none; }
       #boot {
         position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
         font-family: "Avenir Next", "Avenir", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;

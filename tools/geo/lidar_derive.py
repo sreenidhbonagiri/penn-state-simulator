@@ -62,7 +62,11 @@ class Terrain:
         self.w, self.h = meta["width"], meta["height"]
         self.sp = meta["spacingMeters"]
         self.ox, self.oz = meta["originLocal"]["x"], meta["originLocal"]["z"]
-        self.hts = np.fromfile(DATA / "terrain.bin", "<i2").reshape(self.h, self.w).astype(np.float64) / 100.0
+        cm = np.fromfile(DATA / "terrain.bin", "<i2").reshape(self.h, self.w).astype(np.int32)
+        if meta.get("predictor") == "gradient":
+            # Gradient-predictor residuals (tools/geo/terrain_codec.py): undo by cumulative sums.
+            cm = np.cumsum(np.cumsum(cm, axis=0), axis=1)
+        self.hts = cm.astype(np.float64) / 100.0
 
     def sample(self, x: np.ndarray, z: np.ndarray) -> np.ndarray:
         """Same triangulated interpolation as TerrainSampler.sample."""

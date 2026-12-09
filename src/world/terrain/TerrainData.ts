@@ -5,6 +5,12 @@ export interface TerrainMeta {
   schema: string;
   regionId: string;
   encoding: 'int16_cm';
+  /**
+   * 'gradient': terrain.bin holds residuals r = v - left - up + upleft (zero
+   * padding) of the Int16 cm grid, so it compresses about twice as well;
+   * absent: the cm values themselves. See tools/geo/terrain_codec.py.
+   */
+  predictor?: 'gradient';
   quantizationMeters: number;
   spacingMeters: number;
   width: number;
@@ -59,6 +65,9 @@ export function validateTerrainMeta(input: unknown): TerrainMeta {
   if (input.encoding !== 'int16_cm') {
     throw new TerrainDataError(`Unsupported terrain encoding ${String(input.encoding)}`);
   }
+  if (input.predictor !== undefined && input.predictor !== 'gradient') {
+    throw new TerrainDataError(`Unsupported terrain predictor ${String(input.predictor)}`);
+  }
   for (const key of [
     'spacingMeters',
     'width',
@@ -89,6 +98,27 @@ export function decodeTerrainHeights(
   const view = new DataView(binary);
   const heights = new Float32Array(meta.width * meta.height);
   const q = meta.quantizationMeters;
+  if (meta.predictor === 'gradient') {
+    // Undo the predictor in integer cm (exact): v = r + left + up - upleft.
+    const { width, height } = meta;
+    let prev = new Int32Array(width);
+    let row = new Int32Array(width);
+    for (let z = 0; z < height; z++) {
+      let left = 0;
+      let upLeft = 0;
+      for (let x = 0; x < width; x++) {
+        const i = z * width + x;
+        const up = prev[x]!;
+        const v = view.getInt16(i * 2, true) + left + up - upLeft;
+        row[x] = v;
+        heights[i] = v * q;
+        left = v;
+        upLeft = up;
+      }
+      [prev, row] = [row, prev];
+    }
+    return heights;
+  }
   for (let i = 0; i < heights.length; i++) {
     heights[i] = view.getInt16(i * 2, true) * q;
   }

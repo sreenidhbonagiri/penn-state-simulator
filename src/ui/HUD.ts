@@ -69,6 +69,23 @@ const CONTROLS: Array<[string[], string]> = [
   [['Esc'], 'Pause'],
 ];
 
+const TOUCH_CONTROLS: Array<[string[], string]> = [
+  [['Left thumb'], 'Walk · steer the bike (push further to go faster)'],
+  [['Drag right'], 'Look around'],
+  [['Run'], 'Run · pedal harder (tap again to stop)'],
+  [['Jump'], 'Jump'],
+  [['Bike'], 'Get on or off the bike'],
+  [['View'], 'First or third person'],
+  [['Map'], 'Campus map · pinch to zoom, drag to pan'],
+  [['❙❙'], 'Pause'],
+];
+
+function controlsListHtml(rows: Array<[string[], string]>): string {
+  return rows
+    .map(([keys, what]) => `<li><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</span><span>${what}</span></li>`)
+    .join('');
+}
+
 /**
  * CSS degrees for the compass N marker. Player yaw uses Three.js −Z forward
  * (east = −π/2); positive CSS rotate is clockwise, so +yaw keeps N geographic.
@@ -123,7 +140,7 @@ export class HUD {
       <div class="title-shade" aria-hidden="true"></div>
       <div class="title-column">
         <p class="eyebrow">University Park, Pennsylvania</p>
-        <h1 class="title-wordmark">Penn State<br />Simulator</h1>
+        <h1 class="title-wordmark">Penn State <br />Simulator</h1>
         <p class="tagline">Walk or ride across campus in real time: the sun rises and sets with State College.</p>
         <nav class="title-menu" aria-label="Main menu">
           <button type="button" class="button primary" data-action="play">Play</button>
@@ -207,7 +224,7 @@ export class HUD {
                 <option value="high">High</option>
               </select>
             </label>
-            <label class="setting-row">Mouse sensitivity
+            <label class="setting-row"><span data-role="look-label">Mouse sensitivity</span>
               <input data-setting="mouseSensitivity" type="range" min="0.0008" max="0.005" step="0.0001" />
             </label>
             <label class="setting-row">Camera distance
@@ -226,12 +243,7 @@ export class HUD {
           </div>
           <div>
             <h2>Controls</h2>
-            <ul class="controls-list">
-              ${CONTROLS.map(
-                ([keys, what]) =>
-                  `<li><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</span><span>${what}</span></li>`,
-              ).join('')}
-            </ul>
+            <ul class="controls-list" data-role="controls-list">${controlsListHtml(CONTROLS)}</ul>
           </div>
         </div>
         <div class="button-row end">
@@ -304,6 +316,15 @@ export class HUD {
     }
     this.wireSettingsInputs();
     this.wireSwatches();
+  }
+
+  /** Touch play: no keyboard hints; the Settings list shows the on-screen controls. */
+  setTouchMode(on: boolean): void {
+    this.root.classList.toggle('touch-mode', on);
+    const list = this.settingsScreen.querySelector('[data-role="controls-list"]');
+    if (list) list.innerHTML = controlsListHtml(on ? TOUCH_CONTROLS : CONTROLS);
+    const label = this.settingsScreen.querySelector('[data-role="look-label"]');
+    if (label) label.textContent = on ? 'Look sensitivity' : 'Mouse sensitivity';
   }
 
   setSettings(settings: GameSettings): void {

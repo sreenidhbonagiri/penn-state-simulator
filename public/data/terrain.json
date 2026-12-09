@@ -4,6 +4,7 @@
   "regionId": "main-campus",
   "generatedAt": "2026-12-05T09:02:45.895552+00:00",
   "encoding": "int16_cm",
+  "predictor": "gradient",
   "quantizationMeters": 0.01,
   "maxQuantErrorMeters": 0.005,
   "spacingMeters": 2.0,
@@ -72,7 +73,8 @@
     "heights": "terrain.bin",
     "byteOrder": "little-endian",
     "dtype": "int16",
-    "layout": "row-major (z, x)"
+    "layout": "row-major (z, x)",
+    "predictor": "residual r = v - left - up + upleft (zero padding)"
   },
   "attribution": {
     "text": "Elevation: USGS 3DEP",

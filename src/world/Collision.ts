@@ -47,9 +47,74 @@ export interface CollisionResolveResult {
 
 const EPSILON = 1e-8;
 
+/** Rings at least this long get a band index (smaller ones scan every edge). */
+const BANDED_MIN_VERTICES = 48;
+
+interface EdgeBands {
+  n: number;
+  minZ: number;
+  maxZ: number;
+  bandSize: number;
+  /** Edge start indices i (edge i-1 → i, wrapping) per Z band. */
+  bands: Int32Array[];
+}
+const edgeBands = new WeakMap<readonly Vec2[], EdgeBands>();
+
+/** Edges grouped by the Z bands they span (an edge can cross a point's row only inside its Z range). */
+function bandsFor(vertices: readonly Vec2[]): EdgeBands {
+  const cached = edgeBands.get(vertices);
+  if (cached && cached.n === vertices.length) return cached;
+  const n = vertices.length;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const v of vertices) {
+    if (v.z < minZ) minZ = v.z;
+    if (v.z > maxZ) maxZ = v.z;
+  }
+  const count = Math.max(1, Math.min(1024, Math.ceil(n / 8)));
+  const bandSize = Math.max((maxZ - minZ) / count, 1e-9);
+  const lists: number[][] = Array.from({ length: count }, () => []);
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const a = vertices[i]!.z;
+    const b = vertices[j]!.z;
+    const lo = Math.max(0, Math.min(count - 1, Math.floor((Math.min(a, b) - minZ) / bandSize)));
+    const hi = Math.max(0, Math.min(count - 1, Math.floor((Math.max(a, b) - minZ) / bandSize)));
+    for (let k = lo; k <= hi; k++) lists[k]!.push(i);
+  }
+  const built: EdgeBands = { n, minZ, maxZ, bandSize, bands: lists.map((l) => Int32Array.from(l)) };
+  edgeBands.set(vertices, built);
+  return built;
+}
+
 export function pointInPolygon(point: Vec2, vertices: readonly Vec2[]): boolean {
   if (vertices.length < 3) {
     return false;
+  }
+
+  if (vertices.length >= BANDED_MIN_VERTICES) {
+    // Same per-edge test as below on the edges whose Z range holds the
+    // point's row; the others never cross it. Parity does not depend on
+    // edge order, so the answer is identical.
+    const b = bandsFor(vertices);
+    // Below every vertex or at/above the highest: no edge straddles the row.
+    if (!(point.z >= b.minZ && point.z < b.maxZ)) return false;
+    const k = Math.floor((point.z - b.minZ) / b.bandSize);
+    const band = b.bands[Math.max(0, Math.min(b.bands.length - 1, k))]!;
+    const n = vertices.length;
+    let inside = false;
+    for (let t = 0; t < band.length; t++) {
+      const i = band[t]!;
+      const vi = vertices[i]!;
+      const vj = vertices[i === 0 ? n - 1 : i - 1]!;
+      const intersects =
+        vi.z > point.z !== vj.z > point.z &&
+        point.x <
+          ((vj.x - vi.x) * (point.z - vi.z)) / (vj.z - vi.z + Number.EPSILON) + vi.x;
+      if (intersects) {
+        inside = !inside;
+      }
+    }
+    return inside;
   }
 
   let inside = false;
@@ -67,9 +132,40 @@ export function pointInPolygon(point: Vec2, vertices: readonly Vec2[]): boolean 
   return inside;
 }
 
+/** Outer-ring bounds per vertex list (with its length, so a regrown list is re-measured). */
+const ringBounds = new WeakMap<readonly Vec2[], { n: number; minX: number; maxX: number; minZ: number; maxZ: number }>();
+/** Slack for the crossing test's rounding (its EPSILON can nudge a crossing a hair past an end). */
+const BOUNDS_SLACK = 1e-6;
+
+/**
+ * False when the point is clearly outside the ring's bounding box. Exact: a
+ * point outside the box crosses each scanline edge on the same side, an even
+ * number of times, so pointInPolygon is false there too. Build-time ground
+ * and placement checks test every polygon in a 32 m cell; most are rejected here.
+ */
+function inRingBounds(point: Vec2, vertices: readonly Vec2[]): boolean {
+  let b = ringBounds.get(vertices);
+  if (!b || b.n !== vertices.length) {
+    b = { n: vertices.length, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    for (const v of vertices) {
+      if (v.x < b.minX) b.minX = v.x;
+      if (v.x > b.maxX) b.maxX = v.x;
+      if (v.z < b.minZ) b.minZ = v.z;
+      if (v.z > b.maxZ) b.maxZ = v.z;
+    }
+    ringBounds.set(vertices, b);
+  }
+  return (
+    point.x >= b.minX - BOUNDS_SLACK &&
+    point.x <= b.maxX + BOUNDS_SLACK &&
+    point.z >= b.minZ - BOUNDS_SLACK &&
+    point.z <= b.maxZ + BOUNDS_SLACK
+  );
+}
+
 /** True when the point is in the solid region (outer minus holes). */
 export function pointInSolid(point: Vec2, footprint: PolygonFootprint): boolean {
-  if (!pointInPolygon(point, footprint.vertices)) {
+  if (!inRingBounds(point, footprint.vertices) || !pointInPolygon(point, footprint.vertices)) {
     return false;
   }
   for (const hole of footprint.holes ?? []) {

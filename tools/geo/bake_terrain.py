@@ -16,6 +16,7 @@ from rasterio.warp import reproject
 from .config import DERIVED_DIR, PUBLIC_DATA_DIR, ensure_dirs, load_config
 from .fetch_terrain import SOURCE_NODATA, fetch_terrain, source_meta_path, source_mosaic_path
 from .project import LocalProjector
+from .terrain_codec import GRADIENT, encode_gradient, read_terrain_cm
 
 TERRAIN_SCHEMA_VERSION = 1
 DEFAULT_SPACING_M = 2.0
@@ -36,9 +37,7 @@ def _apply_continuity_seed(
     if not seed_bin.exists():
         # Prefer sibling terrain.bin next to terrain.json (public-style layout).
         seed_bin = seed_meta_path.with_name("terrain.bin")
-    seed = np.fromfile(seed_bin, dtype="<i2").reshape(
-        int(seed_meta["height"]), int(seed_meta["width"])
-    )
+    seed = read_terrain_cm(seed_meta, seed_bin)
     seed_spacing = float(seed_meta["spacingMeters"])
     if abs(seed_spacing - spacing_m) > 1e-9:
         raise ValueError(
@@ -186,6 +185,8 @@ def bake_terrain(
         "regionId": region.id,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "encoding": "int16_cm",
+        # terrain.bin holds gradient-predictor residuals (see terrain_codec.py).
+        "predictor": GRADIENT,
         "quantizationMeters": QUANTIZATION_M,
         "maxQuantErrorMeters": QUANTIZATION_M / 2.0,
         "spacingMeters": spacing_m,
@@ -253,6 +254,7 @@ def bake_terrain(
             "byteOrder": "little-endian",
             "dtype": "int16",
             "layout": "row-major (z, x)",
+            "predictor": "residual r = v - left - up + upleft (zero padding)",
         },
         "attribution": {
             "text": "Elevation: USGS 3DEP",
@@ -263,7 +265,7 @@ def bake_terrain(
     public_bin = PUBLIC_DATA_DIR / "terrain.bin"
     public_meta = PUBLIC_DATA_DIR / "terrain.json"
     derived_meta = DERIVED_DIR / f"{region.id}.terrain.json"
-    public_bin.write_bytes(cm.tobytes(order="C"))
+    public_bin.write_bytes(encode_gradient(cm).astype("<i2").tobytes(order="C"))
     public_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     derived_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 

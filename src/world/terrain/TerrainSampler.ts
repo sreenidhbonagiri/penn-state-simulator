@@ -70,16 +70,6 @@ export class TerrainSampler {
     return h10 * (1 - tz) + h11 * (tx + tz - 1) + h01 * (1 - tx);
   }
 
-  /** Vertex normal TerrainGenerator writes at grid (ix, iz) (central differences). */
-  private gridNormal(ix: number, iz: number): [number, number, number] {
-    const s = this.grid.meta.spacingMeters;
-    const nx = this.heightAtIndex(ix - 1, iz) - this.heightAtIndex(ix + 1, iz);
-    const ny = 2 * s;
-    const nz = this.heightAtIndex(ix, iz - 1) - this.heightAtIndex(ix, iz + 1);
-    const len = Math.hypot(nx, ny, nz) || 1;
-    return [nx / len, ny / len, nz / len];
-  }
-
   /**
    * The rendered terrain's interpolated (smooth) normal at XZ: grid vertex
    * normals blended with the same triangle split as sample(). Surfaces draped
@@ -93,30 +83,41 @@ export class TerrainSampler {
     const iz = Math.floor(fz);
     const tx = fx - ix;
     const tz = fz - iz;
-    let w: Array<[number, [number, number, number]]>;
+    // Same weights, corners and summation order as the blend always used,
+    // without the per-call arrays (draping calls this for every vertex).
+    const acc = this.normalAcc;
+    acc[0] = 0;
+    acc[1] = 0;
+    acc[2] = 0;
     if (tx + tz <= 1) {
-      w = [
-        [1 - tx - tz, this.gridNormal(ix, iz)],
-        [tx, this.gridNormal(ix + 1, iz)],
-        [tz, this.gridNormal(ix, iz + 1)],
-      ];
+      this.addGridNormal(1 - tx - tz, ix, iz);
+      this.addGridNormal(tx, ix + 1, iz);
+      this.addGridNormal(tz, ix, iz + 1);
     } else {
-      w = [
-        [1 - tz, this.gridNormal(ix + 1, iz)],
-        [tx + tz - 1, this.gridNormal(ix + 1, iz + 1)],
-        [1 - tx, this.gridNormal(ix, iz + 1)],
-      ];
+      this.addGridNormal(1 - tz, ix + 1, iz);
+      this.addGridNormal(tx + tz - 1, ix + 1, iz + 1);
+      this.addGridNormal(1 - tx, ix, iz + 1);
     }
-    let nx = 0;
-    let ny = 0;
-    let nz = 0;
-    for (const [k, n] of w) {
-      nx += k * n[0];
-      ny += k * n[1];
-      nz += k * n[2];
-    }
+    const len = Math.hypot(acc[0], acc[1], acc[2]) || 1;
+    return [acc[0] / len, acc[1] / len, acc[2] / len];
+  }
+
+  private readonly normalAcc: [number, number, number] = [0, 0, 0];
+
+  /**
+   * acc += k * the vertex normal TerrainGenerator writes at grid (ix, iz)
+   * (central differences).
+   */
+  private addGridNormal(k: number, ix: number, iz: number): void {
+    const s = this.grid.meta.spacingMeters;
+    const nx = this.heightAtIndex(ix - 1, iz) - this.heightAtIndex(ix + 1, iz);
+    const ny = 2 * s;
+    const nz = this.heightAtIndex(ix, iz - 1) - this.heightAtIndex(ix, iz + 1);
     const len = Math.hypot(nx, ny, nz) || 1;
-    return [nx / len, ny / len, nz / len];
+    const acc = this.normalAcc;
+    acc[0] += k * (nx / len);
+    acc[1] += k * (ny / len);
+    acc[2] += k * (nz / len);
   }
 
   sampleNormal(x: number, z: number, epsilon = 0.75): { x: number; y: number; z: number } {

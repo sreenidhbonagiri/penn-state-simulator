@@ -28,6 +28,10 @@ import { applyRiderPose, createRiderTargets, riderRigFromProcedural, type RiderR
 /** Collision radius while riding (the bike is longer than it is wide). */
 const BIKE_RADIUS = 0.5;
 
+
+/** Slowest walk (fraction of full) from a barely pushed touch stick. */
+const ANALOG_MIN_SPEED = 0.4;
+
 export interface PlayerMovementConfig {
   walkSpeed: number;
   sprintSpeed: number;
@@ -344,6 +348,9 @@ export class Player {
 
     const previousY = this.groundAt(this.position.x, this.position.z);
     let speed = input.sprint ? this.config.sprintSpeed : this.config.walkSpeed;
+    // A touch stick part-way out walks slower (keys are always full speed).
+    const push = Math.hypot(input.axes.forward, input.axes.right);
+    if (push > 0 && push < 1) speed *= Math.max(ANALOG_MIN_SPEED, push);
     const prevX = this.position.x;
     const prevZ = this.position.z;
 
