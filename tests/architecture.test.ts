@@ -290,6 +290,19 @@ describe('campus generation with architecture', () => {
     }
     expect(walker.z).toBeLessThan(ccz - 4);
 
+    // The Willaman Gateway bridges the walkway between Huck and Benkovic:
+    // walking the length of it under the bridge meets no wall.
+    expect(detailed.collisionFootprints.some((fp) => fp.id === 'w430640931')).toBe(false);
+    const dir = { x: 0.778, z: 0.628 };
+    const mid = { x: 113.5, z: -464.9 };
+    const midGround = sampler.sample(mid.x, mid.z);
+    const nearGateway = detailed.collisionFootprints.filter((fp) => footprintAppliesAt(fp, midGround));
+    let stroller = { x: mid.x - dir.x * 16, z: mid.z - dir.z * 16 };
+    for (let i = 0; i < 128; i++) {
+      stroller = moveCircleWithCollisions({ position: stroller, radius: 0.35, y: midGround }, { x: dir.x * 0.25, z: dir.z * 0.25 }, nearGateway).position;
+    }
+    expect((stroller.x - mid.x) * dir.x + (stroller.z - mid.z) * dir.z).toBeGreaterThan(14);
+
     const basic = generateBuildings(world, materials, sampler, { detailed: false });
     expect(basic.detailed).toBe(false);
     expect(basic.windowCount).toBe(0);

@@ -102,6 +102,17 @@ const CANOPY_SLAB = 0.35;
 const CANOPY_POST = 0.22;
 const CANOPY_POST_SPACING = 6;
 
+/**
+ * Buildings that bridge over a walkway, which OSM maps without `min_height`:
+ * underside height above the footprint's base (m). The ground floor is an
+ * open passage, so they get no wall collision.
+ */
+const SKYBRIDGE_CLEARANCE: Readonly<Record<string, number>> = {
+  // Verne M. Willaman Gateway to the Sciences: the glass bridge between Huck
+  // Life Sciences and Benkovic, over the walkway from Pollock Road.
+  w430640931: 5.0,
+};
+
 function isCanopy(b: WorldBuilding): boolean {
   return (b.building === 'roof' || b.building === 'carport') && (b.minHeight ?? 0) < PLAYER_CLEARANCE;
 }
@@ -389,6 +400,10 @@ export function generateBuildings(
     let building = insetIds.has(osmBuilding.id)
       ? { ...osmBuilding, footprint: visualFootprint(osmBuilding, insetIds) }
       : osmBuilding;
+    const bridgeClearance = SKYBRIDGE_CLEARANCE[building.id];
+    if (bridgeClearance !== undefined && (building.minHeight ?? 0) < bridgeClearance && building.height > bridgeClearance + 1) {
+      building = { ...building, minHeight: bridgeClearance };
+    }
     // Canopies (building=roof / carport) stand on posts: the audit found 60
     // footways ending against them because they were solid 3.5 m blocks.
     // Draw the roof slab raised (no walls, no wall collision) plus posts.
