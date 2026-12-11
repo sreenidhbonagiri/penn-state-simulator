@@ -164,12 +164,36 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
   const ax: [V3, V3, V3] = [F, U, S];
   const H = (g: Sdf): Sdf => scaled(g, hc, HS);
   const ell = (c: V3, r: V3) => H(ellipsoid(c, r, ax));
+  const dot3 = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm3 = (a: V3): V3 => {
+    const l = Math.hypot(a[0], a[1], a[2]);
+    return [a[0] / l, a[1] / l, a[2] / l];
+  };
+  /** A torus round the face's forward axis: centre c, ring radius R, tube r. */
+  const ring = (c: V3, R: number, r: number): Sdf => (x, y, z) => {
+    const d: V3 = [x - c[0], y - c[1], z - c[2]];
+    const a = dot3(d, F);
+    const rad = Math.sqrt(Math.max(0, d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - a * a));
+    return Math.hypot(rad - R, a) - r;
+  };
+  /** Shave everything beyond the plane through p (normal n), within radius rad of q. */
+  const facet = (p: V3, n: V3, q: V3, rad: number): void => {
+    carve(H((x, y, z) => smax(-dot3([x - p[0], y - p[1], z - p[2]], n), Math.hypot(x - q[0], y - q[1], z - q[2]) - rad, 0.06)), 0.012);
+  };
 
   // Skull: a round dome; broad flat forehead; full cheeks and jowls.
   add(ell(hc, [0.23, 0.24, 0.25]), 0.12);
   add(ell(P(0.1, 0.15, 0), [0.13, 0.1, 0.19]), 0.06); // forehead
   for (const s of [1, -1]) add(ell(P(0.04, -0.08, s * 0.16), [0.15, 0.16, 0.12]), 0.1); // cheeks
   for (const s of [1, -1]) add(ell(P(0.08, -0.18, s * 0.11), [0.12, 0.11, 0.1]), 0.09); // jowls
+
+  // Cheek planes: shave a flat facet on the side and one on the front of each
+  // cheek, so the stone turns at a crisp edge instead of a round bulge.
+  for (const s of [1, -1]) {
+    facet(P(0.04, -0.1, s * 0.255), [S[0] * s, S[1] * s, S[2] * s], P(0.04, -0.1, s * 0.2), 0.15);
+    const nf = norm3([F[0] * 0.62 + S[0] * s * 0.78 - U[0] * 0.1, F[1] * 0.62 + S[1] * s * 0.78 - U[1] * 0.1, F[2] * 0.62 + S[2] * s * 0.78 - U[2] * 0.1]);
+    facet(P(0.155, -0.12, s * 0.19), nf, P(0.13, -0.13, s * 0.17), 0.1);
+  }
 
   // Brow: a heavy arch over each eye, inner ends dipping to the bridge (a slight frown).
   for (const s of [1, -1]) {
@@ -193,6 +217,10 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
     // The ball sits forward of the ring's centre, so it bulges out of the socket.
     carve(H(sphere(P(0.2, 0.035, s * 0.12), 0.064)), 0.008);
     add(H(sphere(P(0.205, 0.035, s * 0.12), 0.05)), 0.006);
+    // Lid outline: a fine raised rim round the ball, heavier along the upper lid.
+    const lc = P(0.235, 0.035, s * 0.12);
+    add(H(ring(lc, 0.053, 0.012)), 0.006);
+    add(H((x, y, z) => smax(ring(lc, 0.055, 0.017)(x, y, z), 0.01 - dot3([x - lc[0], y - lc[1], z - lc[2]], U), 0.02)), 0.008);
   }
 
   // Ears: big, upright and rounded, high on the sides of the dome, cupped forward.
