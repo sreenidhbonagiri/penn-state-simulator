@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PolygonFootprint } from '../Collision';
+import { applyFacadeDetail } from '../facadeDetail';
+import { BASE, baseTop, decodeSculpt } from './shrine/lionSculpt';
+
+export { blockTop } from './shrine/lionSculpt';
 
 /**
  * The Nittany Lion Shrine (Heinz Warneke, 1942) in its grove beside Rec Hall,
  * near Curtin and Burrowes Roads. Modelled in code from reference photos, no
- * scanned or downloaded art: a crouching mountain lion, head low and turned
+ * scanned or downloaded art. The lion and its block are sculpted as distance
+ * fields (shrine/lionSculpt.ts) and baked offline to public/data/shrine-lion.bin,
+ * loaded here once the campus is up: a crouching mountain lion, head low and turned
  * toward the visitors' walk, one forepaw reaching over the high end of a
  * sloped, rough-hewn limestone block. The block lies on a low wall of stacked
  * flagstone courses that steps down toward the tail, in a gravel clearing
@@ -24,15 +30,17 @@ const ALONG: [number, number] = [0.887, -0.463];
 /** Unit vector out of the lion's flank toward the plaza (south-south-east). */
 const FRONT: [number, number] = [0.463, 0.887];
 
-/** Flagstone wall, local metres: x along the lion (head at -x), z toward the plaza. */
-const BASE = { x0: -2.9, x1: 2.7, halfDepth: 1.25, headTop: 1.05, tailTop: 0.4, course: 0.19 };
-/** Limestone block lying on the wall. */
-const BLOCK = { x0: -2.6, x1: 2.4, halfDepth: 0.85, headThick: 0.8, tailThick: 0.55, chamfer: 0.14 };
+/** Flagstone courses: thickness range (m). */
+const COURSE = { min: 0.11, max: 0.22 } as const;
+/** Baked sculpture (lion and block), local frame. */
+export const SCULPTURE_URL = '/data/shrine-lion.bin';
 
-const LIMESTONE = 0xdcc6a6;
-const GRAVEL = 0x8e8172;
-const BOULDER = 0xb8a48a;
-const FLAGSTONE = [0xb9ab98, 0xa89a88, 0x9c8f80, 0xc4b5a0, 0x8f877e, 0xb0a08c];
+/** Warm buff limestone (photos: tan in shade, pale pink-cream in sun). */
+const LIMESTONE = 0xd8c5ac;
+const GRAVEL = 0x8f877b;
+const BOULDER = 0xb9a68d;
+/** Flagstone: blue-grey, buff, pinkish brown and pale tan (photos). */
+const FLAGSTONE = [0x8d8e8b, 0x9a9690, 0xc8b8a0, 0xb49a88, 0xa38a76, 0xd2c4ae, 0x7f7f7c, 0xbcae98];
 
 export interface ShrineResult {
   group: THREE.Group;
@@ -53,13 +61,6 @@ function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-/** Top of the flagstone wall (= bottom of the block) along the lion. */
-const baseTop = (x: number) => lerp(BASE.headTop, BASE.tailTop, (x - BASE.x0) / (BASE.x1 - BASE.x0));
-/** Top of the limestone block, where the lion's paws rest. */
-export const blockTop = (x: number) =>
-  baseTop(x) + lerp(BLOCK.headThick, BLOCK.tailThick, (x - BLOCK.x0) / (BLOCK.x1 - BLOCK.x0));
 
 /** Local (x, z) to world XZ. */
 export function shrineToWorld(x: number, z: number): { x: number; z: number } {
@@ -113,239 +114,69 @@ function paint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   return geo;
 }
 
-/** Stacked flagstone courses, stepping down with the block's line. */
+/**
+ * Stacked flagstone courses of uneven thickness, stepping down under the
+ * block's line; stones stand a little proud of or back from the face.
+ */
 function flagstoneWall(rand: () => number): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   const crossing = (y: number) => BASE.x0 + ((BASE.headTop - y) / (BASE.headTop - BASE.tailTop)) * (BASE.x1 - BASE.x0);
   const sink = 0.35; // below grade, so slopes never show a gap
-  for (let k = 0; ; k++) {
-    const y0 = k * BASE.course;
-    if (y0 >= BASE.headTop) break;
-    const y1 = y0 + BASE.course;
+  let y0 = 0;
+  for (let k = 0; y0 < BASE.headTop - 0.02; k++) {
+    const y1 = Math.min(BASE.headTop, y0 + lerpR(rand, COURSE.min, COURSE.max));
     const end = Math.min(BASE.x1, crossing(y0));
     const full = Math.min(end, crossing(y1)); // past here this course is cut by the slope
-    let x = BASE.x0 + (k % 2 ? 0 : -0.04);
+    let x = BASE.x0 + rand() * 0.06;
     while (x < end - 0.05) {
-      let xb = Math.min(end, x + 0.45 + rand() * 0.75);
+      let xb = Math.min(end, x + lerpR(rand, 0.35, 1.25));
+      if (end - xb < 0.2) xb = end;
       if (x < full && xb > full) xb = full; // split where the top turns sloped
-      const zIn = rand() * 0.05;
-      const zOut = rand() * 0.05;
+      const front = BASE.halfDepth + (rand() - 0.45) * 0.07;
+      const back = BASE.halfDepth + (rand() - 0.45) * 0.07;
       const tA = Math.min(y1, baseTop(x));
       const tB = Math.min(y1, baseTop(xb));
       const bot = k === 0 ? y0 - sink : y0;
-      const shade = FLAGSTONE[Math.floor(rand() * FLAGSTONE.length)]!;
-      const c = new THREE.Color(shade).multiplyScalar(0.92 + rand() * 0.14);
-      out.push(paint(slab(x, xb - 0.012, -BASE.halfDepth + zIn, BASE.halfDepth - zOut, [bot, bot], [tA - 0.008, tB - 0.008]), c.getHex()));
+      const shade = new THREE.Color(FLAGSTONE[Math.floor(rand() * FLAGSTONE.length)]!).multiplyScalar(0.9 + rand() * 0.16);
+      // Joints: each stone stops a little short of its neighbours.
+      out.push(paint(slab(x + 0.008, xb - 0.008, -back, front, [bot, bot], [tA - 0.012, tB - 0.012]), shade.getHex()));
       x = xb;
     }
+    y0 = y1;
   }
   return out;
 }
 
-/** The rough-hewn limestone block: chamfered top edges, chisel-rough faces. */
-function limestoneBlock(rand: () => number): THREE.BufferGeometry {
-  const { x0, x1, halfDepth: w, chamfer: ch } = BLOCK;
-  const steps = 20;
-  // Cross-section (z, height above the bottom, or depth below the top when `fromTop`).
-  const section: Array<{ z: number; y: number; fromTop: boolean; rough: number }> = [
-    { z: w, y: 0, fromTop: false, rough: 0 },
-    { z: w, y: 0.2, fromTop: false, rough: 1 },
-    { z: w, y: ch + 0.12, fromTop: true, rough: 1 },
-    { z: w, y: ch, fromTop: true, rough: 0 },
-    { z: w - ch, y: 0, fromTop: true, rough: 0 },
-    { z: -w + ch, y: 0, fromTop: true, rough: 0 },
-    { z: -w, y: ch, fromTop: true, rough: 0 },
-    { z: -w, y: ch + 0.12, fromTop: true, rough: 1 },
-    { z: -w, y: 0.2, fromTop: false, rough: 1 },
-    { z: -w, y: 0, fromTop: false, rough: 0 },
-  ];
-  const rings: THREE.Vector3[][] = [];
-  for (let s = 0; s <= steps; s++) {
-    const x = lerp(x0, x1, s / steps);
-    const bottom = baseTop(x);
-    const top = blockTop(x);
-    rings.push(
-      section.map((p) => {
-        const r = p.rough && s > 0 && s < steps ? (rand() - 0.3) * 0.035 : 0;
-        return new THREE.Vector3(x, p.fromTop ? top - p.y : bottom + p.y, p.z + Math.sign(p.z) * r);
-      }),
-    );
-  }
-  const pos: number[] = [];
-  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-  const m = section.length;
-  for (let s = 0; s < steps; s++) {
-    for (let i = 0; i < m - 1; i++) {
-      const a = rings[s]![i]!;
-      const b = rings[s + 1]![i]!;
-      const c = rings[s + 1]![i + 1]!;
-      const d = rings[s]![i + 1]!;
-      tri(a, b, c);
-      tri(a, c, d);
-    }
-  }
-  // End caps (fans from the first point; the section is convex).
-  const capHead = rings[0]!;
-  const capTail = rings[steps]!;
-  for (let i = 1; i < m - 1; i++) {
-    tri(capHead[0]!, capHead[i]!, capHead[i + 1]!);
-    tri(capTail[0]!, capTail[i + 1]!, capTail[i]!);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  // Fix winding per face: the section runs clockwise seen from the head end.
-  const p = geo.getAttribute('position') as THREE.BufferAttribute;
-  const centre = new THREE.Vector3((x0 + x1) / 2, (blockTop(0) + baseTop(0)) / 2, 0);
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), mid = new THREE.Vector3();
-  for (let i = 0; i < p.count; i += 3) {
-    a.fromBufferAttribute(p, i);
-    b.fromBufferAttribute(p, i + 1);
-    c.fromBufferAttribute(p, i + 2);
-    n.subVectors(b, a).cross(c.clone().sub(a));
-    mid.copy(a).add(b).add(c).divideScalar(3).sub(centre);
-    if (n.dot(mid) < 0) {
-      p.setXYZ(i + 1, c.x, c.y, c.z);
-      p.setXYZ(i + 2, b.x, b.y, b.z);
-    }
-  }
-  geo.computeVertexNormals();
-  return geo;
+function lerpR(rand: () => number, a: number, b: number): number {
+  return a + (b - a) * rand();
 }
 
-/** An ellipsoid at `c` with radii `r`, yawed by `yaw` and pitched by `pitch` (radians). */
-function blob(c: [number, number, number], r: [number, number, number], yaw = 0, pitch = 0, seg = 18): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7));
-  g.scale(r[0], r[1], r[2]);
-  if (pitch) g.rotateZ(pitch);
-  if (yaw) g.rotateY(yaw);
-  g.translate(c[0], c[1], c[2]);
-  return g;
-}
-
-/** A round-ended limb from `a` to `b`. */
-function limb(a: THREE.Vector3, b: THREE.Vector3, radius: number): THREE.BufferGeometry {
-  const len = a.distanceTo(b);
-  const g = new THREE.CapsuleGeometry(radius, Math.max(0.01, len), 5, 12);
-  const dir = b.clone().sub(a).normalize();
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
-  const mid = a.clone().add(b).multiplyScalar(0.5);
-  g.translate(mid.x, mid.y, mid.z);
-  return g;
-}
-
-/**
- * One smooth torso lofted along a spine: elliptical rings of (height, width)
- * radii, interpolated so the chest, waist and haunches flow together.
- */
-function loft(spine: Array<[number, number, number, number, number]>, ringSeg = 22, steps = 48): THREE.BufferGeometry {
-  const path = new THREE.CatmullRomCurve3(spine.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, 'centripetal');
-  const radii = new THREE.CatmullRomCurve3(spine.map(([, , , ry, rz]) => new THREE.Vector3(ry, rz, 0)), false, 'centripetal');
-  const pos: number[] = [];
-  const idx: number[] = [];
-  for (let s = 0; s <= steps; s++) {
-    const c = path.getPoint(s / steps);
-    const r = radii.getPoint(s / steps);
-    for (let i = 0; i < ringSeg; i++) {
-      const a = (i / ringSeg) * Math.PI * 2;
-      pos.push(c.x, c.y + Math.sin(a) * r.x, c.z + Math.cos(a) * r.y);
+/** Turn the baked sculpture into meshes in the shrine's frame. */
+export function sculptureMeshes(buffer: ArrayBuffer, frame: THREE.Matrix4, material: THREE.Material): THREE.Mesh[] {
+  return decodeSculpt(buffer).map((m, i) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+    // Baked occlusion as vertex colour: crevices, eye rings, toes, the belly over the block.
+    const col = new Float32Array(m.ao.length * 3);
+    for (let v = 0; v < m.ao.length; v++) {
+      const a = 0.5 + 0.5 * m.ao[v]!;
+      col[v * 3] = a;
+      col[v * 3 + 1] = a;
+      col[v * 3 + 2] = a;
     }
-  }
-  for (let s = 0; s < steps; s++) {
-    for (let i = 0; i < ringSeg; i++) {
-      const a = s * ringSeg + i;
-      const b = s * ringSeg + ((i + 1) % ringSeg);
-      const c = a + ringSeg;
-      const d = b + ringSeg;
-      idx.push(a, c, b, b, c, d);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/** The crouching lion, standing on the block's sloped top. */
-function lion(): THREE.BufferGeometry[] {
-  const parts: THREE.BufferGeometry[] = [];
-  const at = (x: number, up: number, z: number) => new THREE.Vector3(x, blockTop(x) + up, z);
-  const p3 = (v: THREE.Vector3): [number, number, number] => [v.x, v.y, v.z];
-  const sp = (x: number, up: number, ry: number, rz: number): [number, number, number, number, number] => [x, blockTop(x) + up, 0, ry, rz];
-
-  // Torso: neck base, deep chest and shoulders, tucked waist, high haunches.
-  parts.push(
-    loft([
-      sp(-1.62, 0.92, 0.36, 0.33),
-      sp(-1.25, 0.9, 0.52, 0.44),
-      sp(-0.8, 0.92, 0.58, 0.48),
-      sp(-0.3, 0.98, 0.47, 0.42),
-      sp(0.2, 1.06, 0.47, 0.42),
-      sp(0.7, 1.16, 0.58, 0.48),
-      sp(1.15, 1.13, 0.5, 0.43),
-      sp(1.45, 1.02, 0.28, 0.28),
-    ]),
-  );
-  parts.push(blob(p3(at(1.42, 1.02, 0)), [0.3, 0.3, 0.3])); // round the rump
-
-  // Neck and head: low, reaching forward, face turned toward the plaza.
-  const turn = 0.85; // radians toward +z
-  const face = new THREE.Vector3(-Math.cos(turn), 0, Math.sin(turn));
-  const side = new THREE.Vector3(face.z, 0, -face.x);
-  parts.push(blob(p3(at(-1.6, 0.9, 0.1)), [0.44, 0.4, 0.4], 0.3, 0.25));
-  // rotateY(turn) lays an ellipsoid's x radius along the face direction.
-  const head = at(-1.88, 0.84, 0.24);
-  parts.push(blob(p3(head), [0.42, 0.34, 0.37], turn, 0));
-  const bridge = head.clone().addScaledVector(face, 0.28).add(new THREE.Vector3(0, 0.03, 0));
-  parts.push(blob(p3(bridge), [0.2, 0.1, 0.11], turn, -0.25, 12));
-  const muzzle = head.clone().addScaledVector(face, 0.33).add(new THREE.Vector3(0, -0.11, 0));
-  parts.push(blob(p3(muzzle), [0.23, 0.15, 0.18], turn, 0));
-  const nose = head.clone().addScaledVector(face, 0.53).add(new THREE.Vector3(0, -0.05, 0));
-  parts.push(blob(p3(nose), [0.07, 0.07, 0.09], turn, 0, 10));
-  const chin = head.clone().addScaledVector(face, 0.3).add(new THREE.Vector3(0, -0.24, 0));
-  parts.push(blob(p3(chin), [0.14, 0.07, 0.12], turn, 0, 10));
-  for (const s of [1, -1]) {
-    // Big round eyes, wide set and prominent, under a light brow.
-    const eye = head.clone().addScaledVector(face, 0.39).addScaledVector(side, s * 0.16).add(new THREE.Vector3(0, 0.07, 0));
-    parts.push(blob(p3(eye), [0.09, 0.09, 0.09], 0, 0, 12));
-    const brow = head.clone().addScaledVector(face, 0.3).addScaledVector(side, s * 0.17).add(new THREE.Vector3(0, 0.2, 0));
-    parts.push(blob(p3(brow), [0.06, 0.03, 0.08], turn, 0, 10));
-    // Small rounded ears, set back and wide on the skull.
-    const ear = head.clone().addScaledVector(face, -0.12).addScaledVector(side, s * 0.25).add(new THREE.Vector3(0, 0.28, 0));
-    parts.push(blob(p3(ear), [0.06, 0.11, 0.1], turn, 0, 10));
-  }
-
-  // Forelegs. Near (plaza side): heavy, planted under the shoulder.
-  parts.push(blob(p3(at(-0.85, 0.66, 0.3)), [0.32, 0.42, 0.2], 0, 0.15));
-  parts.push(limb(at(-0.9, 0.55, 0.33), at(-1.08, 0.13, 0.38), 0.2));
-  parts.push(blob(p3(at(-1.15, 0.08, 0.4)), [0.26, 0.1, 0.19], 0, 0, 12));
-  // Far: reaching forward, the paw curled over the block's high end.
-  const elbow = at(-1.38, 0.32, -0.1);
-  parts.push(limb(at(-0.95, 0.72, -0.24), elbow, 0.2));
-  const paw = at(-2.2, 0.13, 0.06);
-  parts.push(limb(elbow, paw, 0.17));
-  parts.push(blob(p3(paw.clone().add(new THREE.Vector3(-0.08, 0, 0))), [0.29, 0.14, 0.22], 0, 0, 12));
-
-  // Hindquarters: big thighs, hocks low, hind paws forward under the hips.
-  for (const s of [1, -1]) {
-    parts.push(blob(p3(at(0.78, 0.8, s * 0.3)), [0.62, 0.56, 0.22], 0, -0.3));
-    const hock = at(1.32, 0.24, s * 0.34);
-    parts.push(limb(at(1.05, 0.5, s * 0.32), hock, 0.17));
-    const hindPaw = at(0.62, 0.07, s * 0.38);
-    parts.push(limb(hock, hindPaw, 0.14));
-    parts.push(blob(p3(hindPaw.clone().add(new THREE.Vector3(-0.07, 0, 0))), [0.25, 0.09, 0.16], 0, 0, 12));
-  }
-
-  // Tail: off the rump, curling down behind the haunch to lie on the block.
-  const curve = new THREE.CatmullRomCurve3([
-    at(1.45, 1.05, 0),
-    at(1.86, 0.86, 0.05),
-    at(2.04, 0.42, 0.17),
-    at(1.86, 0.08, 0.38),
-    at(1.3, 0.07, 0.55),
-  ]);
-  parts.push(new THREE.TubeGeometry(curve, 28, 0.085, 8, false));
-  return parts;
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
+    geo.applyMatrix4(frame);
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.name = i === 0 ? 'ShrineBlock' : 'ShrineLion';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.detailRole = 'surface';
+    mesh.userData.surfaceRange = 450;
+    return mesh;
+  });
 }
 
 /** Keep only position + normal, non-indexed, so parts merge. */
@@ -360,7 +191,10 @@ function plain(g: THREE.BufferGeometry, keepColor = false): THREE.BufferGeometry
 /**
  * Build the shrine. `groundAt` is the walking surface (terrain plus paving).
  */
-export function buildNittanyLionShrine(groundAt: (x: number, z: number) => number): ShrineResult {
+export function buildNittanyLionShrine(
+  groundAt: (x: number, z: number) => number,
+  options: { loadSculpture?: boolean } = {},
+): ShrineResult {
   const rand = rng(1942);
   // Level pad: the lowest walking surface under the wall, so it never floats.
   let groundY = Infinity;
@@ -381,8 +215,10 @@ export function buildNittanyLionShrine(groundAt: (x: number, z: number) => numbe
     0, 0, 0, 1,
   );
 
-  const limestone = new THREE.MeshStandardMaterial({ color: LIMESTONE, roughness: 0.82, metalness: 0 });
-  const flag = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, metalness: 0 });
+  const limestone = new THREE.MeshStandardMaterial({ color: LIMESTONE, vertexColors: true, roughness: 0.78, metalness: 0 });
+  applyFacadeDetail(limestone, 'smooth'); // fine stone grain in world space
+  const flag = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0 });
+  applyFacadeDetail(flag, 'limestone');
   const gravel = new THREE.MeshStandardMaterial({
     color: GRAVEL,
     roughness: 1,
@@ -407,8 +243,15 @@ export function buildNittanyLionShrine(groundAt: (x: number, z: number) => numbe
   };
 
   add(mergeGeometries(flagstoneWall(rand).map((g) => plain(g, true)), false), flag, 'ShrineWall');
-  add(limestoneBlock(rand), limestone, 'ShrineBlock');
-  add(mergeGeometries(lion().map((g) => plain(g)), false), limestone, 'ShrineLion');
+  // The sculpture streams in after the campus is built (it is the heaviest prop).
+  if (options.loadSculpture ?? (typeof window !== 'undefined' && typeof fetch === 'function')) {
+    fetch(SCULPTURE_URL)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${SCULPTURE_URL}: ${r.status}`))))
+      .then((buf) => {
+        for (const mesh of sculptureMeshes(buf, frame, limestone)) group.add(mesh);
+      })
+      .catch((err) => console.warn('Nittany Lion Shrine sculpture not loaded:', err));
+  }
 
   // Gravel clearing: an ellipse draped on the ground, a hair above the paving.
   {
