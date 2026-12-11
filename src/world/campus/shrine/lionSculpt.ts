@@ -143,50 +143,63 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
     add(ellipsoid(w(-0.3, 0.8, s * 0.2), [0.42, 0.33, 0.2], pitched(0.05)), 0.12);
   }
 
-  // --- neck and head: low and forward, face turned toward the plaza
-  add(cone(w(-1.05, 0.88, 0.01), w(-1.55, 0.68, 0.12), 0.37, 0.29), 0.12);
-  const turn = 0.78;
-  const HS = 1.2; // head size
-  const f: V3 = [-Math.cos(turn), 0, Math.sin(turn)];
-  const up: V3 = [0, 1, 0];
-  const sd: V3 = [f[2], 0, -f[0]]; // the lion's left
-  const hc = w(-1.78, 0.68, 0.2);
-  const hp = (df: number, du: number, ds: number): V3 => [
-    hc[0] + f[0] * df + sd[0] * ds,
-    hc[1] + du,
-    hc[2] + f[2] * df + sd[2] * ds,
+  // --- neck and head: low and forward, face turned toward the plaza.
+  // Proportions measured off the reference photo (face seen nearly square on),
+  // in metres for a face 0.56 m across at the cheeks, then sized by HS.
+  add(cone(w(-1.05, 0.88, 0.01), w(-1.6, 0.74, 0.14), 0.37, 0.3), 0.12);
+  const turn = 0.85; // face turned this far from the body axis toward the plaza
+  const dip = 0.26; // and pitched this far down: the head is lowered over the paw
+  const HS = 1.15;
+  const hc = w(-1.8, 0.76, 0.22);
+  // Face frame: F out of the face, U up the face, S across it (the lion's left).
+  const F: V3 = [-Math.cos(turn) * Math.cos(dip), -Math.sin(dip), Math.sin(turn) * Math.cos(dip)];
+  const S: V3 = [Math.sin(turn), 0, Math.cos(turn)];
+  const U: V3 = [S[1] * F[2] - S[2] * F[1], S[2] * F[0] - S[0] * F[2], S[0] * F[1] - S[1] * F[0]];
+  if (U[1] < 0) U.forEach((_, i) => (U[i] = -U[i]!));
+  const P = (df: number, du: number, ds: number): V3 => [
+    hc[0] + F[0] * df + U[0] * du + S[0] * ds,
+    hc[1] + F[1] * df + U[1] * du + S[1] * ds,
+    hc[2] + F[2] * df + U[2] * du + S[2] * ds,
   ];
-  const faceAxes: [V3, V3, V3] = [f, up, sd];
+  const ax: [V3, V3, V3] = [F, U, S];
   const H = (g: Sdf): Sdf => scaled(g, hc, HS);
-  // Cougar head: round, wide skull and a flat face; a short, narrow snout
-  // under a straight nose; big round eyes looking forward.
-  add(H(ellipsoid(hc, [0.21, 0.2, 0.23], faceAxes)), 0.1);
-  for (const s of [1, -1]) add(H(ellipsoid(hp(0.06, -0.06, s * 0.13), [0.11, 0.1, 0.09], faceAxes)), 0.05); // cheekbones
-  add(H(cone(hp(0.1, 0.06, 0), hp(0.27, -0.01, 0), 0.055, 0.045)), 0.035); // bridge of the nose
-  add(H(ellipsoid(hp(0.2, -0.085, 0), [0.09, 0.08, 0.1], faceAxes)), 0.04); // snout
-  add(H(ellipsoid(hp(0.285, -0.035, 0), [0.035, 0.035, 0.05], faceAxes)), 0.015); // nose leather
-  add(H(ellipsoid(hp(0.17, -0.17, 0), [0.07, 0.045, 0.065], faceAxes)), 0.03); // chin
-  // Mouth: a crisp lip line, lips just parted on the tip of the tongue, corners
-  // turning back, a groove from the nose down to the lip (photos).
-  carve(H(ellipsoid(hp(0.235, -0.14, 0), [0.065, 0.009, 0.09], faceAxes)), 0.003);
-  carve(H(ellipsoid(hp(0.225, -0.152, 0), [0.045, 0.016, 0.065], faceAxes)), 0.004);
-  add(H(ellipsoid(hp(0.24, -0.158, 0), [0.022, 0.01, 0.028], faceAxes)), 0.003); // tongue tip
-  carve(H(ellipsoid(hp(0.29, -0.09, 0), [0.012, 0.035, 0.007], faceAxes)), 0.003); // philtrum
+  const ell = (c: V3, r: V3) => H(ellipsoid(c, r, ax));
+
+  // Skull: a round dome; broad flat forehead; full cheeks and jowls.
+  add(ell(hc, [0.23, 0.24, 0.25]), 0.12);
+  add(ell(P(0.1, 0.15, 0), [0.13, 0.1, 0.19]), 0.06); // forehead
+  for (const s of [1, -1]) add(ell(P(0.04, -0.08, s * 0.16), [0.15, 0.16, 0.12]), 0.1); // cheeks
+  for (const s of [1, -1]) add(ell(P(0.08, -0.18, s * 0.11), [0.12, 0.11, 0.1]), 0.09); // jowls
+
+  // Brow: a heavy arch over each eye, inner ends dipping to the bridge (a slight frown).
   for (const s of [1, -1]) {
-    carve(H(ellipsoid(hp(0.2, -0.15, s * 0.075), [0.03, 0.007, 0.03], faceAxes)), 0.003); // mouth corner
-    carve(H(sphere(hp(0.372, -0.045, s * 0.022), 0.012)), 0.004); // nostril
+    add(H(cone(P(0.19, 0.1, s * 0.05), P(0.155, 0.135, s * 0.19), 0.042, 0.045)), 0.07);
   }
+  // Nose: a broad straight bridge widening down to a big rounded nose.
+  add(H(cone(P(0.21, 0.08, 0), P(0.285, -0.075, 0), 0.08, 0.095)), 0.05);
+  add(ell(P(0.305, -0.11, 0), [0.06, 0.055, 0.1]), 0.03); // nose pad
+  carve(H(sphere(P(0.35, -0.14, 0), 0.012)), 0.008); // notch under the nose
+
+  // Muzzle: the cat's "w" of whisker pads round a groove, lips parted on the tongue.
+  for (const s of [1, -1]) add(ell(P(0.23, -0.2, s * 0.062), [0.055, 0.05, 0.065]), 0.045);
+  carve(ell(P(0.29, -0.2, 0), [0.03, 0.05, 0.008]), 0.004); // philtrum
+  carve(ell(P(0.235, -0.255, 0), [0.05, 0.008, 0.095]), 0.003); // lip line
+  carve(ell(P(0.225, -0.262, 0), [0.04, 0.014, 0.04]), 0.003); // parted lips
+  add(ell(P(0.235, -0.27, 0), [0.022, 0.012, 0.024]), 0.003); // tongue tip
+  add(ell(P(0.15, -0.3, 0), [0.07, 0.045, 0.07]), 0.035); // chin
+
+  // Eyes: large, round and bulging, wide set, each in a carved ring.
   for (const s of [1, -1]) {
-    add(H(ellipsoid(hp(0.24, -0.1, s * 0.045), [0.055, 0.05, 0.052], faceAxes)), 0.018); // whisker pads
-    add(H(ellipsoid(hp(0.15, 0.105, s * 0.1), [0.06, 0.022, 0.065], faceAxes)), 0.02); // brow
-    // Big round eye, bulging out of a carved socket ring.
-    const eye = hp(0.17, 0.04, s * 0.1);
-    // A crisp ring: the head is baked at a fine resolution.
-    carve(H(sphere(eye, 0.07)), 0.006);
-    add(H(sphere(eye, 0.055)), 0.004);
-    // Ears: small, rounded-triangular, set back at the sides, cupped forward.
-    add(H(ellipsoid(hp(-0.04, 0.18, s * 0.16), [0.028, 0.08, 0.07], faceAxes)), 0.028);
-    carve(H(ellipsoid(hp(-0.018, 0.19, s * 0.16), [0.014, 0.052, 0.043], faceAxes)), 0.007);
+    // The ball sits forward of the ring's centre, so it bulges out of the socket.
+    carve(H(sphere(P(0.2, 0.035, s * 0.12), 0.064)), 0.008);
+    add(H(sphere(P(0.205, 0.035, s * 0.12), 0.05)), 0.006);
+  }
+
+  // Ears: big, upright and rounded, high on the sides of the dome, cupped forward.
+  for (const s of [1, -1]) {
+    const lean: [V3, V3, V3] = [F, [U[0] * 0.94 + S[0] * 0.34 * s, U[1] * 0.94 + S[1] * 0.34 * s, U[2] * 0.94 + S[2] * 0.34 * s], [S[0] * 0.94 - U[0] * 0.34 * s, S[1] * 0.94 - U[1] * 0.34 * s, S[2] * 0.94 - U[2] * 0.34 * s]];
+    add(H(ellipsoid(P(-0.02, 0.23, s * 0.2), [0.04, 0.09, 0.08], lean)), 0.03);
+    carve(H(ellipsoid(P(0.015, 0.235, s * 0.2), [0.02, 0.062, 0.052], lean)), 0.008);
   }
 
   // --- forelegs. Near (plaza side): planted under the shoulder, slightly ahead.
@@ -228,7 +241,7 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
   }
 
   // The head is baked finer than the body: everything within this sphere.
-  const head = { c: [hc[0] + f[0] * 0.1, hc[1], hc[2] + f[2] * 0.1] as V3, r: 0.47 };
+  const head = { c: P(0.06, -0.03, 0), r: 0.5 };
   return { ops, box: { min: [-2.45, blockTop(2.2) - 0.06, -0.62], max: [2.15, T0 + 1.42, 0.78] }, head };
 }
 
