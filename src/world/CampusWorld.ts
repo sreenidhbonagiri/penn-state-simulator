@@ -25,6 +25,7 @@ import { DEFAULT_CHUNK_SIZE_METERS } from './chunk/ChunkGrid';
 import { CollisionSpatialIndex } from './CollisionSpatialIndex';
 import { buildSiteWalls } from './campus/SiteWalls';
 import { buildRecreation } from './campus/RecreationFacilities';
+import { buildNittanyLionShrine } from './campus/NittanyLionShrine';
 import { gisLift } from './campus/GisSurfaces';
 import { applyLidarHeights } from '../data/lidarHeights';
 import type { WorldBuilding } from '../data/WorldData';
@@ -299,10 +300,12 @@ export function createCampusWorld(
   }
   // The rendered building triangles: tree crowns and body collision read them.
   const buildingTris = collectTriangles(buildings.group);
+  // The Nittany Lion Shrine in its grove by Rec Hall (no trunk on the shrine).
+  const shrine = buildNittanyLionShrine((x, z) => terrainSampler.sample(x, z) + surfaces.pavementOffsetAt(x, z));
   const vegetation = generateVegetation(
     data,
     materials,
-    groundSolids,
+    [...groundSolids, shrine.trunkClear],
     terrainSampler,
     pathRoadSolids(data),
     buildings.canopyClearFootprints,
@@ -386,6 +389,7 @@ export function createCampusWorld(
     piece.userData.surfaceRange = 500;
   }
   root.add(recreation.group);
+  root.add(shrine.group);
 
   // The player's broad phase: buildings plus props, trunks, site walls and
   // recreation equipment. (The follow camera keeps testing building solids only.)
@@ -411,6 +415,7 @@ export function createCampusWorld(
     ...vegetation.trunkColliders,
     ...siteWalls.colliders,
     ...recreation.colliders,
+    ...shrine.colliders,
   ];
   const collisionIndex = new CollisionSpatialIndex([...buildings.collisionFootprints, ...propColliders], {
     cellSize: 32,
