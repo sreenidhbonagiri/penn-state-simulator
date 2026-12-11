@@ -51,10 +51,10 @@ describe('Nittany Lion Shrine', () => {
   it('ships a baked sculpture that decodes to the block and the lion', () => {
     const bytes = readFileSync('public/data/shrine-lion.bin');
     const meshes = sculptureMeshes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), new THREE.Matrix4(), new THREE.MeshBasicMaterial());
-    expect(meshes.map((m) => m.name)).toEqual(['ShrineBlock', 'ShrineLion']);
+    expect(meshes.map((m) => m.name)).toEqual(['ShrineBlock', 'ShrineLion', 'ShrineLionHead']);
     for (const m of meshes) {
       expect(m.geometry.getAttribute('position').count).toBeLessThan(65536);
-      expect(m.geometry.boundingSphere!.radius).toBeGreaterThan(1.5);
+      expect(m.geometry.boundingSphere!.radius).toBeGreaterThan(m.name === 'ShrineLionHead' ? 0.3 : 1.5);
     }
   });
 });

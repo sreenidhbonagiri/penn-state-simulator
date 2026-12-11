@@ -170,7 +170,7 @@ export function sculptureMeshes(buffer: ArrayBuffer, frame: THREE.Matrix4, mater
     geo.applyMatrix4(frame);
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, material);
-    mesh.name = i === 0 ? 'ShrineBlock' : 'ShrineLion';
+    mesh.name = ['ShrineBlock', 'ShrineLion', 'ShrineLionHead'][i] ?? `ShrineSculpt${i}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.detailRole = 'surface';

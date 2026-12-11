@@ -123,7 +123,7 @@ interface Op {
   k: number;
 }
 
-function buildLion(): { ops: Op[]; box: { min: V3; max: V3 } } {
+function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: number } } {
   const ops: Op[] = [];
   const add = (f: Sdf, k: number) => ops.push({ f, k });
   const carve = (f: Sdf, k: number) => ops.push({ f, k: -k });
@@ -166,16 +166,24 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 } } {
   add(H(ellipsoid(hp(0.2, -0.085, 0), [0.09, 0.08, 0.1], faceAxes)), 0.04); // snout
   add(H(ellipsoid(hp(0.285, -0.035, 0), [0.035, 0.035, 0.05], faceAxes)), 0.015); // nose leather
   add(H(ellipsoid(hp(0.17, -0.17, 0), [0.07, 0.045, 0.065], faceAxes)), 0.03); // chin
-  carve(H(ellipsoid(hp(0.235, -0.14, 0), [0.06, 0.006, 0.085], faceAxes)), 0.005); // mouth line
-  carve(H(ellipsoid(hp(0.29, -0.09, 0), [0.012, 0.035, 0.006], faceAxes)), 0.004); // philtrum
+  // Mouth: a crisp lip line, lips just parted on the tip of the tongue, corners
+  // turning back, a groove from the nose down to the lip (photos).
+  carve(H(ellipsoid(hp(0.235, -0.14, 0), [0.065, 0.009, 0.09], faceAxes)), 0.003);
+  carve(H(ellipsoid(hp(0.225, -0.152, 0), [0.045, 0.016, 0.065], faceAxes)), 0.004);
+  add(H(ellipsoid(hp(0.24, -0.158, 0), [0.022, 0.01, 0.028], faceAxes)), 0.003); // tongue tip
+  carve(H(ellipsoid(hp(0.29, -0.09, 0), [0.012, 0.035, 0.007], faceAxes)), 0.003); // philtrum
+  for (const s of [1, -1]) {
+    carve(H(ellipsoid(hp(0.2, -0.15, s * 0.075), [0.03, 0.007, 0.03], faceAxes)), 0.003); // mouth corner
+    carve(H(sphere(hp(0.372, -0.045, s * 0.022), 0.012)), 0.004); // nostril
+  }
   for (const s of [1, -1]) {
     add(H(ellipsoid(hp(0.24, -0.1, s * 0.045), [0.055, 0.05, 0.052], faceAxes)), 0.018); // whisker pads
     add(H(ellipsoid(hp(0.15, 0.105, s * 0.1), [0.06, 0.022, 0.065], faceAxes)), 0.02); // brow
     // Big round eye, bulging out of a carved socket ring.
     const eye = hp(0.17, 0.04, s * 0.1);
-    // (Groove wider than a bake cell, so it carves cleanly.)
-    carve(H(sphere(eye, 0.074)), 0.018);
-    add(H(sphere(eye, 0.054)), 0.01);
+    // A crisp ring: the head is baked at a fine resolution.
+    carve(H(sphere(eye, 0.07)), 0.006);
+    add(H(sphere(eye, 0.055)), 0.004);
     // Ears: small, rounded-triangular, set back at the sides, cupped forward.
     add(H(ellipsoid(hp(-0.04, 0.18, s * 0.16), [0.028, 0.08, 0.07], faceAxes)), 0.028);
     carve(H(ellipsoid(hp(-0.018, 0.19, s * 0.16), [0.014, 0.052, 0.043], faceAxes)), 0.007);
@@ -219,10 +227,19 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 } } {
     }
   }
 
-  return { ops, box: { min: [-2.45, blockTop(2.2) - 0.06, -0.62], max: [2.15, T0 + 1.42, 0.78] } };
+  // The head is baked finer than the body: everything within this sphere.
+  const head = { c: [hc[0] + f[0] * 0.1, hc[1], hc[2] + f[2] * 0.1] as V3, r: 0.47 };
+  return { ops, box: { min: [-2.45, blockTop(2.2) - 0.06, -0.62], max: [2.15, T0 + 1.42, 0.78] }, head };
 }
 
 const LION = buildLion();
+const HEAD = LION.head;
+/**
+ * Body and head overlap by twice this at the join: both lie on the same
+ * surface and shade from the same field, so the band is invisible, where an
+ * exact cut left a hairline crack between the two tessellations.
+ */
+const HEAD_OVERLAP = 0.015;
 
 /** The lion alone. */
 export function lionSdf(x: number, y: number, z: number): number {
@@ -234,6 +251,15 @@ export function lionSdf(x: number, y: number, z: number): number {
     else d = smax(d, -v, -op.k);
   }
   return d;
+}
+
+/** The lion minus the head sphere (baked at the body's resolution). */
+export function lionBodySdf(x: number, y: number, z: number): number {
+  return Math.max(lionSdf(x, y, z), HEAD.r - HEAD_OVERLAP - Math.hypot(x - HEAD.c[0], y - HEAD.c[1], z - HEAD.c[2]));
+}
+/** The head sphere's share of the lion (baked finely: eyes, mouth, nose). */
+export function lionHeadSdf(x: number, y: number, z: number): number {
+  return Math.max(lionSdf(x, y, z), Math.hypot(x - HEAD.c[0], y - HEAD.c[1], z - HEAD.c[2]) - HEAD.r - HEAD_OVERLAP);
 }
 
 // ---------------------------------------------------------------- the block
@@ -275,6 +301,10 @@ function sceneSdf(x: number, y: number, z: number): number {
 
 export const SCULPT_BOXES = {
   lion: LION.box,
+  head: {
+    min: [HEAD.c[0] - HEAD.r - 0.04, HEAD.c[1] - HEAD.r - 0.04, HEAD.c[2] - HEAD.r - 0.04] as V3,
+    max: [HEAD.c[0] + HEAD.r + 0.04, HEAD.c[1] + HEAD.r + 0.04, HEAD.c[2] + HEAD.r + 0.04] as V3,
+  },
   block: {
     min: [BLOCK.x0 - 0.06, baseTop(BLOCK.x1) - 0.08, -BLOCK.halfDepth - 0.06] as V3,
     max: [BLOCK.x1 + 0.06, blockTop(BLOCK.x0) + 0.1, BLOCK.halfDepth + 0.06] as V3,
@@ -305,8 +335,10 @@ function gradient(f: Sdf, x: number, y: number, z: number, out: number[]): void 
 /**
  * Surface nets over a regular grid: one vertex per cell the surface crosses
  * (projected onto the surface along the gradient), one quad per crossed edge.
+ * Normals come from `shade` (default `f`): a mesh cut out of a larger field
+ * shades from the whole field, so neighbouring pieces meet without a seam.
  */
-export function meshSdf(f: Sdf, box: { min: V3; max: V3 }, cell: number): SculptMesh {
+export function meshSdf(f: Sdf, box: { min: V3; max: V3 }, cell: number, shade: Sdf = f): SculptMesh {
   const nx = Math.ceil((box.max[0] - box.min[0]) / cell) + 1;
   const ny = Math.ceil((box.max[1] - box.min[1]) / cell) + 1;
   const nz = Math.ceil((box.max[2] - box.min[2]) / cell) + 1;
@@ -354,7 +386,7 @@ export function meshSdf(f: Sdf, box: { min: V3; max: V3 }, cell: number): Sculpt
           y -= g[1]! * step;
           z -= g[2]! * step;
         }
-        gradient(f, x, y, z, g);
+        gradient(shade, x, y, z, g);
         cellVert[cid(i, j, k)] = pos.length / 3;
         pos.push(x, y, z);
         nrm.push(g[0]!, g[1]!, g[2]!);
@@ -395,7 +427,7 @@ export function meshSdf(f: Sdf, box: { min: V3; max: V3 }, cell: number): Sculpt
   // Ambient occlusion from the whole shrine's field.
   const vcount = pos.length / 3;
   const ao = new Float32Array(vcount);
-  const H = [0.015, 0.04, 0.09, 0.17, 0.3];
+  const H = [0.006, 0.015, 0.04, 0.09, 0.17, 0.3];
   for (let v = 0; v < vcount; v++) {
     const x = pos[v * 3]!, y = pos[v * 3 + 1]!, z = pos[v * 3 + 2]!;
     const gx = nrm[v * 3]!, gy = nrm[v * 3 + 1]!, gz = nrm[v * 3 + 2]!;
