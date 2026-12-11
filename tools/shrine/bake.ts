@@ -9,7 +9,7 @@ import { blockSdf, encodeSculpt, lionBodySdf, lionHeadSdf, lionSdf, meshSdf, SCU
 
 const LION_CELL = Number(process.env.LION_CELL ?? 0.024);
 const BLOCK_CELL = Number(process.env.BLOCK_CELL ?? 0.04);
-const HEAD_CELL = Number(process.env.HEAD_CELL ?? 0.011);
+const HEAD_CELL = Number(process.env.HEAD_CELL ?? 0.009);
 
 const t0 = performance.now();
 // Body and head share the whole lion's normals, so the join does not show.

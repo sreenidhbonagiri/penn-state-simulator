@@ -33,7 +33,7 @@ describe('Nittany Lion Shrine', () => {
 
   it('sculpts the lion standing on its block', () => {
     // Paw on the block's high end, chest above it, open air above the back.
-    expect(lionSdf(-2.02, blockTop(-2.02) + 0.06, -0.02)).toBeLessThan(0);
+    expect(lionSdf(-1.98, blockTop(-1.98) + 0.06, 0.16)).toBeLessThan(0);
     expect(lionSdf(-0.78, blockTop(-0.9) + 0.72, 0)).toBeLessThan(0);
     expect(lionSdf(0, blockTop(-0.9) + 2, 0)).toBeGreaterThan(0);
     expect(blockSdf(0, blockTop(0) - 0.3, 0)).toBeLessThan(0);

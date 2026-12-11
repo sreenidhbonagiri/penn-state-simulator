@@ -31,16 +31,17 @@ const ALONG: [number, number] = [0.887, -0.463];
 const FRONT: [number, number] = [0.463, 0.887];
 
 /** Flagstone courses: thickness range (m). */
-const COURSE = { min: 0.11, max: 0.22 } as const;
+const COURSE = { min: 0.2, max: 0.34 } as const;
 /** Baked sculpture (lion and block), local frame. */
 export const SCULPTURE_URL = '/data/shrine-lion.bin';
 
 /** Warm buff limestone (photos: tan in shade, pale pink-cream in sun). */
 const LIMESTONE = 0xd8c5ac;
-const GRAVEL = 0x8f877b;
+const GRAVEL = 0x76624f; // dark brown pea gravel (photos)
 const BOULDER = 0xb9a68d;
 /** Flagstone: blue-grey, buff, pinkish brown and pale tan (photos). */
-const FLAGSTONE = [0x8d8e8b, 0x9a9690, 0xc8b8a0, 0xb49a88, 0xa38a76, 0xd2c4ae, 0x7f7f7c, 0xbcae98];
+// Thick sandstone slabs: blue-grey and buff, a few warmer (photos).
+const FLAGSTONE = [0x8a8f93, 0x979b9d, 0xc6b79e, 0xbcab90, 0xa69a88, 0xcfc2a9, 0x7c8185, 0xb2a48e];
 
 export interface ShrineResult {
   group: THREE.Group;

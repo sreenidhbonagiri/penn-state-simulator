@@ -16,9 +16,9 @@
 // ---------------------------------------------------------------- layout
 
 /** Flagstone wall under the block (built at runtime). */
-export const BASE = { x0: -2.6, x1: 2.4, halfDepth: 1.15, headTop: 1.0, tailTop: 0.42 } as const;
+export const BASE = { x0: -2.6, x1: 2.4, halfDepth: 1.15, headTop: 1.0, tailTop: 0.5 } as const;
 /** The limestone block the lion is carved on. */
-export const BLOCK = { x0: -2.3, x1: 2.1, halfDepth: 0.8, headThick: 0.78, tailThick: 0.5 } as const;
+export const BLOCK = { x0: -2.3, x1: 2.1, halfDepth: 0.8, headThick: 0.7, tailThick: 0.6 } as const;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Top of the flagstone wall (= bottom of the block) along the lion. */
@@ -123,34 +123,38 @@ interface Op {
   k: number;
 }
 
+/** The head's face frame, for tools and tests. */
+export let headFrame: { hc: V3; F: V3; U: V3; S: V3; HS: number } | undefined;
+
 function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: number } } {
   const ops: Op[] = [];
   const add = (f: Sdf, k: number) => ops.push({ f, k });
   const carve = (f: Sdf, k: number) => ops.push({ f, k: -k });
 
   // --- torso: deep chest, high shoulder blades, tucked belly, big haunches
-  add(ellipsoid(w(-0.78, 0.72, 0), [0.6, 0.47, 0.39], pitched(0.12)), 0);
-  add(cone(w(-0.45, 0.84, 0), w(0.55, 0.93, 0), 0.41, 0.31), 0.16);
-  add(ellipsoid(w(0.95, 0.96, 0), [0.47, 0.41, 0.37], pitched(-0.15)), 0.18);
-  // Back line: a long low ridge over the spine so the top reads straight.
-  add(cone(w(-0.95, 1.05, 0), w(1.05, 1.15, 0), 0.17, 0.2), 0.14);
+  add(ellipsoid(w(-0.78, 0.78, 0), [0.6, 0.45, 0.37], pitched(0.12)), 0);
+  add(cone(w(-0.45, 0.88, 0), w(0.55, 0.86, 0), 0.38, 0.26), 0.16);
+  add(ellipsoid(w(0.95, 0.78, 0), [0.45, 0.39, 0.35], pitched(-0.15)), 0.18);
+  // Back line: a long low ridge over the spine, sloping down from the shoulders
+  // to the haunches about as steeply as the block top beneath (side photo).
+  add(cone(w(-0.95, 1.05, 0), w(1.05, 0.93, 0), 0.17, 0.2), 0.14);
   for (const s of [1, -1]) {
     // Shoulder blades standing up over the back.
     add(ellipsoid(w(-0.95, 1.1, s * 0.19), [0.36, 0.2, 0.14], pitched(0.45)), 0.1);
     // Deltoid / triceps mass over the forelegs.
     add(ellipsoid(w(-0.82, 0.62, s * 0.27), [0.3, 0.36, 0.15], pitched(-0.25)), 0.09);
     // Ribcage flank.
-    add(ellipsoid(w(-0.3, 0.8, s * 0.2), [0.42, 0.33, 0.2], pitched(0.05)), 0.12);
+    add(ellipsoid(w(-0.3, 0.76, s * 0.2), [0.42, 0.33, 0.2], pitched(0.12)), 0.12);
   }
 
   // --- neck and head: low and forward, face turned toward the plaza.
   // Proportions measured off the reference photo (face seen nearly square on),
   // in metres for a face 0.56 m across at the cheeks, then sized by HS.
-  add(cone(w(-1.05, 0.88, 0.01), w(-1.6, 0.74, 0.14), 0.37, 0.3), 0.12);
+  add(cone(w(-1.05, 0.9, 0.01), w(-1.6, 0.8, 0.14), 0.37, 0.3), 0.12);
   const turn = 0.85; // face turned this far from the body axis toward the plaza
   const dip = 0.26; // and pitched this far down: the head is lowered over the paw
-  const HS = 1.15;
-  const hc = w(-1.8, 0.76, 0.22);
+  const HS = 1.12;
+  const hc = w(-1.76, 0.8, 0.2);
   // Face frame: F out of the face, U up the face, S across it (the lion's left).
   const F: V3 = [-Math.cos(turn) * Math.cos(dip), -Math.sin(dip), Math.sin(turn) * Math.cos(dip)];
   const S: V3 = [Math.sin(turn), 0, Math.cos(turn)];
@@ -164,70 +168,49 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
   const ax: [V3, V3, V3] = [F, U, S];
   const H = (g: Sdf): Sdf => scaled(g, hc, HS);
   const ell = (c: V3, r: V3) => H(ellipsoid(c, r, ax));
-  const dot3 = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const norm3 = (a: V3): V3 => {
-    const l = Math.hypot(a[0], a[1], a[2]);
-    return [a[0] / l, a[1] / l, a[2] / l];
-  };
-  /** A torus round the face's forward axis: centre c, ring radius R, tube r. */
-  const ring = (c: V3, R: number, r: number): Sdf => (x, y, z) => {
-    const d: V3 = [x - c[0], y - c[1], z - c[2]];
-    const a = dot3(d, F);
-    const rad = Math.sqrt(Math.max(0, d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - a * a));
-    return Math.hypot(rad - R, a) - r;
-  };
-  /** Shave everything beyond the plane through p (normal n), within radius rad of q. */
-  const facet = (p: V3, n: V3, q: V3, rad: number): void => {
-    carve(H((x, y, z) => smax(-dot3([x - p[0], y - p[1], z - p[2]], n), Math.hypot(x - q[0], y - q[1], z - q[2]) - rad, 0.06)), 0.012);
-  };
 
-  // Skull: a round dome; broad flat forehead; full cheeks and jowls.
-  add(ell(hc, [0.23, 0.24, 0.25]), 0.12);
-  add(ell(P(0.1, 0.15, 0), [0.13, 0.1, 0.19]), 0.06); // forehead
-  for (const s of [1, -1]) add(ell(P(0.04, -0.08, s * 0.16), [0.15, 0.16, 0.12]), 0.1); // cheeks
-  for (const s of [1, -1]) add(ell(P(0.08, -0.18, s * 0.11), [0.12, 0.11, 0.1]), 0.09); // jowls
+  // One carved mass, modelled on the side profile and the near-frontal photo:
+  // a skull longer than it is tall, a straight slope from forehead to nose, a
+  // broad muzzle standing well forward, and smooth broad cheeks. Every part
+  // blends wide into the last so it reads as one block of stone.
+  add(ell(P(-0.02, 0.02, 0), [0.24, 0.2, 0.2]), 0.12); // cranium
+  add(ell(P(0.1, 0.1, 0), [0.15, 0.075, 0.15]), 0.09); // flat forehead
+  add(ell(P(0.07, -0.07, 0), [0.19, 0.16, 0.235]), 0.1); // cheeks and jaw
+  add(ell(P(0.21, -0.12, 0), [0.13, 0.1, 0.11]), 0.08); // muzzle
+  add(H(cone(P(0.17, 0.08, 0), P(0.3, -0.06, 0), 0.048, 0.068)), 0.06); // bridge
 
-  // Cheek planes: shave a flat facet on the side and one on the front of each
-  // cheek, so the stone turns at a crisp edge instead of a round bulge.
+  // Nose: a broad pad at the end of the bridge, nostrils cut into its sides.
+  add(ell(P(0.315, -0.075, 0), [0.05, 0.048, 0.078]), 0.03);
+  for (const s of [1, -1]) carve(ell(P(0.355, -0.112, s * 0.042), [0.011, 0.007, 0.016]), 0.007); // nostril slits
+  // Groove from nose to lip, the whisker pads either side, a shallow mouth line.
+  carve(ell(P(0.325, -0.145, 0), [0.03, 0.042, 0.007]), 0.005);
+  for (const s of [1, -1]) add(ell(P(0.28, -0.155, s * 0.048), [0.05, 0.045, 0.052]), 0.045);
+  carve(ell(P(0.295, -0.2, 0), [0.022, 0.016, 0.065]), 0.016);
+  add(ell(P(0.2, -0.235, 0), [0.075, 0.04, 0.068]), 0.05); // chin
+
+  // Brow: a ridge over each eye running down into the bridge.
+  for (const s of [1, -1]) add(H(cone(P(0.235, 0.09, s * 0.04), P(0.18, 0.095, s * 0.18), 0.034, 0.034)), 0.05);
+  // Eyes: a convex ball flush with the face under the brow; the lid line is the
+  // narrow groove round it (wider than a bake cell, so it carves cleanly).
   for (const s of [1, -1]) {
-    facet(P(0.04, -0.1, s * 0.255), [S[0] * s, S[1] * s, S[2] * s], P(0.04, -0.1, s * 0.2), 0.15);
-    const nf = norm3([F[0] * 0.62 + S[0] * s * 0.78 - U[0] * 0.1, F[1] * 0.62 + S[1] * s * 0.78 - U[1] * 0.1, F[2] * 0.62 + S[2] * s * 0.78 - U[2] * 0.1]);
-    facet(P(0.155, -0.12, s * 0.19), nf, P(0.13, -0.13, s * 0.17), 0.1);
+    const e = P(0.205, 0.025, s * 0.118);
+    carve(ell(e, [0.07, 0.054, 0.066]), 0.008);
+    add(ell([e[0] - F[0] * 0.008, e[1] - F[1] * 0.008, e[2] - F[2] * 0.008], [0.055, 0.04, 0.05]), 0.006);
   }
 
-  // Brow: a heavy arch over each eye, inner ends dipping to the bridge (a slight frown).
+  // Ears: upright and rounded, set back on the skull and grown out of it.
   for (const s of [1, -1]) {
-    add(H(cone(P(0.19, 0.1, s * 0.05), P(0.155, 0.135, s * 0.19), 0.042, 0.045)), 0.07);
-  }
-  // Nose: a broad straight bridge widening down to a big rounded nose.
-  add(H(cone(P(0.21, 0.08, 0), P(0.285, -0.075, 0), 0.08, 0.095)), 0.05);
-  add(ell(P(0.305, -0.11, 0), [0.06, 0.055, 0.1]), 0.03); // nose pad
-  carve(H(sphere(P(0.35, -0.14, 0), 0.012)), 0.008); // notch under the nose
-
-  // Muzzle: the cat's "w" of whisker pads round a groove, lips parted on the tongue.
-  for (const s of [1, -1]) add(ell(P(0.23, -0.2, s * 0.062), [0.055, 0.05, 0.065]), 0.045);
-  carve(ell(P(0.29, -0.2, 0), [0.03, 0.05, 0.008]), 0.004); // philtrum
-  carve(ell(P(0.235, -0.255, 0), [0.05, 0.008, 0.095]), 0.003); // lip line
-  carve(ell(P(0.225, -0.262, 0), [0.04, 0.014, 0.04]), 0.003); // parted lips
-  add(ell(P(0.235, -0.27, 0), [0.022, 0.012, 0.024]), 0.003); // tongue tip
-  add(ell(P(0.15, -0.3, 0), [0.07, 0.045, 0.07]), 0.035); // chin
-
-  // Eyes: large, round and bulging, wide set, each in a carved ring.
-  for (const s of [1, -1]) {
-    // The ball sits forward of the ring's centre, so it bulges out of the socket.
-    carve(H(sphere(P(0.2, 0.035, s * 0.12), 0.064)), 0.008);
-    add(H(sphere(P(0.205, 0.035, s * 0.12), 0.05)), 0.006);
-    // Lid outline: a fine raised rim round the ball, heavier along the upper lid.
-    const lc = P(0.235, 0.035, s * 0.12);
-    add(H(ring(lc, 0.053, 0.012)), 0.006);
-    add(H((x, y, z) => smax(ring(lc, 0.055, 0.017)(x, y, z), 0.01 - dot3([x - lc[0], y - lc[1], z - lc[2]], U), 0.02)), 0.008);
-  }
-
-  // Ears: big, upright and rounded, high on the sides of the dome, cupped forward.
-  for (const s of [1, -1]) {
-    const lean: [V3, V3, V3] = [F, [U[0] * 0.94 + S[0] * 0.34 * s, U[1] * 0.94 + S[1] * 0.34 * s, U[2] * 0.94 + S[2] * 0.34 * s], [S[0] * 0.94 - U[0] * 0.34 * s, S[1] * 0.94 - U[1] * 0.34 * s, S[2] * 0.94 - U[2] * 0.34 * s]];
-    add(H(ellipsoid(P(-0.02, 0.23, s * 0.2), [0.04, 0.09, 0.08], lean)), 0.03);
-    carve(H(ellipsoid(P(0.015, 0.235, s * 0.2), [0.02, 0.062, 0.052], lean)), 0.008);
+    const lean: [V3, V3, V3] = [F, [U[0] * 0.95 + S[0] * 0.3 * s, U[1] * 0.95 + S[1] * 0.3 * s, U[2] * 0.95 + S[2] * 0.3 * s], [S[0] * 0.95 - U[0] * 0.3 * s, S[1] * 0.95 - U[1] * 0.3 * s, S[2] * 0.95 - U[2] * 0.3 * s]];
+    // A rounded triangle: a tapering cone flattened front to back.
+    const up: V3 = lean[1];
+    const base = P(-0.06, 0.14, s * 0.15);
+    const tip: V3 = [base[0] + up[0] * 0.16, base[1] + up[1] * 0.16, base[2] + up[2] * 0.16];
+    const slab = (g: Sdf, c: V3, t: number): Sdf => (x, y, z) =>
+      smax(g(x, y, z), Math.abs((x - c[0]) * F[0] + (y - c[1]) * F[1] + (z - c[2]) * F[2]) - t, 0.02);
+    add(H(slab(cone(base, tip, 0.085, 0.03), base, 0.035)), 0.05);
+    const cb: V3 = [base[0] + F[0] * 0.04 + up[0] * 0.04, base[1] + F[1] * 0.04 + up[1] * 0.04, base[2] + F[2] * 0.04 + up[2] * 0.04];
+    const ct: V3 = [tip[0] + F[0] * 0.03 - up[0] * 0.02, tip[1] + F[1] * 0.03 - up[1] * 0.02, tip[2] + F[2] * 0.03 - up[2] * 0.02];
+    carve(H(cone(cb, ct, 0.055, 0.015)), 0.012);
   }
 
   // --- forelegs. Near (plaza side): planted under the shoulder, slightly ahead.
@@ -235,13 +218,13 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
   add(cone(at(-0.7, 0.4, 0.33), at(-0.96, 0.12, 0.36), 0.155, 0.12), 0.05);
   paw(at(-1.02, 0.065, 0.37), 0.19, 0.075, 0.14, -1);
   // Far: reaching forward, the paw resting over the high end of the block.
-  add(cone(w(-0.92, 0.74, -0.24), at(-1.25, 0.3, -0.17), 0.2, 0.155), 0.08);
-  add(cone(at(-1.25, 0.3, -0.17), at(-1.92, 0.14, -0.04), 0.145, 0.115), 0.05);
-  paw(at(-2.02, 0.08, -0.02), 0.22, 0.09, 0.16, -1);
+  add(cone(w(-0.92, 0.74, -0.24), at(-1.3, 0.32, -0.1), 0.2, 0.155), 0.08);
+  add(cone(at(-1.3, 0.32, -0.1), at(-1.86, 0.15, 0.12), 0.145, 0.115), 0.05);
+  paw(at(-1.98, 0.085, 0.16), 0.22, 0.09, 0.16, -1);
 
   // --- hindquarters: thigh mass slanting down-forward, crouched hocks
   for (const s of [1, -1]) {
-    add(ellipsoid(w(0.82, 0.74, s * 0.25), [0.6, 0.52, 0.21], pitched(0.5)), 0.07);
+    add(ellipsoid(w(0.85, 0.62, s * 0.25), [0.56, 0.46, 0.2], pitched(0.5)), 0.07);
     const knee = at(0.42, 0.38, s * 0.31);
     const hock = at(1.28, 0.2, s * 0.33);
     add(cone(knee, hock, 0.17, 0.125), 0.06);
@@ -251,10 +234,10 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
 
   // --- tail: off the rump, down behind the haunch, tip curled forward on the block
   // Hugging the back of the thigh, wrapping toward the plaza side.
-  const tail: V3[] = [w(1.32, 0.92, 0), w(1.5, 0.7, 0.12), at(1.52, 0.45, 0.3), at(1.38, 0.2, 0.42), at(1.15, 0.08, 0.5), at(0.85, 0.07, 0.53)];
+  const tail: V3[] = [w(1.3, 0.74, 0), at(1.66, 0.6, 0.1), at(1.74, 0.32, 0.24), at(1.56, 0.1, 0.38), at(1.24, 0.065, 0.47), at(0.92, 0.065, 0.51)];
   for (let i = 0; i < tail.length - 1; i++) {
-    const r0 = lerp(0.115, 0.075, i / (tail.length - 1));
-    const r1 = lerp(0.115, 0.075, (i + 1) / (tail.length - 1));
+    const r0 = lerp(0.135, 0.085, i / (tail.length - 1));
+    const r1 = lerp(0.135, 0.085, (i + 1) / (tail.length - 1));
     add(cone(tail[i]!, tail[i + 1]!, r0, r1), i === 0 ? 0.08 : 0.035);
   }
 
@@ -270,6 +253,7 @@ function buildLion(): { ops: Op[]; box: { min: V3; max: V3 }; head: { c: V3; r: 
 
   // The head is baked finer than the body: everything within this sphere.
   const head = { c: P(0.06, -0.03, 0), r: 0.5 };
+  headFrame = { hc, F, U, S, HS };
   return { ops, box: { min: [-2.45, blockTop(2.2) - 0.06, -0.62], max: [2.15, T0 + 1.42, 0.78] }, head };
 }
 
@@ -312,7 +296,7 @@ const BOT_SLOPE = (baseTop(BLOCK.x1) - baseTop(BLOCK.x0)) / (BLOCK.x1 - BLOCK.x0
 export function blockSdf(x: number, y: number, z: number): number {
   const hw = BLOCK.halfDepth;
   // A gently crowned top, higher along the middle.
-  const top = blockTop(x) + 0.05 * (1 - Math.min(1, (z / hw) ** 2));
+  const top = blockTop(x) + 0.02 * (1 - Math.min(1, (z / hw) ** 2));
   const dx = Math.max(BLOCK.x0 - x, x - BLOCK.x1);
   const dz = Math.abs(z) - hw;
   const dTop = (y - top) / Math.sqrt(1 + TOP_SLOPE * TOP_SLOPE);
@@ -321,14 +305,15 @@ export function blockSdf(x: number, y: number, z: number): number {
   const ox = Math.max(dx, 0), oy = Math.max(dy, 0), oz = Math.max(dz, 0);
   let d = Math.hypot(ox, oy, oz) + Math.min(Math.max(dx, dy, dz), 0);
   // Long top edges chamfered; the head end bevelled steeply (photos).
-  d = smax(d, (Math.abs(z) - hw + 0.13 + (y - top)) / Math.SQRT2, 0.05);
-  d = smax(d, (BLOCK.x0 - x + 0.24 + (y - top)) / Math.SQRT2, 0.06);
-  d = smax(d, (x - BLOCK.x1 + 0.1 + (y - top)) / Math.SQRT2, 0.04);
+  d = smax(d, (Math.abs(z) - hw + 0.13 + (y - top)) / Math.SQRT2, 0.02);
+  d = smax(d, (BLOCK.x0 - x + 0.24 + (y - top)) / Math.SQRT2, 0.025);
+  d = smax(d, (x - BLOCK.x1 + 0.1 + (y - top)) / Math.SQRT2, 0.02);
   // Chisel: coarse pitting on the sides, a softer undulation on top.
   const nearTop = Math.min(1, Math.max(0, (y - top + 0.14) / 0.12));
-  const amp = lerp(1, 0.3, nearTop);
-  const rough = (noise3(x * 7.3, y * 7.3, z * 7.3) - 0.5) * 0.045 + (noise3(x * 19, y * 19, z * 19) - 0.5) * 0.016;
-  return d + rough * amp;
+  const amp = lerp(1, 0.12, nearTop);
+  // Pitting: dents only (the stone was chiselled away), coarse and fine.
+  const pit = Math.max(0, noise3(x * 6.1, y * 6.1, z * 6.1) - 0.45) * 0.09 + Math.max(0, noise3(x * 17, y * 17, z * 17) - 0.5) * 0.03;
+  return d + pit * amp + (noise3(x * 31, y * 31, z * 31) - 0.5) * 0.004;
 }
 
 /** Everything nearby, for ambient occlusion: lion, block, wall and ground. */
