@@ -907,8 +907,9 @@ function createFlatCapGeometry(ring: number[][], y: number): THREE.BufferGeometr
     const a = contour[i0!]!;
     let b = contour[i1!]!;
     let c = contour[i2!]!;
-    // +Y normal ⇔ (c - a) × (b - a) has positive Y in XZ.
-    const ny = (c.y - a.y) * (b.x - a.x) - (c.x - a.x) * (b.y - a.y);
+    // Face up: three.js normals are (b - a) × (c - a); with points in XZ its
+    // Y component is (b.z - a.z)(c.x - a.x) - (b.x - a.x)(c.z - a.z).
+    const ny = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
     if (ny < 0) [b, c] = [c, b];
     pos.push(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y);
   }
