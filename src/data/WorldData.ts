@@ -84,7 +84,13 @@ export interface WorldLandmark {
   z: number;
 }
 
+export type PitchedRoof = [
+  finish: 'dormers' | 'slate' | 'copper' | 'shingle' | 'metal' | 'glass',
+  rise: number, xyz: number[], indices: number[],
+];
+
 export interface WorldData {
+  pitchedRoofs?: Record<string, PitchedRoof>;
   version: number;
   generatedAt: string;
   region: {

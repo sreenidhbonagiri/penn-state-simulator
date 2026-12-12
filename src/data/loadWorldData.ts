@@ -154,7 +154,8 @@ export async function loadWorldData(url = '/data/world.json'): Promise<WorldData
   }
   try {
     const roof = await roofReq;
-    const parsed = roof?.ok ? ((await roof.json()) as { buildings?: WorldData['roofDetails'] }) : null;
+    const parsed = roof?.ok ? ((await roof.json()) as { buildings?: WorldData['roofDetails']; pitches?: WorldData['pitchedRoofs'] }) : null;
+    if (parsed?.pitches && typeof parsed.pitches === 'object') data.pitchedRoofs = parsed.pitches;
     if (parsed?.buildings && typeof parsed.buildings === 'object') data.roofDetails = parsed.buildings;
   } catch {
     // Optional: OPP rooftop equipment.

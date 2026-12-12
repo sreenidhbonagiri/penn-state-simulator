@@ -17,7 +17,7 @@ import type { WorldPathLike } from '../../../data/WorldData';
  * The assemblies are visual only; collision stays on the footprint.
  */
 
-export type EntranceKind = 'classic' | 'modern' | 'fanlight' | 'lab' | 'portico';
+export type EntranceKind = 'classic' | 'modern' | 'fanlight' | 'lab' | 'portico' | 'colonnade';
 
 export interface EntranceSpec {
   x: number;
@@ -73,15 +73,36 @@ export function isEntranceBay(id: FacadeArchetypeId, x: number, z: number): bool
   return Math.hypot(x - center.x, z - center.z) < 0.5;
 }
 
-export function buildingEntrances(id: FacadeArchetypeId, ring: number[][], ends: readonly PathEnd[]) {
-  const classic = ['mcallister', 'old_botany', 'georgian_brick', 'limestone_hall', 'midcentury_brick',
+// Mapped approaches to the columned fronts. Give the principal doors
+// priority over rear service walks without increasing the entrance cap.
+const PORTALS = new Map<string, PathEnd>([
+  ['Carnegie Building', { x: -162.01, z: -16.49 }],
+  ['Burrowes Building', { x: -193.93, z: -157.04 }],
+  ['Sparks Building', { x: -216.92, z: -26.72 }],
+  ['Sackett Building', { x: -3.78, z: 194.89 }],
+  ['Willard Building', { x: -90.65, z: 90.35 }],
+  ['Henderson Building', { x: 112.52, z: -41.99 }],
+]);
+
+export function buildingEntrances(id: FacadeArchetypeId, ring: number[][], ends: readonly PathEnd[], name?: string | null) {
+  const classic = ['west_hall', 'classical', 'mcallister', 'old_botany', 'georgian_brick', 'limestone_hall', 'midcentury_brick',
     'midcentury_plain', 'buff_brick', 'residential'].includes(id);
-  const front = FRONTAGES[id];
-  const specs = planEntrances(ring, front ? [...front, ...ends] : ends, id === 'mcallister' ? 3.8 : MIN_WALL);
+  if (id === 'auditorium') {
+    // Three paired doors across the 17 m entrance facing the Mall.
+    const main = planEntrances(ring, [{ x: -92.16, z: 4.27 }])[0];
+    if (!main) return [];
+    return [-4.8, 0, 4.8].map(t => ({
+      spec: { ...main, x: main.x + t * main.dirX, z: main.z + t * main.dirZ },
+      kind: 'lab' as const,
+    }));
+  }
+  const portal = name ? PORTALS.get(name) : undefined;
+  const front = portal ? [portal] : FRONTAGES[id];
+  const specs = planEntrances(ring, front ? [...front, ...ends] : ends, id === 'mcallister' || portal ? 3.8 : MIN_WALL);
   return specs.map((spec) => {
     let kind: EntranceKind = classic ? 'classic' : 'modern';
     if (front?.some(p => Math.hypot(p.x - spec.x, p.z - spec.z) < ENTRANCE_REACH)) {
-      kind = id === 'mcallister' ? 'fanlight' : id === 'osmond' ? 'lab' : 'portico';
+      kind = portal ? 'colonnade' : id === 'mcallister' ? 'fanlight' : id === 'osmond' ? 'lab' : 'portico';
     }
     return { spec, kind };
   });
@@ -251,7 +272,21 @@ export function buildEntrance(
     } else {
       box(3.04, 0.2, 0.5, 'stone', 0, 3, 0.25, true);
     }
-  } else if (kind === 'classic') {
+  } else if (kind === 'classic' || kind === 'colonnade') {
+    if (kind === 'colonnade') {
+      for (const x of [-3.65, -1.68, 1.68, 3.65]) {
+        const shaft = new THREE.CylinderGeometry(0.32, 0.4, 7.62, 10, 1, true);
+        paint(shaft, 'stone');
+        const column = new THREE.Mesh(shaft, mats.joinery);
+        column.position.set(x, 4.26, 0.63);
+        column.castShadow = column.receiveShadow = true;
+        root.add(column);
+        box(0.94, 0.62, 0.94, 'stone', x, 0.18, 0.63);
+        box(0.96, 0.38, 0.96, 'stone', x, 8.15, 0.63);
+      }
+      box(8.6, 0.72, 1.24, 'stone', 0, 8.7, 0.62, true);
+      box(9, 0.2, 1.5, 'stone', 0, 9.14, 0.75, true);
+    }
     // Paired panelled doors (with a centre stile) under a glazed transom.
     box(1.84, 2.6, 0.08, 'door', 0, 1.3, 0.04);
     box(0.06, 2.6, 0.1, 'stone', 0, 1.3, 0.06);

@@ -516,8 +516,9 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       } else if (fi < 0.5) {
         ws = sill + max(0.0, groundH - floorH) * 0.5;
       }
+      bool blindArch = (flags & 4096) != 0 && fi > 0.5;
       bool archHead = arches && fi < 0.5;
-      if (archHead) wh = rusticated ? 2.36 : 3.18;
+      if (archHead && winH < 4.0) wh = rusticated ? 2.36 : 3.18;
       if (grid && fi < 0.5) wh = 2.1;
       // Fit the window inside its own storey (tall windows on short floors).
       float fh = fi < 0.5 ? groundH : floorH;
@@ -547,12 +548,27 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
 
       // The arch remains on the masonry plane as the sash moves in parallax.
       float crown = 0.0;
-      if (archHead && colOk * rowOk > 0.5) {
+      if ((archHead || blindArch) && colOk * rowOk > 0.5) {
         float radius = ww * 0.5;
         crown = length(vec2(cx - radius, max(0.0, cy - wh + radius))) - radius;
         float aa = max(aaU, aaY);
         inWin *= 1.0 - smoothstep(-aa, aa, crown);
         col = mix(col, trimCol, fcBox(crown, 0.0, 0.18, aa) * smoothstep(-aaY, aaY, cy));
+      }
+      if (blindArch) {
+        col = mix(col, trimCol * 0.89, inWin);
+        inWin = 0.0;
+      }
+      // A pale pier on a bay boundary, or continuous recessed infill
+      // behind the sashes at Pollock. Keep the slab edge visible.
+      if ((flags & 1024) != 0) {
+        float pier = abs(fract(lu / bay + 0.5) - 0.5) * bay;
+        float limit = step(abs(u - runLen * 0.5), nCols * bay * 0.5 + 0.2) * step(0.5, nCols);
+        col = mix(col, trimCol, limit * (1.0 - smoothstep(0.115, 0.145 + aaU, pier)));
+      }
+      if ((flags & 2048) != 0 && yb > 0.6) {
+        float panel = fcBox(cx, -0.05, ww + 0.05, aaU) * colOk * step(0.29, y - rowBase);
+        col = mix(col, frameCol * 0.83, panel);
       }
       // Davey's dark infill joins pairs of windows into vertical strips.
       if (spandrel && (fi == 1.0 || fi == 3.0)) {

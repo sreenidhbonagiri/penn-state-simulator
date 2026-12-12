@@ -180,24 +180,43 @@ export function buildFacadeWalls(
       const nz = -outward * dx;
       // Triangle (a0, b0, a1) faces (-dz, dx); flip when that is inward.
       const flip = nx * -dz + nz * dx < 0;
-      const corners: Array<[number, number, number, number]> = [
-        [a[0]!, bottomY, a[1]!, e.u0],
-        [b[0]!, bottomY, b[1]!, e.u0 + e.len],
-        [b[0]!, topY, b[1]!, e.u0 + e.len],
-        [a[0]!, topY, a[1]!, e.u0],
-      ];
-      // A negative sill reserves the ground row for the entrance without
-      // adding another vertex attribute or splitting a wall into meshes.
       const entrance = isEntranceBay(archetype.id, (a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2);
-      const order = flip ? [0, 3, 1, 1, 3, 2] : [0, 1, 3, 1, 2, 3];
-      for (const k of order) {
-        const c = corners[k]!;
-        pos.push(c[0], c[1], c[2]);
-        nor.push(nx, 0, nz);
-        col.push(wallColor.r, wallColor.g, wallColor.b);
-        fcA.push(layout.floorH, archetype.bay, archetype.winW, archetype.winH);
-        fcB.push(baseY, topY, c[3], e.runLen);
-        fcC.push(layout.groundH, entrance ? -archetype.sill : archetype.sill, seedOut, archIndex);
+      // Split a long wall into brick / stair glazing / brick in the same
+      // buffer. Window pitch and blinds restart at each reveal. No extra
+      // plane over the masonry, no additional material or draw.
+      const stair = archetype.stairWidth ?? 0;
+      const fullGlass = ring === footprint.outer && e.len > 2.5 && archetype.glassEdges?.includes(e.index);
+      // Only Schwab's portico carries the three tall arches. Side walls
+      // have smaller openings and the corner returns stay solid.
+      const side = archetype.id === 'auditorium' && e.index !== 7 && e.index !== 19;
+      const wall = side ? FACADE_ARCHETYPES.limestone_hall : archetype;
+      const split = stair > 0 && e.len >= Math.max(28, stair * 4) && e.runLen === e.len && ring === footprint.outer;
+      const left = (e.len - stair) * 0.5;
+      const right = left + stair;
+      const draw = (start: number, end: number, glazed: boolean) => {
+        const arch = glazed ? FACADE_ARCHETYPES.modern_glass : wall;
+        const ai = arch === archetype ? archIndex : ARCHETYPE_ORDER.indexOf(arch.id);
+        const length = split ? end - start : e.runLen;
+        const u = split ? 0 : e.u0;
+        const width = glazed ? (length - 1.2) / Math.max(1, Math.round((length - 1.2) / 1.45)) : arch.bay;
+        for (const k of flip ? [0, 3, 1, 1, 3, 2] : [0, 1, 3, 1, 2, 3]) {
+          const t = k === 0 || k === 3 ? start : end;
+          pos.push(a[0]! + t * dx, k < 2 ? bottomY : topY, a[1]! + t * dz);
+          nor.push(nx, 0, nz);
+          if (glazed) col.push(0.11, 0.15, 0.16);
+          else col.push(wallColor.r, wallColor.g, wallColor.b);
+          fcA.push(side ? 4.6 : layout.floorH, width, glazed ? width - 0.07 : arch.winW, glazed ? layout.floorH - 0.65 : arch.winH);
+          fcB.push(baseY, topY, u + t - start, length);
+          // A negative sill reserves the ground row for the entrance.
+          fcC.push(side ? 5.5 : layout.groundH, entrance ? -arch.sill : arch.sill, seedOut, ai);
+        }
+      };
+      if (split) {
+        draw(0, left, false);
+        draw(left, right, true);
+        draw(right, e.len, false);
+      } else {
+        draw(0, e.len, !!fullGlass);
       }
     }
   }

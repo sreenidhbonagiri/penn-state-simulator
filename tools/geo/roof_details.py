@@ -35,6 +35,7 @@ from shapely.strtree import STRtree
 
 from .config import CACHE_DIR, PUBLIC_DATA_DIR, load_config
 from .project import LocalProjector
+from .pitched_roofs import pitched_roofs
 
 EDGE_CLEAR = 0.6  # metres a face must keep from its building outline
 MAX_SHARE = 0.35  # of the host roof
@@ -150,6 +151,7 @@ def bake(region_id: str) -> dict[str, Any]:
     out = {
         "source": "Penn State OPP roof detail lines (PSU_Campus MapServer layer 13) via PASDA; heights by footprint size",
         "buildings": result,
+        "pitches": pitched_roofs(world["buildings"] + gis.get("buildings", [])),
     }
     path = PUBLIC_DATA_DIR / "roof-details.json"
     path.write_text(json.dumps(out, separators=(",", ":")))

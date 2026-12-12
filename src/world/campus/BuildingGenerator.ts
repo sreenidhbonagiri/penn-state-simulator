@@ -39,6 +39,7 @@ import {
   createWindowSillInstances,
   type FacadeWindowSpec,
 } from './architecture/FacadeGenerator';
+import { campusRoof } from './architecture/CampusRoofs';
 import { pollockRoof } from './architecture/PollockRoofs';
 import { createRoofMesh } from './architecture/RoofGenerator';
 import { buildParapet } from './architecture/Parapet';
@@ -50,7 +51,6 @@ import {
   createOldMainLandmark,
   isOldMainReplacedBuilding,
 } from './landmarks/OldMain';
-import { createStyledLandmarkBuilding } from './landmarks/SecondaryLandmarks';
 import { createHubLandmark } from './landmarks/Hub';
 import { createCreameryLandmark } from './landmarks/Creamery';
 import { createBeaverStadiumLandmark } from './landmarks/BeaverStadium';
@@ -293,44 +293,14 @@ export function generateBuildings(
       }
     }
 
-    // Schwab: outline is suppressExtrusion; render outline as styled landmark, skip parts.
-    const schwabOutline = data.buildings.find((b) => b.id === 'w431238086');
-    if (schwabOutline && !replacedIds.has(schwabOutline.id)) {
-      const groundY = terrain.sampleFootprintBase(schwabOutline.footprint.outer);
-      let maxY = Number.NEGATIVE_INFINITY;
-      for (const p of schwabOutline.footprint.outer) {
-        maxY = Math.max(maxY, terrain.sample(p[0]!, p[1]!));
+    // Render Schwab as one stone shell, retaining the original part
+    // colliders and their clearances under the portico.
+    for (const part of data.buildings) {
+      if (part.parentId !== 'w431238086') continue;
+      replacedIds.add(part.id);
+      if (part.minHeight < PLAYER_CLEARANCE && footprintAreaApprox(part.footprint) >= 1) {
+        addCollision(part, collisionFootprints, collisionIds);
       }
-      const slopeSpan = Number.isFinite(maxY) ? Math.max(0, maxY - groundY) : 0;
-      const foundation = Math.min(
-        FOUNDATION_MAX,
-        Math.max(FOUNDATION_MIN, slopeSpan + 0.5),
-      );
-      const style = resolveBuildingStyle(schwabOutline);
-      const styled = createStyledLandmarkBuilding(
-        schwabOutline,
-        style,
-        groundY,
-        foundation,
-        archMats,
-      );
-      group.add(styled.group);
-      windowSpecs.push(...styled.windowSpecs);
-      triangleEstimate += styled.triangleEstimate;
-      renderedCount += 1;
-      replacedIds.add(schwabOutline.id);
-      for (const b of data.buildings) {
-        if (b.parentId === schwabOutline.id) {
-          replacedIds.add(b.id);
-          if ((b.minHeight ?? 0) < PLAYER_CLEARANCE && footprintAreaApprox(b.footprint) >= 1) {
-            addCollision(b, collisionFootprints, collisionIds);
-          }
-        }
-      }
-      const disposeStyled = styled.group.userData.disposeExtras as
-        | (() => void)
-        | undefined;
-      if (disposeStyled) disposers.push(disposeStyled);
     }
   }
 
@@ -441,7 +411,8 @@ export function generateBuildings(
       skipped.push({ id: building.id, reason: 'landmark_replaced' });
       continue;
     }
-    if (building.suppressExtrusion) {
+    const schwab = detailed && building.id === 'w431238086';
+    if (building.suppressExtrusion && !schwab) {
       skipped.push({ id: building.id, reason: 'suppressExtrusion' });
       continue;
     }
@@ -552,22 +523,6 @@ export function generateBuildings(
           | (() => void)
           | undefined;
         if (disposeStadium) disposers.push(disposeStadium);
-      } else if (landmarkKind === 'willard' || landmarkKind === 'schwab') {
-        const styled = createStyledLandmarkBuilding(
-          building,
-          style,
-          groundY,
-          foundation,
-          archMats,
-        );
-        group.add(styled.group);
-        windowSpecs.push(...styled.windowSpecs);
-        triangleEstimate += styled.triangleEstimate;
-        renderedCount += 1;
-        const disposeStyled = styled.group.userData.disposeExtras as
-          | (() => void)
-          | undefined;
-        if (disposeStyled) disposers.push(disposeStyled);
       } else {
         // Ordinary building: one shared façade shader draws every storey's
         // windows, the base course, floor bands and frieze from per-vertex
@@ -576,7 +531,8 @@ export function generateBuildings(
         const arch = facadeVariantFor(building, parent);
         // Parts share their building's seed so tone and blinds match.
         const seed = buildingSeed(parent?.id ?? building.id);
-        const roofStyle = roofStyleFor(building, arch);
+        const cap = data.pitchedRoofs?.[building.id];
+        const roofStyle = cap ? 'hipped' : roofStyleFor(building, arch);
         const roofMat =
           roofStyle === 'gabled'
             ? arch.id === 'greenhouse'
@@ -603,20 +559,25 @@ export function generateBuildings(
         const parapetLift = PARAPETS_ON && parapetH > 0 && building.heightSource === 'lidar' && !deck ? parapetH : 0;
         // The measured cap includes the attic. Split it at the eave.
         const pitched = arch.id === 'old_botany' || arch.id === 'mcallister';
-        const wallTopY = groundY + building.height + parapetLift - (pitched ? arch.roofRise : 0);
+        // The LiDAR height of a pitched roof samples mid-slope. Storey
+        // heights, in contrast, include no roof above the final ceiling.
+        const attic = cap && building.heightSource === 'lidar' ? Math.min(cap[1] / 2, building.height * 0.17) : 0;
+        const wallTopY = groundY + building.height + parapetLift - (pitched ? arch.roofRise : attic);
         const baseY = groundY + minHeight;
         const raised = minHeight >= PLAYER_CLEARANCE;
         const walls = buildFacadeWalls(building.footprint, {
           bottomY: raised ? baseY : groundY - foundation,
           // Set the window datum by the upper walk, not the lowest
           // courtyard vertex. The foundation still extends below grade.
-          baseY: arch.windowRows ? Math.max(baseY, maxY - 0.35) : baseY,
+          baseY: arch.campusDesign && !raised
+            ? baseY + Math.min(1.35, slopeSpan * 0.55)
+            : arch.windowRows ? Math.max(baseY, maxY - 0.35) : baseY,
           onGround: minHeight < 0.05,
           topY: wallTopY,
           archetype: arch,
           levels: building.levels,
           seed,
-          wallColor: arch.windowRows ? new THREE.Color(arch.wall) : wallColorFor({ ...arch, wall: ordinaryWallTone(arch, parent?.id ?? building.id) }, seed),
+          wallColor: arch.windowRows || arch.campusDesign ? new THREE.Color(arch.wall) : wallColorFor({ ...arch, wall: ordinaryWallTone(arch, parent?.id ?? building.id) }, seed),
         });
         if (!walls) {
           skipped.push({ id: building.id, reason: 'shape_failed' });
@@ -644,7 +605,7 @@ export function generateBuildings(
           if (units) mergePieces.push({ geometry: units, material: archMats.roofs.equipment, castShadow: true, receiveShadow: true, chunkKey: ck });
           roofGearCount += gear.length;
         }
-        if (!parapet) {
+        if (!parapet && !cap) {
           const lid = buildFootprintLid(building.footprint, wallTopY, 'up');
           if (lid) {
             mergePieces.push({ geometry: lid, material: roofMat, castShadow: true, receiveShadow: true, chunkKey: ck });
@@ -674,7 +635,9 @@ export function generateBuildings(
           }
         }
 
-        if (entranceMats && (arch.id === 'old_botany' || arch.id === 'mcallister')) {
+        if (entranceMats && cap) {
+          enqueueOrdinaryMesh(campusRoof(cap, building.footprint.outer, wallTopY, entranceMats.joinery), building.footprint.outer);
+        } else if (entranceMats && (arch.id === 'old_botany' || arch.id === 'mcallister')) {
           enqueueOrdinaryMesh(pollockRoof(arch.id, wallTopY, arch.roofRise, entranceMats.joinery), building.footprint.outer);
         } else {
           const roof = createRoofMesh(
@@ -688,7 +651,7 @@ export function generateBuildings(
 
         // Entrances where footways arrive (ground-level buildings only).
         if (entranceMats && !raised && building.height >= 4 && arch.id !== 'blank' && arch.id !== 'greenhouse') {
-          for (const { spec, kind } of buildingEntrances(arch.id, building.footprint.outer, pathEnds)) {
+          for (const { spec, kind } of buildingEntrances(arch.id, building.footprint.outer, pathEnds, building.name)) {
             const outside = terrain.sample(spec.x + spec.outX * 1.2, spec.z + spec.outZ * 1.2);
             const doorY = Math.max(baseY, outside);
             for (const mesh of buildEntrance(spec, kind, doorY, outside, entranceMats)) {
@@ -700,7 +663,7 @@ export function generateBuildings(
       }
     }
 
-    if (minHeight >= PLAYER_CLEARANCE) {
+    if (schwab || minHeight >= PLAYER_CLEARANCE) {
       continue;
     }
     addCollision(osmBuilding, collisionFootprints, collisionIds);
@@ -781,7 +744,7 @@ function ledgeRing(footprint: RingPolygon, amount: number): RingPolygon {
 
 /** OSM roof:shape first; else the archetype's roof on simple, low footprints. */
 function roofStyleFor(building: WorldBuilding, arch: FacadeArchetype): RoofStyleId {
-  if (arch.windowRows) return arch.roof;
+  if (arch.windowRows && !arch.campusDesign) return arch.roof;
   const shape = building.tags['roof:shape'];
   if (shape === 'gabled' || shape === 'hipped') return shape;
   if (shape === 'pyramidal') return 'hipped';

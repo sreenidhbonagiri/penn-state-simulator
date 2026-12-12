@@ -230,7 +230,7 @@ function pathRoadSolids(data: WorldData): PolygonFootprint[] {
 const HAND_BUILT_IDS = new Set<string>([
   ...Object.keys(LANDMARK_BUILDERS),
   ...Object.entries(BUILDING_STYLE_OVERRIDES)
-    .filter(([, o]) => o.landmark)
+    .filter(([, o]) => o.landmark && o.landmark !== 'schwab' && o.landmark !== 'willard')
     .map(([id]) => id),
 ]);
 
