@@ -39,11 +39,12 @@ import {
   createWindowSillInstances,
   type FacadeWindowSpec,
 } from './architecture/FacadeGenerator';
+import { pollockRoof } from './architecture/PollockRoofs';
 import { createRoofMesh } from './architecture/RoofGenerator';
 import { buildParapet } from './architecture/Parapet';
 import { buildRoofPrisms } from './architecture/RoofEquipment';
 import { DECK_PARAPET, isParkingDeck } from '../../data/campusCorrections';
-import { type EntranceMaterials, buildEntrance, collectPathEnds, createEntranceJoinery, planEntrances } from './architecture/Entrances';
+import { type EntranceMaterials, buildEntrance, collectPathEnds, createEntranceJoinery, buildingEntrances } from './architecture/Entrances';
 import {
   OLD_MAIN_FORECOURT_ID,
   createOldMainLandmark,
@@ -600,18 +601,22 @@ export function generateBuildings(
                 ? 0.6
                 : 0.9;
         const parapetLift = PARAPETS_ON && parapetH > 0 && building.heightSource === 'lidar' && !deck ? parapetH : 0;
-        const wallTopY = groundY + building.height + parapetLift;
+        // The measured cap includes the attic. Split it at the eave.
+        const pitched = arch.id === 'old_botany' || arch.id === 'mcallister';
+        const wallTopY = groundY + building.height + parapetLift - (pitched ? arch.roofRise : 0);
         const baseY = groundY + minHeight;
         const raised = minHeight >= PLAYER_CLEARANCE;
         const walls = buildFacadeWalls(building.footprint, {
           bottomY: raised ? baseY : groundY - foundation,
-          baseY,
+          // Set the window datum by the upper walk, not the lowest
+          // courtyard vertex. The foundation still extends below grade.
+          baseY: arch.windowRows ? Math.max(baseY, maxY - 0.35) : baseY,
           onGround: minHeight < 0.05,
           topY: wallTopY,
           archetype: arch,
           levels: building.levels,
           seed,
-          wallColor: wallColorFor({ ...arch, wall: ordinaryWallTone(arch, parent?.id ?? building.id) }, seed),
+          wallColor: arch.windowRows ? new THREE.Color(arch.wall) : wallColorFor({ ...arch, wall: ordinaryWallTone(arch, parent?.id ?? building.id) }, seed),
         });
         if (!walls) {
           skipped.push({ id: building.id, reason: 'shape_failed' });
@@ -669,22 +674,21 @@ export function generateBuildings(
           }
         }
 
-        const roof = createRoofMesh(
-          building.footprint,
-          { ...style, roofStyle, roofRise: arch.roofRise > 0 ? arch.roofRise : style.roofRise },
-          wallTopY,
-          roofMat,
-        );
-        if (roof.mesh) {
-          enqueueOrdinaryMesh(roof.mesh, building.footprint.outer);
+        if (entranceMats && (arch.id === 'old_botany' || arch.id === 'mcallister')) {
+          enqueueOrdinaryMesh(pollockRoof(arch.id, wallTopY, arch.roofRise, entranceMats.joinery), building.footprint.outer);
+        } else {
+          const roof = createRoofMesh(
+            building.footprint,
+            { ...style, roofStyle, roofRise: arch.roofRise > 0 ? arch.roofRise : style.roofRise },
+            wallTopY,
+            roofMat,
+          );
+          if (roof.mesh) enqueueOrdinaryMesh(roof.mesh, building.footprint.outer);
         }
 
         // Entrances where footways arrive (ground-level buildings only).
         if (entranceMats && !raised && building.height >= 4 && arch.id !== 'blank' && arch.id !== 'greenhouse') {
-          const kind = arch.id === 'georgian_brick' || arch.id === 'limestone_hall' || arch.id === 'midcentury_brick' || arch.id === 'midcentury_plain' || arch.id === 'buff_brick' || arch.id === 'residential'
-            ? 'classic'
-            : 'modern';
-          for (const spec of planEntrances(building.footprint.outer, pathEnds)) {
+          for (const { spec, kind } of buildingEntrances(arch.id, building.footprint.outer, pathEnds)) {
             const outside = terrain.sample(spec.x + spec.outX * 1.2, spec.z + spec.outZ * 1.2);
             const doorY = Math.max(baseY, outside);
             for (const mesh of buildEntrance(spec, kind, doorY, outside, entranceMats)) {
@@ -777,6 +781,7 @@ function ledgeRing(footprint: RingPolygon, amount: number): RingPolygon {
 
 /** OSM roof:shape first; else the archetype's roof on simple, low footprints. */
 function roofStyleFor(building: WorldBuilding, arch: FacadeArchetype): RoofStyleId {
+  if (arch.windowRows) return arch.roof;
   const shape = building.tags['roof:shape'];
   if (shape === 'gabled' || shape === 'hipped') return shape;
   if (shape === 'pyramidal') return 'hipped';

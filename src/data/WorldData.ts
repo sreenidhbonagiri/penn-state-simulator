@@ -196,6 +196,8 @@ export interface GisSurfacePolygon {
   c: string;
   o: number[][];
   h: number[][][];
+  /** Surveyed paver finish, independent of the surface lift and walkability. */
+  m?: string;
   /** Derivation, where not an OPP polygon ('stripes': a lot rebuilt from stall stripes). */
   s?: string;
 }

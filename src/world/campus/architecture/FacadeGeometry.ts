@@ -1,3 +1,4 @@
+import { isEntranceBay } from './Entrances';
 import * as THREE from 'three';
 import type { RingPolygon } from '../../../data/WorldData';
 import { applyFacadeDetail, type FacadeKind } from '../../facadeDetail';
@@ -121,6 +122,13 @@ export function floorLayout(
   levels?: number | null,
 ): { floorH: number; groundH: number } {
   if (archetype.floorH <= 0 || wallHeight < 2.6) return { floorH: 0, groundH: 0 };
+  // A single tall laboratory light can span multiple interior levels.
+  // Divide the available elevation by visible rows without the storey clamp.
+  if (archetype.windowRows) {
+    const ratio = archetype.groundH / archetype.floorH;
+    const floorH = (wallHeight - 0.6) / (archetype.windowRows - 1 + ratio);
+    return { floorH, groundH: floorH * ratio };
+  }
   if (levels && levels >= 1) {
     // Fit the tagged storeys into the wall, keeping a parapet of ~0.6 m.
     const usable = Math.max(2.6, wallHeight - 0.6);
@@ -178,6 +186,9 @@ export function buildFacadeWalls(
         [b[0]!, topY, b[1]!, e.u0 + e.len],
         [a[0]!, topY, a[1]!, e.u0],
       ];
+      // A negative sill reserves the ground row for the entrance without
+      // adding another vertex attribute or splitting a wall into meshes.
+      const entrance = isEntranceBay(archetype.id, (a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2);
       const order = flip ? [0, 3, 1, 1, 3, 2] : [0, 1, 3, 1, 2, 3];
       for (const k of order) {
         const c = corners[k]!;
@@ -186,7 +197,7 @@ export function buildFacadeWalls(
         col.push(wallColor.r, wallColor.g, wallColor.b);
         fcA.push(layout.floorH, archetype.bay, archetype.winW, archetype.winH);
         fcB.push(baseY, topY, c[3], e.runLen);
-        fcC.push(layout.groundH, archetype.sill, seedOut, archIndex);
+        fcC.push(layout.groundH, entrance ? -archetype.sill : archetype.sill, seedOut, archIndex);
       }
     }
   }

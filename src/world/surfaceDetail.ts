@@ -282,9 +282,13 @@ vec3 sdDetail;`,
   vec2 wp = vSdWorld.xz;
   float dist = length(vSdWorld - cameraPosition);
   sdFade = 1.0 - smoothstep(45.0, 220.0, dist);
-  // Two rotated fine samples break up visible tiling.
-  vec3 d1 = texture2D(uSdDetail, wp * uSdTile).rgb;
-  vec3 d2 = texture2D(uSdDetail, mat2(0.8, -0.6, 0.6, 0.8) * wp * uSdTile * 0.37 + 0.31).rgb;
+  #ifdef PAVING_UV
+    vec2 detailPos = vUv;
+  #else
+    vec2 detailPos = wp;
+  #endif
+  vec3 d1 = texture2D(uSdDetail, detailPos * uSdTile).rgb;
+  vec3 d2 = texture2D(uSdDetail, mat2(0.8, -0.6, 0.6, 0.8) * detailPos * uSdTile * 0.37 + 0.31).rgb;
   sdDetail = mix(d1, d2, 0.35);
   float grain = (sdDetail.r - 0.5) * 2.0 * uSdGrain * sdFade;
   float speck = smoothstep(0.93, 1.0, d1.g) * uSdSpeck * sdFade;

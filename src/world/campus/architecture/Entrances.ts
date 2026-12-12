@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FacadeArchetypeId } from './PennStateFacades';
 import type { WorldPathLike } from '../../../data/WorldData';
 
 /**
@@ -16,7 +17,7 @@ import type { WorldPathLike } from '../../../data/WorldData';
  * The assemblies are visual only; collision stays on the footprint.
  */
 
-export type EntranceKind = 'classic' | 'modern';
+export type EntranceKind = 'classic' | 'modern' | 'fanlight' | 'lab' | 'portico';
 
 export interface EntranceSpec {
   x: number;
@@ -56,8 +57,38 @@ export function collectPathEnds(paths: readonly WorldPathLike[]): PathEnd[] {
   return out;
 }
 
+// Front approaches take priority over service walks in the three-door budget.
+// Osmond's walk ends at the centre of a terrace with a door at either end.
+// Project the photo-based anchors onto the mapped wall, as for any footway.
+const FRONTAGES: Partial<Record<FacadeArchetypeId, PathEnd[]>> = {
+  osmond: [{ x: 41.5, z: -197.06 }, { x: 59.54, z: -216.33 }],
+  davey: [{ x: 29.07, z: -168.67 }],
+  mcallister: [{ x: 34.62, z: -102.54 }],
+};
+
+/** These two narrow entrance bays have no ground-floor window behind the door. */
+export function isEntranceBay(id: FacadeArchetypeId, x: number, z: number): boolean {
+  if (id !== 'mcallister' && id !== 'davey') return false;
+  const center = FRONTAGES[id]![0]!;
+  return Math.hypot(x - center.x, z - center.z) < 0.5;
+}
+
+export function buildingEntrances(id: FacadeArchetypeId, ring: number[][], ends: readonly PathEnd[]) {
+  const classic = ['mcallister', 'old_botany', 'georgian_brick', 'limestone_hall', 'midcentury_brick',
+    'midcentury_plain', 'buff_brick', 'residential'].includes(id);
+  const front = FRONTAGES[id];
+  const specs = planEntrances(ring, front ? [...front, ...ends] : ends, id === 'mcallister' ? 3.8 : MIN_WALL);
+  return specs.map((spec) => {
+    let kind: EntranceKind = classic ? 'classic' : 'modern';
+    if (front?.some(p => Math.hypot(p.x - spec.x, p.z - spec.z) < ENTRANCE_REACH)) {
+      kind = id === 'mcallister' ? 'fanlight' : id === 'osmond' ? 'lab' : 'portico';
+    }
+    return { spec, kind };
+  });
+}
+
 /** Entrances on one footprint ring for the path ends that arrive at it. */
-export function planEntrances(ring: number[][], ends: readonly PathEnd[]): EntranceSpec[] {
+export function planEntrances(ring: number[][], ends: readonly PathEnd[], minWall = MIN_WALL): EntranceSpec[] {
   if (ring.length < 3) return [];
   let minX = Infinity;
   let maxX = -Infinity;
@@ -89,9 +120,9 @@ export function planEntrances(ring: number[][], ends: readonly PathEnd[]): Entra
       const dx = b[0]! - a[0]!;
       const dz = b[1]! - a[1]!;
       const len = Math.hypot(dx, dz);
-      if (len < MIN_WALL) continue;
+      if (len < minWall) continue;
       const t = ((end.x - a[0]!) * dx + (end.z - a[1]!) * dz) / (len * len);
-      const along = THREE.MathUtils.clamp(t * len, CORNER_CLEAR, len - CORNER_CLEAR);
+      const along = len < CORNER_CLEAR * 2 ? len / 2 : THREE.MathUtils.clamp(t * len, CORNER_CLEAR, len - CORNER_CLEAR);
       const px = a[0]! + (dx / len) * along;
       const pz = a[1]! + (dz / len) * along;
       const d = Math.hypot(end.x - px, end.z - pz);
@@ -192,8 +223,35 @@ export function buildEntrance(
     m.castShadow = shadow;
     m.receiveShadow = true;
     root.add(m);
+    return m;
   };
-  if (kind === 'classic') {
+  if (kind === 'fanlight' || kind === 'lab') {
+    const arch = kind === 'fanlight';
+    // Painted paired leaves with glazed upper panels.
+    box(2.16, 2.76, 0.15, arch ? 'stone' : 'door', 0, 1.38, 0.08);
+    for (const sign of [-1, 1]) {
+      box(0.35, 2.86, 0.35, 'stone', sign * 1.23, 1.43, 0.18, true);
+      box(0.78, 1.06, 0.04, arch ? 'door' : 'glass', sign * 0.54, 1.95, 0.17);
+      box(0.045, 0.42, 0.08, 'frame', sign * 0.15, 1.2, 0.2);
+    }
+    box(2.84, 0.16, 0.43, 'stone', 0, 2.8, 0.21, true);
+    if (arch) {
+      // McAllister's semicircular transom and radial glazing bars.
+      for (const outer of [true, false]) {
+        const geo = new THREE.CircleGeometry(outer ? 1.42 : 1.19, 20, 0, Math.PI);
+        paint(geo, outer ? 'stone' : 'door');
+        const mesh = new THREE.Mesh(geo, mats.joinery);
+        mesh.position.set(0, 2.85, outer ? 0.2 : 0.22);
+        root.add(mesh);
+      }
+      for (let i = -2; i <= 2; i++) {
+        const angle = i * Math.PI / 6;
+        box(0.044, 1.2, 0.04, 'stone', -0.6 * Math.sin(angle), 2.85 + 0.6 * Math.cos(angle), 0.25).rotation.z = angle;
+      }
+    } else {
+      box(3.04, 0.2, 0.5, 'stone', 0, 3, 0.25, true);
+    }
+  } else if (kind === 'classic') {
     // Paired panelled doors (with a centre stile) under a glazed transom.
     box(1.84, 2.6, 0.08, 'door', 0, 1.3, 0.04);
     box(0.06, 2.6, 0.1, 'stone', 0, 1.3, 0.06);
@@ -216,8 +274,14 @@ export function buildEntrance(
     box(3.84, 0.1, 0.12, 'frame', 0, 2.45, 0.06);
     box(0.7, 0.04, 0.05, 'frame', -0.5, 1.05, 0.1);
     box(0.7, 0.04, 0.05, 'frame', 0.5, 1.05, 0.1);
-    box(4.4, 0.18, 1.7, 'canopy', 0, 3.0, 0.85, true);
-    box(4.44, 0.3, 0.06, 'frame', 0, 2.98, 1.71);
+    if (kind === 'portico') {
+      box(6.8, 0.35, 2.1, 'stone', 0, 3.56, 1.05, true);
+      box(3.84, 0.84, 0.15, 'door', 0, 2.94, 0.08);
+      for (const x of [-2.8, 2.8]) box(0.37, 3.6, 0.37, 'stone', x, 1.6, 1.78, true);
+    } else {
+      box(4.4, 0.18, 1.7, 'canopy', 0, 3.0, 0.85, true);
+      box(4.44, 0.3, 0.06, 'frame', 0, 2.98, 1.71);
+    }
   }
   // Steps down to grade when the threshold sits above it.
   const rise = doorY - groundY;

@@ -19,6 +19,9 @@ import {
 } from './ringGeometry';
 import {
   GIS_CLASS_STYLE,
+  pavePolygon,
+  sidewalkAxis,
+  setPavementColor,
   poolWaterLevel,
   CURB_RISE,
   buildCurbSides,
@@ -439,6 +442,7 @@ export function generateSurfaces(
   const goneRoads = new Set(gis?.suppress.roads ?? []);
   const gonePaths = new Set(gis?.suppress.paths ?? []);
   const shared = sharedNodes([...data.roads, ...data.paths]);
+  const roadColors = new Map<string, number>();
   const roadPieces: Array<{ id: string; polygon: RingPolygon }> = [];
   const roadDiscDone = new Set<string>();
   // Road joins only where roads meet roads (a footway touching a road must
@@ -449,6 +453,10 @@ export function generateSurfaces(
       skipped.push({ id: road.id, reason: 'gis_replaced' });
       continue;
     }
+    // The remaining OSM roads include concrete drives and gravel lanes.
+    const finish = road.surface ?? road.tags?.surface;
+    if (finish === 'gravel') roadColors.set(road.id, materials.pathGravel.color.getHex());
+    if (finish === 'concrete') roadColors.set(road.id, materials.path.color.getHex());
     roadPieces.push({ id: road.id, polygon: road.polygon });
     for (const disc of junctionDiscs(road, roadShared, roadDiscDone, buildingSolids, 0)) {
       roadPieces.push({ id: `${road.id}@join`, polygon: disc });
@@ -521,11 +529,11 @@ export function generateSurfaces(
   }
 
   // Official Penn State ground polygons, drawn per class at banded lifts.
-  const gisPieces: Array<{ id: string; polygon: RingPolygon; cls: string; lift: number }> = [];
+  const gisPieces: Array<{ id: string; polygon: RingPolygon; cls: string; lift: number; finish: string | undefined }> = [];
   if (gis) {
     gis.polygons.forEach((p, i) => {
       if (!GIS_CLASS_STYLE[p.c]) return;
-      gisPieces.push({ id: `gis:${i}`, polygon: gisRing(p), cls: p.c, lift: gisLift(p.c, gis.classOrder) });
+      gisPieces.push({ id: `gis:${i}`, polygon: gisRing(p), cls: p.c, finish: p.m, lift: gisLift(p.c, gis.classOrder) });
     });
   }
   const liftById = new Map<string, number>();
@@ -575,6 +583,9 @@ export function generateSurfaces(
       if (!geometry) {
         skipped.push({ id: item.id, reason: 'surface_shape_failed' });
         continue;
+      }
+      if (counter === 'roads') {
+        setPavementColor(geometry, roadColors.get(item.id.replace(/@(join|fill)$/, '')) ?? 0x575757);
       }
       geometries.push(geometry);
       featureCount += 1;
@@ -736,9 +747,11 @@ export function generateSurfaces(
         byMesh.set(style.mesh, entry);
       }
       const forMerge = normalizeForMerge(geometry);
-      // Shared pavement materials saw joints along aSdDir; polygon pavement has
-      // no centreline, so give it an explicit zero (no joints) attribute.
-      addPathDirection(forMerge, undefined);
+      if (piece.cls === 'pavers' || piece.cls === 'brick') {
+        pavePolygon(forMerge, piece.polygon.outer, piece.cls === 'brick', piece.finish);
+      } else {
+        addPathDirection(forMerge, piece.cls === 'concrete' ? sidewalkAxis(piece.polygon.outer) : undefined);
+      }
       entry.geos.push(forMerge);
     }
     // Curb faces share the curb tops' mesh (same material, one draw).

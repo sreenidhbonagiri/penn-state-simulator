@@ -73,7 +73,7 @@ export function createCampusMaterials(): CampusMaterials {
     metalness: 0.05,
   });
   const road = new THREE.MeshStandardMaterial({
-    color: 0x575757,
+    vertexColors: true,
     roughness: 0.92,
     metalness: 0.0,
   });
