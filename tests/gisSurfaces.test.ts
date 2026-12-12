@@ -11,6 +11,8 @@ import {
   GIS_CLASS_STYLE,
   buildGisLineGeometry,
   gisLift,
+  pavePolygon,
+  sidewalkAxis,
 } from '../src/world/campus/GisSurfaces';
 import { attachGisSurfaces } from '../src/data/loadWorldData';
 import type { GisSurfaces, RingPolygon, WorldData } from '../src/data/WorldData';
@@ -133,5 +135,33 @@ describe('PSU GIS ground surfaces', () => {
   it('keeps the OSM world file free of PSU-derived features', () => {
     const world = JSON.parse(readFileSync(new URL('../public/data/world.json', import.meta.url), 'utf8')) as WorldData;
     expect(world.buildings.some((b) => b.id.startsWith('psu:'))).toBe(false);
+  });
+});
+
+describe('surveyed pavement', () => {
+  it('retains distinct stone finishes without changing the walkway class', () => {
+    const finishes = new Set(gis.polygons.filter(p => p.c === 'pavers').map(p => p.m));
+    for (const finish of ['bluestone', 'flagstone', 'granite', 'concrete']) expect(finishes.has(finish)).toBe(true);
+  });
+
+  it('orients bond along the long edge and leaves the terrain vertices untouched', () => {
+    const ring = [[0, 0], [1, 0], [1, 10], [0, 10]];
+    const geo = new THREE.BufferGeometry();
+    const pos = new THREE.Float32BufferAttribute([0, 1, 0, 1, 2, 0, 1, 3, 10], 3);
+    geo.setAttribute('position', pos);
+    pavePolygon(geo, ring, true);
+    const brick = geo.getAttribute('color');
+    expect(brick.normalized).toBe(true);
+    expect(geo.getAttribute('uv').getX(2)).toBeCloseTo(10);
+    pavePolygon(geo, ring, false, 'bluestone');
+    expect(geo.getAttribute('uv').getX(2)).toBeCloseTo(3.4);
+    expect(geo.getAttribute('color').getZ(0)).toBeGreaterThan(brick.getZ(0));
+    expect(Array.from(pos.array)).toEqual([0, 1, 0, 1, 2, 0, 1, 3, 10]);
+    geo.dispose();
+  });
+
+  it('only cuts transverse joints on narrow straight walks', () => {
+    expect(sidewalkAxis([[0, 0], [10, 0], [10, 2], [0, 2]])).toEqual([[0, 0], [1, 0]]);
+    expect(sidewalkAxis([[0, 0], [10, 0], [10, 10], [0, 10]])).toBeUndefined();
   });
 });

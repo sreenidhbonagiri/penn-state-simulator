@@ -107,6 +107,15 @@ def _walk_class(p: dict[str, Any]) -> str | None:
     return "concrete"
 
 
+# Keep the surveyed finish without changing the walk's lift or routing class.
+PAVER_FINISHES = {
+    "bluestone": "bluestone", "flagstone": "flagstone", "granite": "granite",
+    "concrete": "concrete", "concrete paver": "concrete",
+    "samped concrete": "concrete", "stamped concrete": "concrete",
+    "asphalt paver": "asphalt", "gravel": "gravel",
+}
+
+
 def _road_class(p: dict[str, Any]) -> str:
     layer = p.get("LAYER") or ""
     if layer.endswith("UNPV"):
@@ -227,7 +236,7 @@ def merge(region_id: str) -> dict[str, Any]:
     polygons: list[dict[str, Any]] = []
     counts: Counter = Counter()
 
-    def add(g, cls: str | None, src: str | None = None) -> None:
+    def add(g, cls: str | None, src: str | None = None, finish: str | None = None) -> None:
         if cls is None:
             return
         g = g.intersection(clip)
@@ -243,6 +252,8 @@ def merge(region_id: str) -> dict[str, Any]:
             e = {"c": cls, "o": _ring(p.exterior.coords), "h": [_ring(r.coords) for r in p.interiors if Polygon(r).area > 0.2]}
             if src:
                 e["s"] = src
+            if finish:
+                e["m"] = finish
             polygons.append(e)
             counts[cls] += 1
 
@@ -251,7 +262,9 @@ def merge(region_id: str) -> dict[str, Any]:
     for g, p in layer("parking"):
         add(g, _parking_class(p))
     for g, p in layer("sidewalks"):
-        add(g, _walk_class(p))
+        cls = _walk_class(p)
+        finish = PAVER_FINISHES.get((p.get("MATERIAL") or "").strip().lower()) if cls == "pavers" else None
+        add(g, cls, finish=finish)
     for g, p in layer("misc_paved"):
         cat = (p.get("CATEGORY") or "").strip().lower()
         if (p.get("LAYER") or "") == "TURF":

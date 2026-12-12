@@ -230,7 +230,7 @@ function pathRoadSolids(data: WorldData): PolygonFootprint[] {
 const HAND_BUILT_IDS = new Set<string>([
   ...Object.keys(LANDMARK_BUILDERS),
   ...Object.entries(BUILDING_STYLE_OVERRIDES)
-    .filter(([, o]) => o.landmark)
+    .filter(([, o]) => o.landmark && o.landmark !== 'schwab' && o.landmark !== 'willard')
     .map(([id]) => id),
 ]);
 
@@ -282,22 +282,6 @@ export function createCampusWorld(
     groundSolids,
     buildings.roofDecks,
   );
-  // Campus-wide surfaces were single meshes 2.7 km across; split them so
-  // what is behind the camera is culled.
-  // `?contact=0` drops the ground contact band (for side-by-side checks).
-  if (typeof location === 'undefined' || new URLSearchParams(location.search).get('contact') !== '0') {
-    const standing = new Set(groundSolids.map((f) => f.id));
-    const contact = buildContactShade(
-      data.buildings.filter((b) => standing.has(b.id) && b.height >= 2.5),
-      terrainSampler,
-    );
-    if (contact) surfaces.group.add(contact);
-  }
-  splitGroupByGrid(surfaces.group, DEFAULT_CHUNK_SIZE_METERS);
-  for (const piece of surfaces.group.children) {
-    piece.userData.detailRole = 'surface';
-    piece.userData.surfaceRange = SURFACE_RANGE[piece.name] ?? 1500;
-  }
   // The rendered building triangles: tree crowns and body collision read them.
   const buildingTris = collectTriangles(buildings.group);
   // The Nittany Lion Shrine in its grove by Rec Hall (no trunk on the shrine).
@@ -313,6 +297,23 @@ export function createCampusWorld(
     new BuildingClearance(buildingTris),
   );
 
+  // Campus-wide surfaces were single meshes 2.7 km across; split them so
+  // what is behind the camera is culled.
+  // `?contact=0` drops the ground contact band (for side-by-side checks).
+  if (typeof location === 'undefined' || new URLSearchParams(location.search).get('contact') !== '0') {
+    const standing = new Set(groundSolids.map((f) => f.id));
+    const contact = buildContactShade(
+      data.buildings.filter((b) => standing.has(b.id) && b.height >= 2.5),
+      terrainSampler,
+      vegetation.trunkColliders,
+    );
+    if (contact) surfaces.group.add(contact);
+  }
+  splitGroupByGrid(surfaces.group, DEFAULT_CHUNK_SIZE_METERS);
+  for (const piece of surfaces.group.children) {
+    piece.userData.detailRole = 'surface';
+    piece.userData.surfaceRange = SURFACE_RANGE[piece.name] ?? 1500;
+  }
   root.add(surfaces.group);
   root.add(buildings.group);
   root.add(vegetation.group);
@@ -392,7 +393,7 @@ export function createCampusWorld(
   root.add(shrine.group);
 
   // The player's broad phase: buildings plus props, trunks, site walls and
-  // recreation equipment. (The follow camera keeps testing building solids only.)
+  // recreation equipment. The camera also checks trunks.
   // Steps, cheek blocks, seat walls, tables, boulders and other landmark
   // geometry without a solid of its own: treads become decks, the rest solid.
   // Applied to the Pattee and Paterno libraries (front steps, cheek blocks,

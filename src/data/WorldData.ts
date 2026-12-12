@@ -84,7 +84,13 @@ export interface WorldLandmark {
   z: number;
 }
 
+export type PitchedRoof = [
+  finish: 'dormers' | 'slate' | 'copper' | 'shingle' | 'metal' | 'glass',
+  rise: number, xyz: number[], indices: number[],
+];
+
 export interface WorldData {
+  pitchedRoofs?: Record<string, PitchedRoof>;
   version: number;
   generatedAt: string;
   region: {
@@ -196,6 +202,8 @@ export interface GisSurfacePolygon {
   c: string;
   o: number[][];
   h: number[][][];
+  /** Surveyed paver finish, independent of the surface lift and walkability. */
+  m?: string;
   /** Derivation, where not an OPP polygon ('stripes': a lot rebuilt from stall stripes). */
   s?: string;
 }

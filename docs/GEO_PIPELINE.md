@@ -266,3 +266,19 @@ python -m tools.geo preview --region hub-creamery-pilot
 - **Run without rebuild:** committed `public/data/{world.json,terrain.json,terrain.bin}` are enough.
 - **Byte-identical rebuild:** needs the original OSM XML and DEM mosaic used for the pilot; caches are gitignored. A fresh Overpass/map-API or USGS fetch may yield **different bytes** even with the same region bounds and continuity flags.
 - **`old-main-block` comparison:** leave `defaultRegionId` alone; bake that region intentionally when you want the smaller box (knowing it overwrites `public/data/` unless you copy outputs elsewhere first).
+
+## Campus façades, pitched roofs and street signs
+
+The detailed renderer keeps the existing campus snapshot. `CampusDesigns.ts` selects building finishes, window spacing and glazed wall sections by name, mapped ID or use. Related buildings share estimates. Window rows describe what is visible on the exterior, which can differ from the interior storey count. Hand-built landmarks and parking decks keep their own systems. Recheck the wall indices for Smeal, Pegula and Schwab after replacing any of those footprints.
+
+The visual references include [University Park housing](https://liveon.psu.edu/university-park/housing-areas), [the East Halls renovation](https://www.mackeymitchell.com/projects/east-halls/), [Burrowes](https://www.psu.edu/news/campus-life/story/burrowes-building-back-business), [Sackett](https://www.psu.edu/news/administration/story/plan-advances-additions-renovation-sackett-building), [Stuckeman](https://arts.psu.edu/facilities/stuckeman-family-building/) and [the Palmer Museum](https://www.psu.edu/news/palmer-museum-art/story/palmer-museum-arts-new-building-pairs-art-and-nature). The photos are references only. The game generates its own materials and geometry.
+
+The existing roof bake also runs `tools/geo/pitched_roofs.py`. It requires Shapely 2.1 or newer. To rebuild from the cached OPP roof lines and the two shipped footprint datasets, run the following from the repository root.
+
+```sh
+.venv/bin/python -c 'from tools.geo.roof_details import bake; print(bake("main-campus"))'
+```
+
+The optional `pitches` entries in `roof-details.json` store finish, rise in metres, XYZ vertices relative to the eave height and triangle indices. The bake triangulates inward offsets and retains holes. The roof pitch, dormer spacing and portal dimensions are estimates. The player still collides with the original walls. The `roofgear=0` comparison switch skips the file including pitched surfaces.
+
+[The Curtin and Shortlidge intersection photo](https://www.psu.edu/news/university-police-and-public-safety/story/upps-reminds-community-required-911-addressing-mail) guides the street blades. The names and directions come from roads sharing a mapped node. Post positions are estimated on available verges and may differ from the physical signs. A single texture and mesh cover the whole network.

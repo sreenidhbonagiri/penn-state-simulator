@@ -44,5 +44,21 @@ class RoofDetailsTest(unittest.TestCase):
         self.assertEqual([height_for_area(a) for a in (2, 10, 100, 500)], [0.9, 1.6, 2.8, 4.0])
 
 
+class PitchedRoofTest(unittest.TestCase):
+    def test_hip_keeps_diagonal_courtyard_clear(self):
+        from shapely.affinity import rotate
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+        from tools.geo.pitched_roofs import hip_surface
+        outline = rotate(box(0, 0, 48, 35).difference(box(10, 10, 30, 24)), 37)
+        _, _, coords, indices = hip_surface(outline, 3.5, "slate")
+        faces = []
+        for i in range(0, len(indices), 3):
+            face = Polygon([(coords[j * 3], coords[j * 3 + 2]) for j in indices[i:i + 3]])
+            self.assertFalse(face.exterior.is_ccw)
+            faces.append(face)
+        self.assertLess(outline.symmetric_difference(unary_union(faces)).area, 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

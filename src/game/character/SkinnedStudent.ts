@@ -63,8 +63,14 @@ type ClipName =
   | 'Jump_Loop'
   | 'Jump_Land';
 
+/** Shared only by clones of the same template at the same base height. */
+export interface StudentRigCache {
+  stanceSpeed?: SkinnedStudent['stanceSpeed'];
+  print?: THREE.CanvasTexture | null;
+}
+
 export class SkinnedStudent {
-  readonly root = new THREE.Group();
+  readonly root: THREE.Group;
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<ClipName, THREE.AnimationAction>();
   private current: ClipName | null = null;
@@ -91,7 +97,13 @@ export class SkinnedStudent {
   /** True for the MakeHuman body (modelled clothes, own hair; nothing painted). */
   readonly modelled: boolean;
 
-  constructor(assets: SkinnedStudentAssets, height: number) {
+  constructor(
+    assets: SkinnedStudentAssets,
+    height: number,
+    cache?: StudentRigCache,
+    root = new THREE.Group(),
+  ) {
+    this.root = root;
     this.root.name = 'SkinnedStudent';
     const extras = assets.body.asset?.extras as
       | { height?: number; tint?: Record<string, number | string> }
@@ -134,8 +146,9 @@ export class SkinnedStudent {
     // "PENN STATE" on the hoodie chest: the builder leaves a decal patch.
     const letters = this.tinted.get('letters') ?? [];
     if (letters.length) {
-      const print = chestPrintTexture();
-      if (print) this.disposables.push(print);
+      const print = cache?.print === undefined ? chestPrintTexture() : cache.print;
+      if (cache) cache.print = print;
+      else if (print) this.disposables.push(print);
       for (const m of letters) {
         m.map = print;
         m.transparent = true;
@@ -186,7 +199,12 @@ export class SkinnedStudent {
       }
       this.actions.set(name, action);
     }
-    this.measureStanceSpeeds(bones);
+    if (cache?.stanceSpeed) {
+      Object.assign(this.stanceSpeed, cache.stanceSpeed);
+    } else {
+      this.measureStanceSpeeds(bones);
+      if (cache) cache.stanceSpeed = this.stanceSpeed;
+    }
     this.play('Idle_Loop', 0);
     this.groundFeet(bones);
   }

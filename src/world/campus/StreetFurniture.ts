@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldData, WorldPathLike } from '../../data/WorldData';
 import { DEFAULT_CHUNK_SIZE_METERS, chunkKey, worldToChunk } from '../chunk/ChunkGrid';
 import type { PolygonFootprint } from '../Collision';
+import { planStreetSigns, streetSigns } from './StreetSigns';
 import { boxCollider, circleCollider } from './propColliders';
 
 /**
@@ -287,7 +288,7 @@ export interface StreetFurnitureResult {
 }
 
 export function generateStreetFurniture(
-  data: Pick<WorldData, 'paths'>,
+  data: Pick<WorldData, 'paths'> & Partial<Pick<WorldData, 'roads'>>,
   options: StreetFurnitureOptions,
 ): StreetFurnitureResult {
   const group = new THREE.Group();
@@ -376,12 +377,17 @@ export function generateStreetFurniture(
     bollards: placements.filter((p) => p.kind === 'bollard').length,
     racks: placements.filter((p) => p.kind === 'rack').length,
   };
+  const posts = planStreetSigns(data.roads ?? [], { ...options, located: placements });
+  const signs = streetSigns(posts, options.groundAt);
+  if (signs) group.add(signs.mesh);
   const colliders = placements.map((p, i) => propCollider(p, options.groundAt(p.x, p.z), i));
+  posts.forEach((p, i) => colliders.push(circleCollider('street-sign:' + i, p.x, p.z, 0.07, options.groundAt(p.x, p.z) + 3.4)));
   return {
     group,
     counts,
     colliders,
     dispose: () => {
+      signs?.dispose();
       for (const g of [lamp.iron, lamp.glass, bench.wood, bench.iron, bin, phone.body, phone.light, bollard, rack]) g.dispose();
       for (const mt of [ironMat, glassMat, woodMat, binMat, phoneMat, blueMat, steelMat]) mt.dispose();
     },

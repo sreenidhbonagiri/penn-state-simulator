@@ -40,6 +40,23 @@ describe('terrain decoding', () => {
 });
 
 describe('terrain sampler / mesh agreement', () => {
+  it('preserves normal precision when different grid corners share a cache slot', () => {
+    const width = 128;
+    const heights = new Float32Array(width * width);
+    const terrain = new TerrainSampler({
+      meta: { ...meta, width, height: width, spacingMeters: 1, originLocal: { x: 0, z: 0 } },
+      heights,
+    });
+    heights[width + 2] = 1;
+    heights[65 * width + 2] = -3;
+    for (const [z, slope] of [[1, -1], [65, 3], [1, -1]] as const) {
+      const len = Math.hypot(slope, 2, 0);
+      const n = [slope / len, 2 / len, 0];
+      const interpolated = Math.hypot(...n);
+      expect(terrain.sampleMeshNormal(1, z)).toEqual(n.map((v) => v / interpolated));
+    }
+  });
+
   it('matches vertex heights on grid points across chunks', () => {
     const heights = decodeTerrainHeights(meta, bin);
     const sampler = new TerrainSampler({ meta, heights });

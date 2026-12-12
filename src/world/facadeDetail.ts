@@ -437,6 +437,10 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
     bool stoneBase = (flags & 8) != 0;
     bool greenhouse = (flags & 16) != 0;
     bool openBay = (flags & 32) != 0;
+    bool arches = (flags & 64) != 0;
+    bool grid = (flags & 128) != 0;
+    bool spandrel = (flags & 256) != 0;
+    bool rusticated = (flags & 512) != 0;
 
     float baseY = vFcB.x;
     float topY = vFcB.y;
@@ -445,6 +449,9 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
     float y = vFdWorld.y;
     float yb = y - baseY;
     float aaU = max(fwidth(u), 0.003);
+    // Wall runs may wind either way. Orient the tangent toward increasing u
+    // before entering divergent window branches (derivatives need a full quad).
+    float along = sign(dot(dFdx(vFdWorld) * dFdx(u) + dFdy(vFdWorld) * dFdy(u), fdTangent));
     float aaY = max(fwidth(y), 0.003);
     float dist = length(vFdWorld - cameraPosition);
     vec3 wallCol = diffuseColor.rgb;
@@ -481,7 +488,7 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       float winW = vFcA.z;
       float winH = vFcA.w;
       float groundH = vFcC.x;
-      float sill = vFcC.y;
+      float sill = abs(vFcC.y);
       float seed = fract(vFcC.z);
 
       float fi;
@@ -492,6 +499,11 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       } else {
         fi = 1.0 + floor((yb - groundH) / floorH);
         rowBase = baseY + groundH + (fi - 1.0) * floorH;
+      }
+      if (rusticated && fi < 0.5) {
+        // Old Botany: rough stone below the brick upper storey.
+        float coursing = abs(fract(yb * 2.2) - 0.5);
+        col = trimCol * (0.77 + 0.19 * fdSample.r - 0.19 * (1.0 - smoothstep(0.01, 0.06, coursing)) * fdFade);
       }
       float ws = sill;
       float wh = winH;
@@ -504,12 +516,18 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       } else if (fi < 0.5) {
         ws = sill + max(0.0, groundH - floorH) * 0.5;
       }
+      bool blindArch = (flags & 4096) != 0 && fi > 0.5;
+      bool archHead = arches && fi < 0.5;
+      if (archHead && winH < 4.0) wh = rusticated ? 2.36 : 3.18;
+      if (grid && fi < 0.5) wh = 2.1;
       // Fit the window inside its own storey (tall windows on short floors).
       float fh = fi < 0.5 ? groundH : floorH;
       wh = min(wh, fh - ws - 0.35);
       float wb = rowBase + ws;
       float wt = wb + wh;
       float rowOk = step(0.0, yb) * step(wt, topY - 0.45) * step(0.6, wh);
+
+      if (vFcC.y < 0.0 && fi < 0.5) rowOk = 0.0;
 
       // Bays centred on the run, with ~0.6 m kept clear at each corner.
       float nCols = floor((runLen - 1.2 + (bay - ww)) / bay);
@@ -527,6 +545,38 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
       }
 
       float inWin = fcBox(cx, 0.0, ww, aaU) * fcBox(cy, 0.0, wh, aaY) * colOk * rowOk;
+
+      // The arch remains on the masonry plane as the sash moves in parallax.
+      float crown = 0.0;
+      if ((archHead || blindArch) && colOk * rowOk > 0.5) {
+        float radius = ww * 0.5;
+        crown = length(vec2(cx - radius, max(0.0, cy - wh + radius))) - radius;
+        float aa = max(aaU, aaY);
+        inWin *= 1.0 - smoothstep(-aa, aa, crown);
+        col = mix(col, trimCol, fcBox(crown, 0.0, 0.18, aa) * smoothstep(-aaY, aaY, cy));
+      }
+      if (blindArch) {
+        col = mix(col, trimCol * 0.89, inWin);
+        inWin = 0.0;
+      }
+      // A pale pier on a bay boundary, or continuous recessed infill
+      // behind the sashes at Pollock. Keep the slab edge visible.
+      if ((flags & 1024) != 0) {
+        float pier = abs(fract(lu / bay + 0.5) - 0.5) * bay;
+        float limit = step(abs(u - runLen * 0.5), nCols * bay * 0.5 + 0.2) * step(0.5, nCols);
+        col = mix(col, trimCol, limit * (1.0 - smoothstep(0.115, 0.145 + aaU, pier)));
+      }
+      if ((flags & 2048) != 0 && yb > 0.6) {
+        float panel = fcBox(cx, -0.05, ww + 0.05, aaU) * colOk * step(0.29, y - rowBase);
+        col = mix(col, frameCol * 0.83, panel);
+      }
+      // Davey's dark infill joins pairs of windows into vertical strips.
+      if (spandrel && (fi == 1.0 || fi == 3.0)) {
+        col = mix(col, frameCol * 0.74, fcBox(cx, 0.0, ww, aaU) * step(wh, cy) * colOk);
+      }
+      if (spandrel && (fi == 2.0 || fi == 4.0)) {
+        col = mix(col, frameCol * 0.74, fcBox(cx, 0.0, ww, aaU) * step(cy, 0.0) * colOk);
+      }
 
       // Stone lintel (with a flat arch reading) and a projecting sill.
       if (lintel && colOk * rowOk > 0.5) {
@@ -564,11 +614,20 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         fcLit = inWin * uNight * (0.25 + 0.5 * soffit) * (1.0 - revealM);
       } else if (inWin > 0.0) {
         float fw = greenhouse ? 0.03 : (store ? 0.05 : 0.065);
+        // Project through the fixed masonry opening onto a second plane.
+        // Clamp the ray at grazing angles so it cannot sample the next bay.
+        vec3 ray = vFdWorld - cameraPosition;
+        float depth = (greenhouse ? 0.0 : (store ? 0.08 : 0.16)) * fdToneFade;
+        vec2 shift = vec2(dot(ray, fdTangent) * along, ray.y)
+          * depth / max(abs(dot(ray, vFdNormal)), dist * 0.32);
+        cx += shift.x;
+        cy += shift.y;
         float edge = min(min(cx, ww - cx), min(cy, wh - cy));
+        if (archHead) edge = min(edge, -crown);
         float near = 1.0 - smoothstep(25.0, 70.0, dist);
         // Reveal: the frame sits back in the opening; up close the jambs,
         // head and sill show (head and one jamb in shade, sill catching light).
-        float rb = greenhouse ? 0.0 : (store ? 0.06 : 0.11) * (1.0 - smoothstep(40.0, 120.0, dist));
+        float rb = greenhouse ? 0.0 : (store ? 0.025 : 0.045) * (1.0 - smoothstep(40.0, 120.0, dist));
         float revealM = 1.0 - smoothstep(rb - aaU, rb + aaU, edge);
         if (rb < 0.005) revealM = 0.0;
         float frameM = 1.0 - smoothstep(rb + fw - aaU, rb + fw + aaU, edge);
@@ -576,6 +635,13 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         if (!store && ww / bay < 0.85) {
           frameM = max(frameM, fcBox(cy, wh * 0.55 - 0.03, wh * 0.55 + 0.03, aaY));
           if (ww > 1.3) frameM = max(frameM, fcBox(cx, ww * 0.5 - 0.035, ww * 0.5 + 0.035, aaU));
+          if (grid || arches) {
+            // Osmond has multi-storey metal sash. Fade fine bars before aliasing.
+            float rows = grid && fi > 0.5 ? 10.0 : 3.0;
+            float bar = abs(fract(cy * rows / wh + 0.5) - 0.5) * wh / rows;
+            float post = abs(fract(cx * 4.0 / ww + 0.5) - 0.5) * ww * 0.25;
+            frameM = max(frameM, near * (1.0 - smoothstep(0.012, 0.032 + aaU, min(post, bar))));
+          }
           // Divided lights on the Georgian sash, only up close.
           if (lintel) {
             float mu = fcBox(cx, ww / 3.0 - 0.015, ww / 3.0 + 0.015, aaU)
@@ -597,15 +663,18 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         float blind = step(blindLine, cy) * step(0.45, h2);
         vec3 interior = mix(vec3(0.05, 0.06, 0.075), vec3(0.11, 0.1, 0.09), h2);
         interior = mix(interior, vec3(0.6, 0.57, 0.5), blind * 0.7);
+        if (grid && fi > 0.5) interior = mix(vec3(0.048, 0.067, 0.091), vec3(0.105, 0.13, 0.16), h2);
         if (greenhouse) interior = mix(vec3(0.34, 0.42, 0.3), vec3(0.5, 0.55, 0.45), h2);
-        // Recess: the head and one jamb throw a soft shadow onto the glass.
-        float reveal = (1.0 - smoothstep(0.0, 0.2, wh - cy)) * 0.55
-          + (1.0 - smoothstep(0.0, 0.14, cx)) * 0.3;
-        interior *= 1.0 - clamp(reveal, 0.0, 0.7);
-        vec3 glassCol = mix(interior, frameCol, frameM);
+        float sky = smoothstep(0.05, 0.95, cy / wh);
+        interior *= mix(vec3(0.57, 0.64, 0.71), vec3(1.08, 1.21, 1.32), sky);
+        float inset = edge - rb - fw;
+        float shade = 0.42 * (1.0 - smoothstep(0.0, 0.16, inset))
+          + 0.24 * (1.0 - smoothstep(0.0, 0.38, wh - cy));
+        vec3 glassCol = mix(interior * (1.0 - shade), frameCol, frameM);
+        glassCol *= mix(0.64, 1.0, smoothstep(rb, rb + 0.10, edge));
         float dHead = wh - cy;
         float dSide = min(cx, ww - cx);
-        float jambShade = dHead <= min(cy, dSide) ? 0.5 : (cy <= dSide ? 1.08 : (cx < ww - cx ? 0.66 : 0.9));
+        float jambShade = dHead <= min(cy, dSide) ? 0.32 : (cy <= dSide ? 1.12 : (cx < ww - cx ? 0.47 : 0.64));
         glassCol = mix(glassCol, wallCol * jambShade, revealM);
         col = mix(col, glassCol, inWin);
         fcWin = inWin;
@@ -691,7 +760,10 @@ float winHash(vec3 p) { return fract(sin(dot(floor(p * 2.0), vec3(12.9898, 78.23
   float blind = step(blindLine, m.y) * step(0.35, h2);
   vec3 interior = mix(vec3(0.05, 0.065, 0.08), vec3(0.11, 0.1, 0.085), h2);
   interior = mix(interior, vec3(0.62, 0.58, 0.5), blind * 0.75);
+  interior *= mix(vec3(0.59, 0.64, 0.7), vec3(1.08, 1.2, 1.32), smoothstep(0.0, 1.0, vUv.y));
+  interior *= mix(0.46, 1.0, smoothstep(fw, fw + 0.18, edge));
   diffuseColor.rgb = mix(interior, vec3(0.9, 0.89, 0.86), winFrame);
+  diffuseColor.rgb *= mix(0.58, 1.0, smoothstep(0.0, fw, edge));
 }`,
       )
       .replace(

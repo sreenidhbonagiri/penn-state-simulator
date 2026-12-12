@@ -35,6 +35,7 @@ export interface WorldOptions {
 export class World {
   readonly scene: THREE.Scene;
   readonly footprints: readonly PolygonFootprint[];
+  private readonly cameraIndex: CollisionSpatialIndex;
   readonly collisionIndex: CollisionSpatialIndex;
   readonly spawn: THREE.Vector3;
   readonly spawnYaw: number;
@@ -55,6 +56,7 @@ export class World {
   private readonly contentDispose: (() => void) | null = null;
   private setChunkDebugVisibleImpl: ((visible: boolean) => void) | null = null;
   private updateImpl: ((x: number, z: number, t: number) => void) | null = null;
+  private readonly detailObjects: THREE.Object3D[] = [];
   private detailDistances: DetailDistances = DETAIL_BY_QUALITY.high;
 
   constructor(options: WorldOptions = {}) {
@@ -117,6 +119,15 @@ export class World {
       this.setChunkDebugVisibleImpl = campus.setChunkDebugVisible;
       this.updateImpl = campus.update;
       this.scene.add(campus.group);
+      // The campus is fixed in world space. LOD swaps geometry/visibility,
+      // grass changes instance matrices, and lighting changes uniforms.
+      // The moving students, camera and lights sit outside this subtree.
+      campus.group.updateMatrixWorld(true);
+      campus.group.traverse((obj) => {
+        obj.matrixAutoUpdate = false;
+        obj.matrixWorldAutoUpdate = false;
+        if (obj.userData.detailRole) this.detailObjects.push(obj);
+      });
       this.followSun(this.spawn.x, this.spawn.y, this.spawn.z);
     } else {
       const environment = createTestEnvironment();
@@ -137,6 +148,14 @@ export class World {
       void createFlatTerrainGrid(this.bounds, 8);
       this.scene.add(environment.group);
     }
+    this.cameraIndex = new CollisionSpatialIndex([
+      ...this.footprints,
+      ...this.collisionIndex.footprints.filter(fp => fp.id.startsWith('trunk:')),
+    ]);
+  }
+
+  cameraObstacles(position: THREE.Vector3, radius: number): PolygonFootprint[] {
+    return this.cameraIndex.query(position, radius);
   }
 
   getFootprints(): readonly PolygonFootprint[] {
@@ -256,9 +275,8 @@ export class World {
 
   applyDetailDistances(distances: DetailDistances, viewer: { x: number; z: number }): void {
     this.detailDistances = distances;
-    this.scene.traverse((obj) => {
-      const role = obj.userData?.detailRole as string | undefined;
-      if (!role) return;
+    for (const obj of this.detailObjects) {
+      const role = obj.userData.detailRole as string;
       const key = obj.userData?.chunkKey as string | undefined;
       let dist = 0;
       if (typeof key === 'string' && key.includes(',')) {
@@ -300,7 +318,7 @@ export class World {
           obj.visible = d <= (obj.userData.surfaceRange as number) * (distances.terrainFull / 480);
         }
       }
-    });
+    }
   }
 
   getDetailDistances(): DetailDistances {

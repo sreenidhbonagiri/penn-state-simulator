@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LIGHTING } from './lightingUniforms';
 
 /**
  * Shared, original procedural surface detail for ground materials.
@@ -104,8 +105,10 @@ function makeDetail(kind: SurfaceKind, size = 256): THREE.DataTexture {
     case 'garden':
       return dataTexture(size, (x, y) => {
         const litter = fbm(x, y, size, 12, 4, 31);
-        const speck = hash(x, y, 7);
-        return [0.5 + (litter - 0.5) * 1.2, speck, litter];
+        // Short overlapping chips at two angles.
+        const chips = hash(((x + y) & 255) >> 3, ((y - x) & 255) >> 1, 7)
+          + hash(((x - y) & 255) >> 3, ((y + x) & 255) >> 1, 17);
+        return [0.5 + (litter - 0.5) * 1.2 + (chips - 1) * 0.42, hash(x, y, 7), litter];
       });
     case 'concrete':
       return dataTexture(size, (x, y) => {
@@ -182,12 +185,12 @@ interface DetailParams {
 }
 
 const PARAMS: Record<SurfaceKind, DetailParams> = {
-  lawn: { tile: 2.6, grain: 0.2, speck: 0.03, macroTile: 120, macro: 0.5, macroTint: [1.07, 1.05, 0.84], roughVar: 0.04, stripe: 0, joint: 0 },
+  lawn: { tile: 2.6, grain: 0.31, speck: 0.03, macroTile: 120, macro: 0.5, macroTint: [1.07, 1.05, 0.84], roughVar: 0.04, stripe: 0, joint: 0 },
   garden: { tile: 1.6, grain: 0.45, speck: 0.12, macroTile: 30, macro: 0.4, macroTint: [1.1, 1.0, 0.9], roughVar: 0.05, stripe: 0, joint: 0 },
   wood: { tile: 3.5, grain: 0.35, speck: 0.08, macroTile: 90, macro: 0.5, macroTint: [1.2, 1.0, 0.8], roughVar: 0.05, stripe: 0, joint: 0 },
   pitch: { tile: 2.0, grain: 0.12, speck: 0.02, macroTile: 180, macro: 0.25, macroTint: [1.06, 1.04, 0.9], roughVar: 0.03, stripe: 6, joint: 0 },
   concrete: { tile: 1.6, grain: 0.2, speck: 0.06, macroTile: 40, macro: 0.32, macroTint: [0.9, 0.9, 0.9], roughVar: 0.06, stripe: 0, joint: 1.5 },
-  pavers: { tile: 1.6, grain: 0.42, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0, joint: 0 },
+  pavers: { tile: 1.6, grain: 0.62, speck: 0.03, macroTile: 50, macro: 0.3, macroTint: [1.03, 0.99, 0.96], roughVar: 0.08, stripe: 0, joint: 0 },
   gravel: { tile: 2.0, grain: 0.3, speck: 0.1, macroTile: 40, macro: 0.4, macroTint: [1.1, 1.02, 0.9], roughVar: 0.06, stripe: 0, joint: 0 },
   asphalt: { tile: 1.8, grain: 0.22, speck: 0.08, macroTile: 45, macro: 0.38, macroTint: [1.12, 1.1, 1.08], roughVar: 0.05, stripe: 0, joint: 0 },
 };
@@ -228,6 +231,8 @@ export function surfaceDetailTextureBytes(): number {
 export function applySurfaceDetail(material: THREE.MeshStandardMaterial, kind: SurfaceKind): void {
   const p = PARAMS[kind];
   const uniforms = {
+    uFootContact: LIGHTING.uFootContact,
+    uNight: LIGHTING.uNight,
     uSdDetail: { value: getDetail(kind) },
     uSdMacro: { value: getMacro() },
     uSdTile: { value: 1 / p.tile },
@@ -260,6 +265,8 @@ export function applySurfaceDetail(material: THREE.MeshStandardMaterial, kind: S
         '#include <common>',
         `#include <common>
 varying vec3 vSdWorld;
+uniform vec4 uFootContact;
+uniform float uNight;
 uniform sampler2D uSdDetail;
 uniform sampler2D uSdMacro;
 uniform float uSdTile, uSdMacroTile, uSdGrain, uSdSpeck, uSdMacroAmt, uSdRoughVar, uSdStripe;
@@ -275,9 +282,13 @@ vec3 sdDetail;`,
   vec2 wp = vSdWorld.xz;
   float dist = length(vSdWorld - cameraPosition);
   sdFade = 1.0 - smoothstep(45.0, 220.0, dist);
-  // Two rotated fine samples break up visible tiling.
-  vec3 d1 = texture2D(uSdDetail, wp * uSdTile).rgb;
-  vec3 d2 = texture2D(uSdDetail, mat2(0.8, -0.6, 0.6, 0.8) * wp * uSdTile * 0.37 + 0.31).rgb;
+  #ifdef PAVING_UV
+    vec2 detailPos = vUv;
+  #else
+    vec2 detailPos = wp;
+  #endif
+  vec3 d1 = texture2D(uSdDetail, detailPos * uSdTile).rgb;
+  vec3 d2 = texture2D(uSdDetail, mat2(0.8, -0.6, 0.6, 0.8) * detailPos * uSdTile * 0.37 + 0.31).rgb;
   sdDetail = mix(d1, d2, 0.35);
   float grain = (sdDetail.r - 0.5) * 2.0 * uSdGrain * sdFade;
   float speck = smoothstep(0.93, 1.0, d1.g) * uSdSpeck * sdFade;
@@ -289,6 +300,15 @@ vec3 sdDetail;`,
   tint *= mix(1.0, 0.88, patchB * uSdMacroAmt);
   diffuseColor.rgb *= tint * (1.0 + grain) ;
   diffuseColor.rgb += speck;
+  // A soft core at the shoes survives canopy shade and low shadow resolution.
+  // Height attenuation keeps it off the road below a bridge and softens jumps.
+  vec3 delta = vSdWorld - uFootContact.xyz;
+  if (uFootContact.w > 0.0 && abs(delta.y) < 1.6) {
+    float r = length(delta.xz) / (uFootContact.w + 0.28 * abs(delta.y));
+    float core = 1.0 - smoothstep(0.0, 0.54, r);
+    float skirt = 1.0 - smoothstep(0.0, 1.0, r);
+    diffuseColor.rgb *= 1.0 - (0.38 * core + 0.32 * skirt) * (1.0 - smoothstep(0.12, 1.6, abs(delta.y)));
+  }
   ${
     joints
       ? `// Sawn control joints across the walk, one slab per uSdJoint metres.
@@ -307,6 +327,13 @@ vec3 sdDetail;`,
     diffuseColor.rgb *= mix(0.94, 1.05, s);
   }
 }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+${['concrete', 'pavers', 'asphalt', 'gravel'].includes(kind)
+  ? 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.033, 0.044, 0.068) * uNight;'
+  : ''}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',

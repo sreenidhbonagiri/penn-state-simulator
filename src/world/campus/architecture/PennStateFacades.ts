@@ -1,3 +1,4 @@
+import { campusDesign } from './CampusDesigns';
 import type { WorldBuilding } from '../../../data/WorldData';
 import type { FacadeKind } from '../../facadeDetail';
 import type { RoofStyleId } from './BuildingStyle';
@@ -24,7 +25,30 @@ export const FLAG_GREENHOUSE = 16;
 /** Unglazed openings (parking decks): soffit, dark deck and car roofs, no glass. */
 export const FLAG_OPEN = 32;
 
+/** Round heads at grade, tall gridded lab lights, paired vertical bays, rusticated base. */
+export const FLAG_ARCH = 64;
+export const FLAG_GRID = 128;
+export const FLAG_SPANDREL = 256;
+export const FLAG_RUSTICATED = 512;
+
+export const FLAG_PIERS = 1024;
+export const FLAG_INFILL = 2048;
+export const FLAG_BLIND_ARCH = 4096;
+
 export type FacadeArchetypeId =
+  | 'auditorium'
+  | 'west_hall'
+  | 'east_hall'
+  | 'pollock_hall'
+  | 'pier_lab'
+  | 'commons'
+  | 'classical'
+  | 'rec_hall'
+  | 'field_house'
+  | 'mcallister'
+  | 'osmond'
+  | 'davey'
+  | 'old_botany'
   | 'georgian_brick'
   | 'limestone_hall'
   | 'midcentury_brick'
@@ -60,6 +84,12 @@ export interface FacadeArchetype {
   /** Preferred roof when OSM has no roof:shape and the footprint is simple. */
   roof: RoofStyleId;
   roofRise: number;
+  /** Visible window rows can span several mapped building levels. */
+  windowRows?: number;
+  /** Glazed stair screen on the long elevations, or whole glass wall runs. */
+  stairWidth?: number;
+  glassEdges?: readonly number[];
+  campusDesign?: boolean;
 }
 
 export const FACADE_ARCHETYPES: Record<FacadeArchetypeId, FacadeArchetype> = {
@@ -282,6 +312,93 @@ export const FACADE_ARCHETYPES: Record<FacadeArchetypeId, FacadeArchetype> = {
     roof: 'flat',
     roofRise: 0,
   },
+  auditorium: {
+    id: 'auditorium', label: 'Schwab Auditorium', kind: 'limestone',
+    wall: 0xc9bda1, trim: 0xe1d1b7, frame: 0x3a393a,
+    floorH: 11, groundH: 11, bay: 4.8, winW: 3.15, winH: 8.8, sill: 0.35,
+    flags: FLAG_STONE_BASE | FLAG_ARCH, roof: 'flat', roofRise: 0,
+  },
+  west_hall: {
+    id: 'west_hall', label: 'Brick residence with divided sash', kind: 'brick',
+    wall: 0x924638, trim: 0xd4c4ad, frame: 0xe0dbce,
+    floorH: 3.18, groundH: 3.3, bay: 3.2, winW: 1.23, winH: 1.76, sill: 0.75,
+    flags: FLAG_STONE_BASE | FLAG_LINTEL, roof: 'hipped', roofRise: 3.5,
+  },
+  east_hall: {
+    id: 'east_hall', label: 'East residence', kind: 'brick',
+    wall: 0xab5743, trim: 0xddceba, frame: 0xc6c5b7,
+    floorH: 3.05, groundH: 3.6, bay: 3.32, winW: 1.82, winH: 1.47, sill: 0.87,
+    flags: FLAG_PIERS | FLAG_FLOOR_BANDS | FLAG_STOREFRONT, roof: 'flat', roofRise: 0,
+  },
+  pollock_hall: {
+    id: 'pollock_hall', label: 'Pollock residence', kind: 'brick',
+    wall: 0xb26350, trim: 0xbeb6a8, frame: 0x58616b,
+    floorH: 3.05, groundH: 3.52, bay: 3.7, winW: 1.52, winH: 1.6, sill: 0.88,
+    flags: FLAG_INFILL | FLAG_FLOOR_BANDS, roof: 'flat', roofRise: 0,
+  },
+  pier_lab: {
+    id: 'pier_lab', label: 'Classrooms with vertical piers', kind: 'brick',
+    wall: 0x9d5143, trim: 0xd8d3c8, frame: 0x49474a,
+    floorH: 3.55, groundH: 4, bay: 3.42, winW: 2.49, winH: 1.8, sill: 0.96,
+    flags: FLAG_PIERS, roof: 'flat', roofRise: 0,
+  },
+  commons: {
+    id: 'commons', label: 'Brick with glazed concourse', kind: 'brick',
+    wall: 0x924736, trim: 0xbba88c, frame: 0x494441,
+    floorH: 4, groundH: 4.45, bay: 3.8, winW: 2.4, winH: 2.17, sill: 0.87,
+    flags: FLAG_STOREFRONT, roof: 'flat', roofRise: 0,
+  },
+  classical: {
+    id: 'classical', label: 'Classical academic hall', kind: 'limestone',
+    wall: 0xc9b595, trim: 0xdbc9a9, frame: 0x483f34,
+    floorH: 4.2, groundH: 4.8, bay: 3.5, winW: 2.3, winH: 2.6, sill: 0.9,
+    flags: FLAG_STONE_BASE | FLAG_PIERS, roof: 'flat', roofRise: 0,
+  },
+  rec_hall: {
+    id: 'rec_hall', label: 'Rec Hall', kind: 'brick',
+    wall: 0x9d5038, trim: 0xe9d8bc, frame: 0xdacbb2,
+    floorH: 10.8, groundH: 5, bay: 5.8, winW: 2.42, winH: 7.65, sill: 1.2,
+    flags: FLAG_BLIND_ARCH | FLAG_STONE_BASE, roof: 'flat', roofRise: 0,
+  },
+  field_house: {
+    id: 'field_house', label: 'Long-span hall', kind: 'brick',
+    wall: 0x9e5841, trim: 0xd4cabb, frame: 0x656870,
+    floorH: 6, groundH: 6, bay: 6.3, winW: 3.8, winH: 1.55, sill: 3.3,
+    flags: FLAG_PIERS, roof: 'flat', roofRise: 0,
+  },
+  // Pollock Road elevations. Dimensions are visual estimates in metres,
+  // fitted to the mapped footprints and surveyed roof heights.
+  mcallister: {
+    id: 'mcallister', label: 'McAllister Building', kind: 'brick',
+    wall: 0xc8a679, trim: 0xe7d1a9, frame: 0xf2e6cd,
+    floorH: 3.8, groundH: 5.6, windowRows: 3, bay: 3.6, winW: 1.42, winH: 1.8, sill: 1.15,
+    flags: FLAG_ARCH | FLAG_STONE_BASE, roof: 'hipped', roofRise: 3.8,
+  },
+  osmond: {
+    id: 'osmond', label: 'Osmond Laboratory', kind: 'brick',
+    wall: 0xb99f7d, trim: 0xd6c3a7, frame: 0x524f4b,
+    floorH: 11.8, groundH: 6, windowRows: 2, bay: 4.4, winW: 2.15, winH: 9.2, sill: 0.95,
+    flags: FLAG_GRID | FLAG_FLOOR_BANDS | FLAG_STONE_BASE, roof: 'flat', roofRise: 0,
+  },
+  davey: {
+    id: 'davey', label: 'Davey Laboratory', kind: 'brick',
+    wall: 0xad9270, trim: 0xbab1a1, frame: 0x454340,
+    floorH: 4.5, groundH: 5.1, windowRows: 5, bay: 3.6, winW: 1.65, winH: 2.28, sill: 1,
+    flags: FLAG_SPANDREL, roof: 'flat', roofRise: 0,
+  },
+  old_botany: {
+    id: 'old_botany', label: 'Old Botany Building', kind: 'brick',
+    wall: 0x8b4936, trim: 0xb19e84, frame: 0x54453c,
+    floorH: 3.45, groundH: 3.75, windowRows: 2, bay: 3.2, winW: 1.5, winH: 1.88, sill: 0.94,
+    flags: FLAG_ARCH | FLAG_RUSTICATED, roof: 'hipped', roofRise: 3,
+  },
+};
+
+const POLLOCK_FACADES: Record<string, FacadeArchetypeId> = {
+  w37094461: 'mcallister',
+  w431740625: 'osmond',
+  w431740622: 'davey',
+  w431943795: 'old_botany',
 };
 
 /** Named buildings whose look is known (most are matched by name pattern). */
@@ -317,6 +434,7 @@ export function buildingSeed(id: string): number {
 export function facadeArchetypeIdFor(
   building: WorldBuilding,
   parent?: WorldBuilding | null,
+  design = campusDesign(parent ?? building),
 ): FacadeArchetypeId {
   const type = (building.building || '').toLowerCase();
   const material = (
@@ -330,6 +448,9 @@ export function facadeArchetypeIdFor(
   if (['roof', 'chimney', 'steps', 'gazebo', 'hut', 'carport', 'bridge', 'canopy'].includes(type)) {
     return 'blank';
   }
+  const surveyed = POLLOCK_FACADES[parent?.id ?? building.id];
+  if (surveyed) return surveyed;
+  if (design) return design.id;
   if (type === 'greenhouse') return 'greenhouse';
   if (name) {
     for (const [re, id] of NAME_RULES) if (re.test(name)) return id;
@@ -390,8 +511,10 @@ export function facadeVariantFor(
   building: WorldBuilding,
   parent?: WorldBuilding | null,
 ): FacadeArchetype {
-  const base = facadeArchetypeFor(building, parent);
-  if (base.floorH <= 0 || base.id === 'greenhouse' || base.id === 'residential' || base.id === 'modern_glass' || base.id === 'parking_deck') return base;
+  const design = campusDesign(parent ?? building);
+  const base = FACADE_ARCHETYPES[facadeArchetypeIdFor(building, parent, design)];
+  if (design && design.id === base.id) return { ...base, ...design, campusDesign: true };
+  if (base.windowRows || base.floorH <= 0 || base.id === 'greenhouse' || base.id === 'residential' || base.id === 'modern_glass' || base.id === 'parking_deck') return base;
   const h = hashId((parent?.id ?? building.id) + ':v');
   const pick = (h % 1000) / 1000;
   const bayScale = 0.85 + ((h >>> 10) % 100) / 100 * 0.35;
@@ -414,6 +537,6 @@ const BRICK_TONES = [0x9a4b37, 0x7a3e30, 0x5e3328, 0xad6040, 0x83504a];
 
 /** Wall colour for an ordinary building: brick picks one of the campus tones. */
 export function ordinaryWallTone(arch: FacadeArchetype, id: string): number {
-  if (arch.kind !== 'brick' || arch.id === 'buff_brick') return arch.wall;
+  if (arch.campusDesign || arch.windowRows || arch.kind !== 'brick' || arch.id === 'buff_brick') return arch.wall;
   return BRICK_TONES[hashId(id + ':tone') % BRICK_TONES.length]!;
 }

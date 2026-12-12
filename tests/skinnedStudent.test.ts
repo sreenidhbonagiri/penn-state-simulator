@@ -70,6 +70,25 @@ describe('SkinnedStudent', () => {
     s.dispose();
   });
 
+  it('shares calibrated strides while keeping each student’s animation independent', () => {
+    const assets = fakeAssets();
+    const walk = assets.anims.animations.find((c) => c.name === 'Walk_Loop')!;
+    walk.tracks.push(new THREE.VectorKeyframeTrack('pelvis.position', [0, 1], [0, 0, 0.5, 0, 0, -0.5]));
+    const cache = {};
+    const first = new SkinnedStudent(assets, 1.72, cache);
+    const second = new SkinnedStudent({ ...fakeAssets(), anims: assets.anims }, 1.72, cache);
+    expect(second.stanceSpeed.Walk_Loop).toBeCloseTo(1.72 / 1.81, 1);
+    const pelvis = first.root.getObjectByName('pelvis')!;
+    const rest = pelvis.position.clone();
+    second.update(0.25, 'walk', 1);
+    expect(second.getClip()).toBe('Walk_Loop');
+    expect(first.getClip()).toBe('Idle_Loop');
+    expect(pelvis.position).toEqual(rest);
+    expect(second.root.getObjectByName('pelvis')!.position).not.toEqual(rest);
+    first.dispose();
+    second.dispose();
+  });
+
   it('faces -Z at the player height, keeps rest-pose proportions and only rotation tracks', () => {
     const assets = fakeAssets();
     const s = new SkinnedStudent(assets, 1.72);

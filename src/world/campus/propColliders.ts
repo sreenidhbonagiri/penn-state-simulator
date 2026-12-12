@@ -2,8 +2,8 @@ import type { PolygonFootprint } from '../Collision';
 
 /**
  * Simplified colliders for small props (lamps, benches, bins, trunks, posts).
- * They join the player's broad-phase index only: the follow camera and the
- * ground/grass masks keep using building solids. `maxY` is the prop's top,
+ * All join the player's index. The camera also checks trunks while the
+ * ground/grass masks use building solids. `maxY` is the prop's top,
  * so a body standing above it (a bridge deck, a raised plaza) passes over.
  */
 

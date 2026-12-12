@@ -122,6 +122,67 @@ export function gisLift(cls: string, order: readonly string[]): number {
   return style.band + rank * 0.0004;
 }
 
+const PAVER_TONES = new Map<string, number>([
+  ['bluestone', 0x697782], ['granite', 0xa6a3a0], ['flagstone', 0x968e83],
+  ['concrete', 0xb7b0a5], ['asphalt', 0x625f5b], ['gravel', 0x9d8f78],
+]);
+
+function pavementAxis(ring: number[][]) {
+  let u = 1, v = 0, longest = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+    const x = b[0]! - a[0]!, z = b[1]! - a[1]!;
+    const d = x * x + z * z;
+    if (d > longest) {
+      longest = d;
+      u = x / Math.sqrt(d);
+      v = z / Math.sqrt(d);
+    }
+  }
+  return { u, v, longest };
+}
+
+/** Give only long, narrow concrete polygons transverse joints. A bend,
+ * plaza, intersection or broad apron has no single reliable direction. */
+export function sidewalkAxis(ring: number[][]): number[][] | undefined {
+  const { u, v, longest } = pavementAxis(ring);
+  if (longest < 9) return;
+  let low = Infinity, high = -Infinity;
+  for (const p of ring) {
+    const cross = p[1]! * u - p[0]! * v;
+    low = Math.min(low, cross);
+    high = Math.max(high, cross);
+  }
+  const width = high - low;
+  if (width > 5 || width * 2.2 > Math.sqrt(longest)) return;
+  return [[0, 0], [u, v]];
+}
+
+/** Orient the running bond to the longest mapped edge of each paved area.
+ * Compute the coordinates once before batching; never rotate world-space
+ * lighting/contact coordinates. Large stone slabs use a coarser module. */
+export function pavePolygon(geo: THREE.BufferGeometry, ring: number[][], brick: boolean, finish?: string): void {
+  const { u, v } = pavementAxis(ring);
+  const scale = finish === 'bluestone' || finish === 'flagstone' || finish === 'granite' ? 0.34 : 1;
+  const pos = geo.getAttribute('position');
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    uv[2 * i] = (x * u + z * v) * scale;
+    uv[2 * i + 1] = (z * u - x * v) * scale;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  setPavementColor(geo, brick ? 0x9a5a45 : PAVER_TONES.get(finish ?? '') ?? 0x9c6852);
+}
+
+/** One packed linear RGB attribute keeps all finishes in the existing draw. */
+export function setPavementColor(geo: THREE.BufferGeometry, hex: number): void {
+  const color = new THREE.Color(hex);
+  const attr = new THREE.Uint8BufferAttribute(geo.getAttribute('position').count * 3, 3, true);
+  for (let i = 0; i < attr.count; i++) attr.setXYZ(i, color.r, color.g, color.b);
+  geo.setAttribute('color', attr);
+}
+
 export function createGisMaterials(base: CampusMaterials): {
   get: (key: GisMaterialKey) => THREE.MeshStandardMaterial;
   dispose: () => void;
@@ -138,12 +199,19 @@ export function createGisMaterials(base: CampusMaterials): {
     own.push(m);
     return m;
   };
+  // Separate materials retain the two depth biases while sharing a shader.
+  const paving = () => {
+    const m = make(0xffffff, 'pavers', 0.85);
+    m.vertexColors = true;
+    m.defines = { ...m.defines, USE_UV: '', PAVING_UV: '' };
+    return m;
+  };
   const table: Record<GisMaterialKey, THREE.MeshStandardMaterial> = {
-    road: base.road,
+    road: make(0x575757, 'asphalt', 0.92),
     concrete: base.path,
     asphalt: base.pathAsphalt,
-    pavers: base.pathPavers,
-    brick: make(0x9a5a45, 'pavers', 0.85),
+    pavers: paving(),
+    brick: paving(),
     gravel: base.pathGravel,
     garden: base.garden,
     wood: base.wood,

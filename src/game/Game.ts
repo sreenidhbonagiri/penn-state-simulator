@@ -32,7 +32,7 @@ import {
   RENDER as TRAILER_RENDER,
 } from '../trailer/trailer';
 import { installCampusSky, SkyBuilder } from '../world/sky';
-import { installTwoToneLighting } from '../world/lightingUniforms';
+import { installTwoToneLighting, LIGHTING } from '../world/lightingUniforms';
 import { parseHour } from '../world/timeOfDay';
 import { CampusTime, campusLightingAt, type CampusLighting } from '../world/campusTime';
 
@@ -200,7 +200,7 @@ export class Game {
   private toggleCameraMode(): void {
     const mode = this.cameraRig.toggleMode();
     this.player.setFirstPersonVisible(mode === 'first');
-    this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+    this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -214,7 +214,7 @@ export class Game {
       this.player.reset();
       this.cameraRig.setYaw(this.player.getYaw());
       if (!this.topDown) {
-        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+        this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
       }
     }
     if (event.code === 'KeyV') {
@@ -242,7 +242,7 @@ export class Game {
         this.syncTopDownCamera();
       } else {
         this.input.setEnabled(true);
-        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+        this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
         this.lockPointer();
       }
     }
@@ -438,7 +438,7 @@ export class Game {
     }
     this.hud.setScreen('title');
     this.topDown = resolveTopDown(options.topDown);
-    this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+    this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
     if (this.topDown) this.syncTopDownCamera();
 
     if (trailerRequested()) this.startTrailer();
@@ -503,7 +503,7 @@ export class Game {
         this.player.teleport(opts.x, y, opts.z, opts.yaw);
         this.cameraRig.setYaw(opts.yaw ?? this.player.getYaw());
         if (opts.pitch !== undefined) this.cameraRig.setPitch(opts.pitch);
-        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+        this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
       },
       npcs: {
         stats: () => (this.crowd ? { ...this.crowd.stats(), buildMs: this.crowdBuildMs } : null),
@@ -632,7 +632,7 @@ export class Game {
             this.world.getCollisionIndex(),
           );
           this.followBikeWithCamera(dt, 0);
-          this.cameraRig.update(dt, this.player, this.world.getFootprints());
+          this.cameraRig.update(dt, this.player, this.cameraObstacles());
           states.add(this.player.getAnimatorState());
           const clip = this.player.getAvatarClip();
           if (clip) clips.add(clip);
@@ -730,7 +730,7 @@ export class Game {
           this.cameraRig.setDistance(opts.distance);
           this.settings.cameraDistance = this.cameraRig.getDistance();
         }
-        this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+        this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
         return {
           pitch: this.cameraRig.getPitch(),
           yaw: this.cameraRig.getYaw(),
@@ -965,6 +965,10 @@ export class Game {
     }
   }
 
+  private cameraObstacles() {
+    return this.world.cameraObstacles(this.player.getPosition(), this.cameraRig.config.maxDistance + 2);
+  }
+
   private startPlaying(): void {
     performance.mark('psu:play');
     this.awaitingControl = true;
@@ -981,7 +985,7 @@ export class Game {
       this.syncTopDownCamera();
     } else {
       this.input.setEnabled(true);
-      this.cameraRig.snapToPlayer(this.player, this.world.getFootprints());
+      this.cameraRig.snapToPlayer(this.player, this.cameraObstacles());
       this.lockPointer();
     }
     this.lastTimeMs = null;
@@ -1119,7 +1123,7 @@ export class Game {
             // A touch drag holds off the swing-behind like a mouse turn does.
             Math.abs(touchYaw) / Math.max(1e-6, this.settings.mouseSensitivity),
         );
-        this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
+        this.cameraRig.update(deltaSeconds, this.player, this.cameraObstacles());
         if (this.crowd) {
           const p = this.player.getPosition();
           this.crowd.update(deltaSeconds, this.cameraRig.camera, { x: p.x, y: p.y, z: p.z });
@@ -1155,7 +1159,7 @@ export class Game {
       this.titleTime += deltaSeconds;
       this.composeCustomizeCamera();
     } else if (!this.topDown) {
-      this.cameraRig.update(deltaSeconds, this.player, this.world.getFootprints());
+      this.cameraRig.update(deltaSeconds, this.player, this.cameraObstacles());
     } else if (!this.freeLook) {
       this.syncTopDownCamera();
     }
@@ -1182,6 +1186,9 @@ export class Game {
     }
     this.updateWorldAround(camera, timeMs / 1000);
     this.tickAmbience();
+    const feet = this.player.getPosition();
+    const radius = this.player.isRiding() ? 1.05 : 0.74;
+    LIGHTING.uFootContact.value.set(feet.x, feet.y, feet.z, camera === this.titleCamera ? -1 : radius);
     this.renderer.render(this.world.scene, camera);
     if (!this.firstFrameMarked) {
       this.firstFrameMarked = true;
