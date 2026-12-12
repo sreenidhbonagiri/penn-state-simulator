@@ -1,7 +1,7 @@
 import type { BlockingCircle } from '../movement';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { SkinnedStudent, type SkinnedStudentAssets } from '../character/SkinnedStudent';
+import { SkinnedStudent, type SkinnedStudentAssets, type StudentRigCache } from '../character/SkinnedStudent';
 import { CrowdSim, DEFAULT_LIMITS, MIN_WALK, NPC_RADIUS, type CrowdEnv, type CrowdLimits, type Npc, type Viewer } from './crowdSim';
 import { footprintAppliesAt, pointInSolid } from '../../world/Collision';
 import { footprintBounds } from '../../world/CollisionSpatialIndex';
@@ -82,7 +82,17 @@ interface Avatar {
   trimOn: boolean;
 }
 
+// Three normally updates every bone even if the avatar is invisible.
+// The simulation still advances, and the first visible frame updates the
+// entire hierarchy before either the shadow pass or the main pass.
+class PooledStudentRoot extends THREE.Group {
+  override updateMatrixWorld(force?: boolean): void {
+    if (this.visible) super.updateMatrixWorld(force);
+  }
+}
+
 export class NpcCrowd {
+  private readonly rigs: Record<NpcBody, StudentRigCache> = { m: {}, f: {} };
   readonly group = new THREE.Group();
   readonly sim: CrowdSim;
   private readonly pool: Avatar[] = [];
@@ -212,14 +222,14 @@ export class NpcCrowd {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
     });
+    // makeNpcTemplate owns a separate clip set per body. The first avatar
+    // tunes those clips and measures stride speeds at BASE_HEIGHT. Reuse
+    // them for identical rigs, keeping mixers, actions and poses independent.
     const student = new SkinnedStudent(
-      {
-        body: { ...a.body, scene },
-        hair: null,
-        anims: { ...a.anims, animations: a.anims.animations.map((c) => c.clone()) },
-        nativeSpeed: a.nativeSpeed,
-      },
+      { ...a, body: { ...a.body, scene } },
       BASE_HEIGHT[body],
+      this.rigs[body],
+      new PooledStudentRoot(),
     );
     student.root.name = 'NpcStudent';
     const meshes: THREE.Mesh[] = [];

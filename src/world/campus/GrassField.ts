@@ -11,6 +11,14 @@ import * as THREE from 'three';
 export const GRASS_CELL = 4;
 export const GRASS_CELLS_ACROSS = 14;
 export const GRASS_TUFTS_PER_CELL = 72;
+// Moving the field translates the same nearest-first refill order.
+const CELL_OFFSETS: [number, number][] = [];
+const half = GRASS_CELLS_ACROSS / 2;
+for (let z = -half; z < half; z++) {
+  for (let x = -half; x < half; x++) CELL_OFFSETS.push([x, z]);
+}
+CELL_OFFSETS.sort(([x, z], [u, v]) => x * x + z * z - (u * u + v * v));
+
 const BLADES_PER_TUFT = 7;
 const FADE_RADIUS = ((GRASS_CELLS_ACROSS - 2) * GRASS_CELL) / 2;
 
@@ -200,22 +208,17 @@ diffuseColor.rgb *= 0.86 + vTuftTint * 0.26;`,
   update(x: number, z: number, timeSeconds: number, budget = 24): number {
     this.uniforms.uTime.value = timeSeconds;
     this.uniforms.uCenter.value.set(x, z);
-    const half = GRASS_CELLS_ACROSS / 2;
     const ccx = Math.floor(x / GRASS_CELL);
     const ccz = Math.floor(z / GRASS_CELL);
     let refilled = 0;
-    // Nearest cells first, so a teleport fills in around the player first.
-    const order: Array<[number, number, number]> = [];
-    for (let iz = -half; iz < half; iz++) {
-      for (let ix = -half; ix < half; ix++) order.push([ix * ix + iz * iz, ccx + ix, ccz + iz]);
-    }
-    order.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cz] of order) {
+    for (const [dx, dz] of CELL_OFFSETS) {
+      if (refilled >= budget) break;
+      const cx = ccx + dx;
+      const cz = ccz + dz;
       const n = GRASS_CELLS_ACROSS;
       const slot = (((cz % n) + n) % n) * n + (((cx % n) + n) % n);
       const key = `${cx},${cz}`;
       if (this.slotCell[slot] === key) continue;
-      if (refilled >= budget) continue;
       this.fillCell(slot, cx, cz);
       this.slotCell[slot] = key;
       refilled += 1;

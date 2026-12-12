@@ -47,10 +47,10 @@ export class TerrainSampler {
     const x1 = Math.min(x0 + 1, width - 1);
     const z1 = Math.min(z0 + 1, height - 1);
 
-    const h00 = this.heightAtIndex(x0, z0);
-    const h10 = this.heightAtIndex(x1, z0);
-    const h01 = this.heightAtIndex(x0, z1);
-    const h11 = this.heightAtIndex(x1, z1);
+    const h00 = this.grid.heights[z0 * width + x0]!;
+    const h10 = this.grid.heights[z0 * width + x1]!;
+    const h01 = this.grid.heights[z1 * width + x0]!;
+    const h11 = this.grid.heights[z1 * width + x1]!;
 
     // Outside the nominal grid: clamp to nearest edge height.
     if (ix < 0 || iz < 0 || ix >= width - 1 || iz >= height - 1) {
@@ -104,20 +104,30 @@ export class TerrainSampler {
 
   private readonly normalAcc: [number, number, number] = [0, 0, 0];
 
-  /**
-   * acc += k * the vertex normal TerrainGenerator writes at grid (ix, iz)
-   * (central differences).
-   */
+  // Draped polygons repeatedly touch the same corners of the immutable grid.
+  // A bounded cache avoids allocating a second campus-sized grid. Keep doubles
+  // so neither normal interpolation nor the final float32 rounding changes.
+  private readonly normalCache = new Float64Array(8192 * 4);
+
   private addGridNormal(k: number, ix: number, iz: number): void {
-    const s = this.grid.meta.spacingMeters;
-    const nx = this.heightAtIndex(ix - 1, iz) - this.heightAtIndex(ix + 1, iz);
-    const ny = 2 * s;
-    const nz = this.heightAtIndex(ix, iz - 1) - this.heightAtIndex(ix, iz + 1);
-    const len = Math.hypot(nx, ny, nz) || 1;
+    if (k === 0) return;
+    const key = iz * this.grid.meta.width + ix + 1; // zero marks empty slots
+    const cache = this.normalCache;
+    const slot = (key & 8191) * 4;
+    if (cache[slot] !== key) {
+      const nx = this.heightAtIndex(ix - 1, iz) - this.heightAtIndex(ix + 1, iz);
+      const ny = 2 * this.grid.meta.spacingMeters;
+      const nz = this.heightAtIndex(ix, iz - 1) - this.heightAtIndex(ix, iz + 1);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      cache[slot] = key;
+      cache[slot + 1] = nx / len;
+      cache[slot + 2] = ny / len;
+      cache[slot + 3] = nz / len;
+    }
     const acc = this.normalAcc;
-    acc[0] += k * (nx / len);
-    acc[1] += k * (ny / len);
-    acc[2] += k * (nz / len);
+    acc[0] += k * cache[slot + 1]!;
+    acc[1] += k * cache[slot + 2]!;
+    acc[2] += k * cache[slot + 3]!;
   }
 
   sampleNormal(x: number, z: number, epsilon = 0.75): { x: number; y: number; z: number } {
