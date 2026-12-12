@@ -445,6 +445,9 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
     float y = vFdWorld.y;
     float yb = y - baseY;
     float aaU = max(fwidth(u), 0.003);
+    // Wall runs may wind either way. Orient the tangent toward increasing u
+    // before entering divergent window branches (derivatives need a full quad).
+    float along = sign(dot(dFdx(vFdWorld) * dFdx(u) + dFdy(vFdWorld) * dFdy(u), fdTangent));
     float aaY = max(fwidth(y), 0.003);
     float dist = length(vFdWorld - cameraPosition);
     vec3 wallCol = diffuseColor.rgb;
@@ -564,11 +567,19 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         fcLit = inWin * uNight * (0.25 + 0.5 * soffit) * (1.0 - revealM);
       } else if (inWin > 0.0) {
         float fw = greenhouse ? 0.03 : (store ? 0.05 : 0.065);
+        // Project through the fixed masonry opening onto a second plane.
+        // Clamp the ray at grazing angles so it cannot sample the next bay.
+        vec3 ray = vFdWorld - cameraPosition;
+        float depth = (greenhouse ? 0.0 : (store ? 0.08 : 0.16)) * fdToneFade;
+        vec2 shift = vec2(dot(ray, fdTangent) * along, ray.y)
+          * depth / max(abs(dot(ray, vFdNormal)), dist * 0.32);
+        cx += shift.x;
+        cy += shift.y;
         float edge = min(min(cx, ww - cx), min(cy, wh - cy));
         float near = 1.0 - smoothstep(25.0, 70.0, dist);
         // Reveal: the frame sits back in the opening; up close the jambs,
         // head and sill show (head and one jamb in shade, sill catching light).
-        float rb = greenhouse ? 0.0 : (store ? 0.06 : 0.11) * (1.0 - smoothstep(40.0, 120.0, dist));
+        float rb = greenhouse ? 0.0 : (store ? 0.025 : 0.045) * (1.0 - smoothstep(40.0, 120.0, dist));
         float revealM = 1.0 - smoothstep(rb - aaU, rb + aaU, edge);
         if (rb < 0.005) revealM = 0.0;
         float frameM = 1.0 - smoothstep(rb + fw - aaU, rb + fw + aaU, edge);
@@ -598,14 +609,16 @@ const FACADE_WINDOW_FRAGMENT = /* glsl */ `
         vec3 interior = mix(vec3(0.05, 0.06, 0.075), vec3(0.11, 0.1, 0.09), h2);
         interior = mix(interior, vec3(0.6, 0.57, 0.5), blind * 0.7);
         if (greenhouse) interior = mix(vec3(0.34, 0.42, 0.3), vec3(0.5, 0.55, 0.45), h2);
-        // Recess: the head and one jamb throw a soft shadow onto the glass.
-        float reveal = (1.0 - smoothstep(0.0, 0.2, wh - cy)) * 0.55
-          + (1.0 - smoothstep(0.0, 0.14, cx)) * 0.3;
-        interior *= 1.0 - clamp(reveal, 0.0, 0.7);
-        vec3 glassCol = mix(interior, frameCol, frameM);
+        float sky = smoothstep(0.05, 0.95, cy / wh);
+        interior *= mix(vec3(0.57, 0.64, 0.71), vec3(1.08, 1.21, 1.32), sky);
+        float inset = edge - rb - fw;
+        float shade = 0.42 * (1.0 - smoothstep(0.0, 0.16, inset))
+          + 0.24 * (1.0 - smoothstep(0.0, 0.38, wh - cy));
+        vec3 glassCol = mix(interior * (1.0 - shade), frameCol, frameM);
+        glassCol *= mix(0.64, 1.0, smoothstep(rb, rb + 0.10, edge));
         float dHead = wh - cy;
         float dSide = min(cx, ww - cx);
-        float jambShade = dHead <= min(cy, dSide) ? 0.5 : (cy <= dSide ? 1.08 : (cx < ww - cx ? 0.66 : 0.9));
+        float jambShade = dHead <= min(cy, dSide) ? 0.32 : (cy <= dSide ? 1.12 : (cx < ww - cx ? 0.47 : 0.64));
         glassCol = mix(glassCol, wallCol * jambShade, revealM);
         col = mix(col, glassCol, inWin);
         fcWin = inWin;
@@ -691,7 +704,10 @@ float winHash(vec3 p) { return fract(sin(dot(floor(p * 2.0), vec3(12.9898, 78.23
   float blind = step(blindLine, m.y) * step(0.35, h2);
   vec3 interior = mix(vec3(0.05, 0.065, 0.08), vec3(0.11, 0.1, 0.085), h2);
   interior = mix(interior, vec3(0.62, 0.58, 0.5), blind * 0.75);
+  interior *= mix(vec3(0.59, 0.64, 0.7), vec3(1.08, 1.2, 1.32), smoothstep(0.0, 1.0, vUv.y));
+  interior *= mix(0.46, 1.0, smoothstep(fw, fw + 0.18, edge));
   diffuseColor.rgb = mix(interior, vec3(0.9, 0.89, 0.86), winFrame);
+  diffuseColor.rgb *= mix(0.58, 1.0, smoothstep(0.0, fw, edge));
 }`,
       )
       .replace(

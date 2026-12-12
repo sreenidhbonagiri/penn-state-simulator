@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WorldBuilding } from '../../data/WorldData';
 import type { TerrainSampler } from '../terrain/TerrainSampler';
+import type { PolygonFootprint } from '../Collision';
 import { expandRing } from './ringGeometry';
 
 /**
@@ -13,7 +14,7 @@ import { expandRing } from './ringGeometry';
  */
 
 export const CONTACT_WIDTH = 2.0;
-const CONTACT_ALPHA = 0.3;
+const CONTACT_ALPHA = 0.4;
 /** Above the highest pavement lift (roads 6 cm) so no surface covers it. */
 const CONTACT_LIFT = 0.09;
 const STEP = 1.0;
@@ -30,6 +31,7 @@ function openRing(ring: number[][]): number[][] {
 export function buildContactShade(
   buildings: readonly WorldBuilding[],
   terrain: TerrainSampler,
+  trunks: readonly PolygonFootprint[] = [],
 ): THREE.Mesh | null {
   const pos: number[] = [];
   const col: number[] = [];
@@ -43,7 +45,8 @@ export function buildContactShade(
     const inner = openRing(b.footprint.outer);
     if (inner.length < 3) continue;
     const outer = expandRing(inner, CONTACT_WIDTH);
-    const near = expandRing(inner, 0.03);
+    // Start slightly inside the masonry to avoid a bright seam at grade.
+    const near = expandRing(inner, -0.04);
     for (let i = 0; i < inner.length; i++) {
       const j = (i + 1) % inner.length;
       const a0 = near[i]!;
@@ -63,6 +66,24 @@ export function buildContactShade(
         pi = ni;
         po = no;
       }
+    }
+  }
+  // Use the same terrain drape, grid batches and draw order at the tree line.
+  for (const { vertices } of trunks) {
+    // Trunk colliders are regular octagons with opposite vertices.
+    const a = vertices[0]!;
+    const b = vertices[vertices.length / 2]!;
+    const x = (a.x + b.x) / 2;
+    const z = (a.z + b.z) / 2;
+    const center = push(x, z, 0.65);
+    for (const v of vertices) {
+      push(x + (v.x - x) * 1.6, z + (v.z - z) * 1.6, 0.35);
+      push(x + (v.x - x) * 5, z + (v.z - z) * 5, 0);
+    }
+    for (let i = 0; i < vertices.length; i++) {
+      const p = center + 1 + i * 2;
+      const q = center + 1 + ((i + 1) % vertices.length) * 2;
+      idx.push(center, p, q, p, p + 1, q, q, p + 1, q + 1);
     }
   }
   if (idx.length === 0) return null;

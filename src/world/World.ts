@@ -35,6 +35,7 @@ export interface WorldOptions {
 export class World {
   readonly scene: THREE.Scene;
   readonly footprints: readonly PolygonFootprint[];
+  private readonly cameraIndex: CollisionSpatialIndex;
   readonly collisionIndex: CollisionSpatialIndex;
   readonly spawn: THREE.Vector3;
   readonly spawnYaw: number;
@@ -137,6 +138,14 @@ export class World {
       void createFlatTerrainGrid(this.bounds, 8);
       this.scene.add(environment.group);
     }
+    this.cameraIndex = new CollisionSpatialIndex([
+      ...this.footprints,
+      ...this.collisionIndex.footprints.filter(fp => fp.id.startsWith('trunk:')),
+    ]);
+  }
+
+  cameraObstacles(position: THREE.Vector3, radius: number): PolygonFootprint[] {
+    return this.cameraIndex.query(position, radius);
   }
 
   getFootprints(): readonly PolygonFootprint[] {

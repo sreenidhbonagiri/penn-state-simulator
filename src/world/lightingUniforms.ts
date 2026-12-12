@@ -6,6 +6,8 @@ import * as THREE from 'three';
  * these in its uniforms sees updates with no recompile.
  */
 export const LIGHTING = {
+  /** World-space feet, with a negative radius when the student is offstage. */
+  uFootContact: { value: new THREE.Vector4(0, 0, 0, -1) },
   /** 0 day .. 1 night: lit windows, lamps, stars. */
   uNight: { value: 0 },
   /** Horizon colour (linear) for meshes that fog themselves, e.g. the far horizon. */
